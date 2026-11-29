@@ -743,6 +743,7 @@ async fn a_reconnect_ends_a_files_sandbox_on_the_original() {
 /// MySQL commits what's open before a DDL statement: a transaction the
 /// user began is over after it (the app says it isn't open any more), and
 /// what it wrote stays, a ROLLBACK after it undoing nothing.
+#[cfg(feature = "mysql")]
 #[tokio::test]
 async fn live_mysql_ddl_ends_the_transaction_the_user_began() {
     let Some((mut app, _dir)) = super::live_mysql_app(ConnectionMode::Normal).await else { return };
