@@ -112,8 +112,8 @@ pub(in crate::db) async fn connect(params: &ConnectParams, host: &str, port: u16
 }
 
 /// No server session to name: a cancel stops the call Podėlis waits on.
-pub(in crate::db) async fn backend_id(_c: &mut DriverConnection) -> Result<i64> {
-    Ok(0)
+pub(in crate::db) async fn backend_id(_c: &mut DriverConnection) -> Result<crate::db::BackendId> {
+    Ok(0.into())
 }
 
 pub(in crate::db) async fn watch_interrupt(_c: &mut DriverConnection, _interrupt: &Arc<AtomicBool>) -> Result<()> {

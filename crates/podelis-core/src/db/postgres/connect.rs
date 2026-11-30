@@ -97,12 +97,12 @@ fn ssl_mode(mode: SslMode) -> PgSslMode {
 }
 
 /// The session's backend process id (for cancelling its queries).
-pub(in crate::db) async fn backend_id(c: &mut PoolConnection<Postgres>) -> Result<i64> {
+pub(in crate::db) async fn backend_id(c: &mut PoolConnection<Postgres>) -> Result<crate::db::BackendId> {
     let id: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
         .fetch_one(&mut **c)
         .await
         .context("failed to read backend pid")?;
-    Ok(id.into())
+    Ok(i64::from(id).into())
 }
 
 /// The server is told to cancel (`queries::cancel`): nothing to watch here.

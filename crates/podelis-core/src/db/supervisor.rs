@@ -162,6 +162,16 @@ struct Shared {
     resume: AtomicBool,
     /// …or wanted at once, the next time the session is free.
     check_now: AtomicBool,
+    /// The work running now and the user's statement: `NOT_SENT`, `SENT`
+    /// (a run's, a stream's: there's a query to stop), or an end asked
+    /// (`END_TOLD`, `END_UNTOLD`: the session's ended once the work's
+    /// stopped). Under a lock the supervisor holds as one job ends: an end
+    /// (and its stop) is never asked of work that's done, nor lands on the
+    /// next.
+    statement: std::sync::Mutex<u8>,
+    /// An end the user was told of whose new session couldn't be opened:
+    /// the one the next run opens is said already (`renew_if_stale`).
+    end_told: AtomicBool,
     /// When work last ran on the session (or a check, or it opened), for
     /// the idle time.
     last_activity: std::sync::Mutex<Option<Instant>>,
@@ -224,6 +234,20 @@ impl Handle {
         self.shared.in_transaction.store(open, Ordering::SeqCst);
     }
 
+    /// The work running now sends the user's statement (from as it starts:
+    /// a stale session reopened first is part of it).
+    pub(super) fn set_sent(&self) {
+        let mut statement = self.shared.statement.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if *statement == NOT_SENT {
+            *statement = SENT;
+        }
+    }
+
+    /// An end told of whose new session wasn't opened then: taken once.
+    pub(super) fn take_end_told(&self) -> bool {
+        self.shared.end_told.swap(false, Ordering::SeqCst)
+    }
+
     pub(super) fn reading(&self) -> bool {
         self.shared.reading.load(Ordering::SeqCst)
     }
@@ -234,6 +258,14 @@ impl Handle {
         self.abandon.send_modify(|n| *n += 1);
     }
 }
+
+/// `Shared::statement`'s values.
+const NOT_SENT: u8 = 0;
+const SENT: u8 = 1;
+/// …the caller says it (Esc's message): the new session goes on as told.
+const END_TOLD: u8 = 2;
+/// …the caller doesn't (a time limit's): the next run says it.
+pub(super) const END_UNTOLD: u8 = 3;
 
 struct Supervisor {
     session: Session,
@@ -297,6 +329,29 @@ impl Supervisor {
         }
     }
 
+    /// Ends the session (its connection closed: behind ProxySQL, its own
+    /// ProxySQL stops the query on it) and opens a new one at once, said
+    /// as a reconnect with what the old one had. `told`: its caller has
+    /// said why, and the next run goes on (on a new session the next run
+    /// opens, if one can't be opened now); otherwise the next run's told,
+    /// as of any reconnect.
+    async fn end_and_reopen(&mut self, told: bool) {
+        let Some(inner) = self.db.upgrade() else { return };
+        let db = Database(inner);
+        // Ended before the new one's tried: one that can't be reached
+        // doesn't keep the old (and its query).
+        db.0.stale.store(true, Ordering::SeqCst);
+        self.session.end();
+        let reopened = db.reopen_session(&mut self.session).await.is_ok();
+        if told {
+            if reopened {
+                db.reconnect_untold();
+            } else {
+                self.shared.end_told.store(true, Ordering::SeqCst);
+            }
+        }
+    }
+
     async fn work(&mut self, job: Job) {
         // Only a give-up from now on stops it.
         self.abandoned.borrow_and_update();
@@ -317,12 +372,16 @@ impl Supervisor {
         self.shared.streaming.store(job.stream, Ordering::SeqCst);
         let mut gone = job.gone;
         let mut given_up = false;
+        let mut finished = false;
         let panicked = {
             let work = AssertUnwindSafe((job.work)(&mut self.session)).catch_unwind();
             tokio::pin!(work);
             loop {
                 tokio::select! {
-                    done = &mut work => break done.is_err(),
+                    done = &mut work => {
+                        finished = true;
+                        break done.is_err();
+                    }
                     // A stream's rows stop at once; other work once its caller's
                     // gone too (Esc drops the run first): not a later job's, if
                     // the give-up came after its own was done.
@@ -338,6 +397,16 @@ impl Supervisor {
         };
         self.shared.streaming.store(false, Ordering::SeqCst);
         self.shared.reading.store(false, Ordering::SeqCst);
+        // An end asked of work stopped part way: done now, before anything
+        // else runs on the session. Not of work done by itself (no query's
+        // left to stop), nor while closing (the close ends it).
+        let statement = std::mem::replace(
+            &mut *self.shared.statement.lock().unwrap_or_else(std::sync::PoisonError::into_inner),
+            NOT_SENT,
+        );
+        if matches!(statement, END_TOLD | END_UNTOLD) && !finished && !self.shared.closing.load(Ordering::SeqCst) {
+            self.end_and_reopen(statement == END_TOLD).await;
+        }
         if panicked {
             self.panicked();
         }
@@ -820,6 +889,61 @@ impl Database {
         self.send_job(Job { work: Box::new(work), stream: true, gone: None, closes: false }).await
     }
 
+    /// Behind ProxySQL (`ends_session_to_cancel`), stops the query the
+    /// session runs by ending the session: its connection closed, so the
+    /// ProxySQL it's on stops the query (a cancel sent over another
+    /// connection may reach another ProxySQL behind the same address), and
+    /// a new one opened, said as a reconnect with what the old one had.
+    /// Only while work sending the user's statement runs: one still waiting
+    /// for its turn, or a check before it, has nothing to stop (its caller
+    /// just gives it up, and the session keeps what it holds); nor does
+    /// one that's done.
+    ///
+    /// Done once the run's caller has given it up, before anything else
+    /// runs on the session (the next run finds the new one). Its caller
+    /// says it (the next run isn't refused for it). Whether it was asked.
+    pub fn end_to_cancel(&self) -> bool {
+        self.ask_end(END_TOLD)
+    }
+
+    /// `end_to_cancel`, `told` or not (`END_TOLD`, `END_UNTOLD`).
+    pub(super) fn ask_end(&self, told: u8) -> bool {
+        if !self.ends_session_to_cancel() {
+            return false;
+        }
+        let shared = &self.0.supervisor.shared;
+        let mut statement = shared.statement.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if *statement != SENT {
+            return false;
+        }
+        *statement = told;
+        // Under the lock: it stops this work, not the next.
+        self.0.supervisor.stop_work();
+        true
+    }
+
+    /// Whether a query on the session is stopped by ending the session
+    /// (`end_session`), not by a cancel sent over another connection: behind
+    /// ProxySQL.
+    pub fn ends_session_to_cancel(&self) -> bool {
+        self.backend().ended_to_cancel
+    }
+
+    /// Runs `f` on the session in its turn and waits for it; `closes`: the
+    /// connection's close, the one job run once it's closing.
+    async fn on_session_now(&self, f: impl FnOnce(&mut Session) + Send + 'static, closes: bool) {
+        let (reply, answer) = oneshot::channel();
+        let work: Work = Box::new(move |session| {
+            Box::pin(async move {
+                f(session);
+                let _ = reply.send(());
+            })
+        });
+        if self.send_job(Job { work, stream: false, gone: None, closes }).await.is_ok() {
+            let _ = answer.await;
+        }
+    }
+
     /// The connection's close: what runs on the session is stopped, what
     /// waits isn't run, and the session's closed (`Session::Closed`)
     /// next, not in its turn behind them.
@@ -827,16 +951,10 @@ impl Database {
         let supervisor = &self.0.supervisor;
         supervisor.shared.closing.store(true, Ordering::SeqCst);
         supervisor.stop_work();
-        let (reply, answer) = oneshot::channel();
-        let work: Work = Box::new(move |session| {
-            Box::pin(async move {
-                *session = Session::Closed;
-                let _ = reply.send(());
-            })
-        });
-        if self.send_job(Job { work, stream: false, gone: None, closes: true }).await.is_ok() {
-            let _ = answer.await;
-        }
+        // Behind ProxySQL its connection's closed, not handed back to the
+        // pool: what it runs stops with it.
+        let end = self.ends_session_to_cancel();
+        self.on_session_now(move |session| if end { session.end() } else { *session = Session::Closed }, true).await;
     }
 
     /// Whether work runs on the session now.

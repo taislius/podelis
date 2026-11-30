@@ -336,6 +336,7 @@ impl App {
         let row_limit = self.tab.run.next.row_limit.take().unwrap_or(self.settings.row_limit);
         tracing::debug!(statements = self.tab.run.infos.len(), stream, row_limit, "run");
         let sql = if self.tab.run.extra.vertical { sql::without_vertical(&sql, self.engine()) } else { sql };
+        self.tab.run.compared_with = None;
         self.tab.run.task = Some(tokio::spawn(run_query(db, sql, row_limit, stream, check_first, send)));
     }
 
@@ -414,11 +415,58 @@ impl App {
         }
         // The run's own connection: another tab's may be shown now.
         let Some(db) = self.tab.run.db.clone().or_else(|| self.connection.database.clone()) else { return };
+        let also = self.tab.run.compared_with.take();
+        let behind_proxysql =
+            db.ends_session_to_cancel() || also.as_ref().is_some_and(crate::db::Database::ends_session_to_cancel);
+        // Behind ProxySQL with the run under way: its session ended.
+        if behind_proxysql && self.tab.run.task.is_some() {
+            return self.end_session_to_cancel(&db, also.as_ref());
+        }
         self.tab.run.cancelling = true;
         self.tab.run.queued_plan = None;
         self.set_result_status(t!("run.cancelling").to_string(), false);
+        // Behind ProxySQL before it (its plan check): stopped here, nothing
+        // on the server ended.
+        if behind_proxysql {
+            return;
+        }
+        if let Some(also) = also {
+            let cancel = also.cancel();
+            tokio::spawn(async move { drop(cancel.await) });
+        }
         let send = self.run_sender();
         tokio::spawn(cancel_on_server(db, send));
+    }
+
+    /// Behind ProxySQL: the run's given up on, and, if its statement is on
+    /// the server, its session ended, which the ProxySQL running it stops
+    /// it on (a cancel sent over another connection may reach another
+    /// ProxySQL behind the same address), and a new one opened. Asked for
+    /// before this returns, so a run started right after finds the new
+    /// session, not the old. What the old one had is the reconnect's to
+    /// say (on its own connection's report).
+    /// A comparison's other connection (`also`) stops the same way, or by a
+    /// cancel where it isn't behind ProxySQL.
+    fn end_session_to_cancel(&mut self, db: &crate::db::Database, also: Option<&crate::db::Database>) {
+        if let Some(task) = self.tab.run.task.take() {
+            task.abort();
+        }
+        let stop = |db: &crate::db::Database| {
+            if db.ends_session_to_cancel() {
+                return db.end_to_cancel();
+            }
+            let cancel = db.cancel();
+            tokio::spawn(async move { drop(cancel.await) });
+            false
+        };
+        let ended = stop(db) | also.is_some_and(stop);
+        self.tab.run.cancel_failed = false;
+        self.tab.run.cancelling = true;
+        self.tab.run.queued_plan = None;
+        let why = if ended { t!("run.session_ended_to_cancel") } else { t!("run.cancelled_unsent") };
+        self.on_query_failed(why, None, None);
+        // What the run sent before it was given up isn't taken for this.
+        self.tab.run.id = self.next_run_id();
     }
 
     /// Gives up on the running query without the server's word: its task is
@@ -521,6 +569,9 @@ pub struct Run {
     pub(in crate::app) missing_feature: bool,
     /// The running connect or query task, aborted on cancel/disconnect.
     pub(in crate::app) task: Option<JoinHandle<()>>,
+    /// A comparison's other connection, running the same statement: its
+    /// query's stopped with this one's.
+    pub(in crate::app) compared_with: Option<crate::db::Database>,
     /// The statement of the EXPLAIN on its way, and whether it's ANALYZE.
     /// And the editor line it starts on.
     pub(in crate::app) plan_request: Option<(String, bool, usize)>,

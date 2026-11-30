@@ -677,6 +677,7 @@ impl App {
         self.generation.bump();
         self.tab.run.id = self.next_run_id();
         self.tab.run.queued_plan = None;
+        self.tab.run.compared_with = None;
         if let Some(task) = self.tab.run.task.take() {
             task.abort();
         }

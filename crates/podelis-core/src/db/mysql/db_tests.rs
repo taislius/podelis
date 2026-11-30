@@ -170,20 +170,153 @@ async fn live_begin_in_script_mysql() {
     live_begin_in_script(&db, "podelis_review").await;
 }
 
-/// Behind ProxySQL (`PODELIS_TEST_PROXYSQL_PORT`, its user and password):
-/// a cancel stops the query, by ProxySQL's session id, not
-/// `CONNECTION_ID()`'s, which `KILL` through ProxySQL doesn't mean (the
-/// cancel missed: "the server didn't take the cancel").
+/// Behind ProxySQL (`PODELIS_TEST_PROXYSQL_*`; `scripts/proxysql-test-servers.sh`,
+/// one ProxySQL or two behind a load balancer): a cancel sent over another
+/// connection may reach another ProxySQL, which says it's done without
+/// stopping anything, so the query's stopped by ending its session. The
+/// MySQL server behind (`PODELIS_TEST_MYSQL_*`) no longer runs it, and the
+/// next run has a new session.
 #[tokio::test]
-async fn live_cancel_behind_proxysql() {
+async fn live_cancel_behind_proxysql_ends_the_session() {
     let Some(params) = server_params(Engine::MySql, "PODELIS_TEST_PROXYSQL", "app") else { return };
+    let Some(server) = live_db(Engine::MySql).await else { return };
     let db = Database::connect(params).await.expect("connect through ProxySQL");
+    assert!(db.ends_session_to_cancel(), "ProxySQL known");
     let databases = db.databases().await.unwrap().expect("a server has databases to pick");
     assert!(databases.iter().any(|d| d == "information_schema"), "{databases:?}");
-    live_cancel(&db, "SELECT SLEEP(10)", |r| {
-        assert_eq!(cells(&r.expect("SLEEP ends with a result")), vec![vec![Some("1")]], "interrupted");
-    })
-    .await;
+    // Nothing on the server: nothing ended, what the session holds kept.
+    db.run("BEGIN", 1).await.unwrap();
+    assert!(!db.end_to_cancel(), "no query to stop");
+    db.cancel().await.expect("nothing to cancel");
+    assert!(db.in_transaction(), "kept");
+    db.run("ROLLBACK", 1).await.unwrap();
+    // Nor a session stopped by an id a KILL may take for another's.
+    let id = crate::db::SessionId::parse("1").unwrap();
+    assert!(db.stop_session(id, false).await.is_err(), "refused behind ProxySQL");
+    let mark = "podelis_proxysql_cancel";
+    let running = async || {
+        let sql = format!(
+            "SELECT COUNT(*) FROM information_schema.processlist WHERE info LIKE '%SLEEP(30) AS {mark}%' \
+             AND info NOT LIKE '%processlist%'"
+        );
+        cells(&server.run(&sql, 1).await.unwrap())[0][0].map(str::to_string)
+    };
+    let run = tokio::spawn({
+        let db = db.clone();
+        async move { db.run(&format!("SELECT SLEEP(30) AS {mark}"), 1).await }
+    });
+    // Running on the server.
+    let mut seen = false;
+    for _ in 0..50 {
+        if running().await.as_deref() == Some("1") {
+            seen = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(seen, "the query runs on the server");
+    run.abort();
+    assert!(db.end_to_cancel(), "the query's on the server: its session's ended");
+    let mut stopped = false;
+    for _ in 0..50 {
+        if running().await.as_deref() == Some("0") {
+            stopped = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(stopped, "the server no longer runs it");
+    // A new session's open at once: the next run isn't refused.
+    let o = db.run("SELECT 7", 1).await.expect("runs on the new session");
+    assert_eq!(cells(&o), vec![vec![Some("7")]]);
+    assert_eq!(db.health().borrow().reconnects, 1, "said as a reconnect");
+}
+
+/// Behind ProxySQL, an end asked for comes before a run sent right after
+/// it: the run finds the new session, not the old one with the query still
+/// on it.
+#[tokio::test]
+async fn live_a_run_right_after_ending_the_session_behind_proxysql_gets_the_new_one() {
+    let Some(params) = server_params(Engine::MySql, "PODELIS_TEST_PROXYSQL", "app") else { return };
+    let db = Database::connect(params).await.expect("connect through ProxySQL");
+    let run = tokio::spawn({
+        let db = db.clone();
+        async move { db.run("SELECT SLEEP(30)", 1).await }
+    });
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    run.abort();
+    assert!(db.end_to_cancel());
+    let started = std::time::Instant::now();
+    let o = db.run("SELECT 8", 1).await.expect("runs on the new session");
+    assert_eq!(cells(&o), vec![vec![Some("8")]]);
+    assert!(started.elapsed() < Duration::from_secs(10), "not after the old query's 30 s");
+}
+
+/// Behind ProxySQL, a run out of time ends its session; its caller isn't
+/// told what went with it, so the next run is (not sent: a new session),
+/// as after any reconnect.
+#[tokio::test]
+async fn live_a_time_limit_behind_proxysql_ends_the_session_and_the_next_run_says_so() {
+    let Some(params) = server_params(Engine::MySql, "PODELIS_TEST_PROXYSQL", "app") else { return };
+    let db = Database::connect(params).await.expect("connect through ProxySQL");
+    db.run("BEGIN", 1).await.unwrap();
+    let limit = Duration::from_millis(500);
+    let ran = tokio::time::timeout(Duration::from_secs(10), db.run_within("SELECT SLEEP(30)", 1, Some(limit)))
+        .await
+        .expect("stopped at its limit");
+    assert!(matches!(ran, Err(crate::db::RunError::TimedOut(_))), "{ran:?}");
+    let err = db.run("SELECT 1", 1).await.expect_err("the next run's told");
+    assert!(crate::db::is_reconnected(&err), "{err:#}");
+    assert!(!db.in_transaction(), "its transaction gone");
+    assert_eq!(cells(&db.run("SELECT 2", 1).await.unwrap()), vec![vec![Some("2")]], "then it goes on");
+}
+
+/// Behind ProxySQL, a close while a query runs ends its session at once,
+/// with no new one opened (nor said) on the way; its caller still waiting
+/// (on several threads, where the supervisor can wake between the two).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn live_a_close_behind_proxysql_mid_query_opens_nothing_new() {
+    let Some(params) = server_params(Engine::MySql, "PODELIS_TEST_PROXYSQL", "app") else { return };
+    let db = Database::connect(params).await.expect("connect through ProxySQL");
+    let run = tokio::spawn({
+        let db = db.clone();
+        async move { db.run("SELECT SLEEP(30)", 1).await }
+    });
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    tokio::time::timeout(Duration::from_secs(5), db.close()).await.expect("closed at once");
+    assert_eq!(db.health().borrow().reconnects, 0, "no new session");
+    let _ = run.await;
+}
+
+/// Behind ProxySQL, rows no longer wanted: a few are read and dropped,
+/// the session kept (what it holds too, and no reconnect); too many, and
+/// it's ended (a new one at once), with its transaction.
+#[tokio::test]
+async fn live_unread_rows_behind_proxysql_are_dropped_unless_too_many() {
+    let Some(params) = server_params(Engine::MySql, "PODELIS_TEST_PROXYSQL", "app") else { return };
+    let db = Database::connect(params).await.expect("connect through ProxySQL");
+    let reconnects = || db.health().borrow().reconnects;
+    // Rows enough to be left unread after the first page, few enough to
+    // read and drop quickly.
+    let few = "SELECT a.column_name FROM information_schema.columns a LIMIT 20000";
+    let (_, stream) = db.run_streaming(few, 10).await.unwrap();
+    assert!(stream.is_some(), "rows left");
+    drop(stream);
+    db.run("SELECT 1", 1).await.unwrap();
+    assert_eq!(reconnects(), 0, "a few: read and dropped");
+    db.run("BEGIN", 1).await.unwrap();
+    let (_, stream) = db.run_streaming(few, 10).await.unwrap();
+    drop(stream);
+    db.run("SELECT 1", 1).await.unwrap();
+    assert_eq!(reconnects(), 0, "a transaction open: kept");
+    assert!(db.in_transaction());
+    // Rows past what's read to keep it: ended, the transaction with it.
+    let many = "SELECT a.column_name FROM information_schema.columns a, information_schema.columns b LIMIT 300000";
+    let (_, stream) = db.run_streaming(many, 10).await.unwrap();
+    drop(stream);
+    db.run("SELECT 1", 1).await.unwrap();
+    assert_eq!(reconnects(), 1, "too many rows left: ended");
+    assert!(!db.in_transaction(), "its transaction gone");
 }
 
 /// Behind ProxySQL with reads sent to other servers than writes: `SET

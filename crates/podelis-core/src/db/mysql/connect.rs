@@ -114,16 +114,18 @@ fn unreachable(opts: &MySqlConnectOptions, why: &str) -> anyhow::Error {
 /// through it means one of its sessions, while `CONNECTION_ID()` names
 /// whichever server connection answered that statement (not necessarily
 /// the one that runs the next: ProxySQL shares them), so a cancel by it
-/// would miss, or stop another of the user's sessions' query.
-pub(in crate::db) async fn backend_id(c: &mut PoolConnection<MySql>) -> Result<i64> {
+/// would miss, or stop another of the user's sessions' query. Even by
+/// ProxySQL's id, a cancel can reach another ProxySQL behind the same
+/// address: its query is stopped by ending the session instead.
+pub(in crate::db) async fn backend_id(c: &mut PoolConnection<MySql>) -> Result<crate::db::BackendId> {
     if let Some(id) = proxysql_session_id(c).await {
-        return Ok(id);
+        return Ok(crate::db::BackendId { id, ended_to_cancel: true });
     }
     let id: u64 = sqlx::query_scalar("SELECT CONNECTION_ID()")
         .fetch_one(&mut **c)
         .await
         .context("failed to read connection id")?;
-    Ok(id as i64)
+    Ok((id as i64).into())
 }
 
 /// ProxySQL's id for this session, if it's ProxySQL that answers: it says

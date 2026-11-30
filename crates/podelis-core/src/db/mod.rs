@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
@@ -68,6 +68,25 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// before it's closed.
 const POOL_IDLE: Duration = Duration::from_secs(60);
 
+/// Which server session a session connection is, and how its query is
+/// stopped.
+#[derive(Clone, Copy, Debug)]
+pub(in crate::db) struct BackendId {
+    pub(in crate::db) id: i64,
+    /// Behind ProxySQL: a cancel sent over another connection may reach
+    /// another ProxySQL behind the same address (a load balancer's), which
+    /// says it's done without stopping anything, or stops another session
+    /// of the same user that has the same number there. The session's own
+    /// ProxySQL stops its query when the session ends.
+    pub(in crate::db) ended_to_cancel: bool,
+}
+
+impl From<i64> for BackendId {
+    fn from(id: i64) -> Self {
+        BackendId { id, ended_to_cancel: false }
+    }
+}
+
 #[derive(Clone)]
 pub struct Database(Arc<Inner>);
 
@@ -95,7 +114,10 @@ struct Inner {
     /// between runs), and runs what's asked of it in turn.
     supervisor: supervisor::Handle,
     /// Server-side id of the session connection, used to cancel its query.
-    backend_id: AtomicI64,
+    /// and whether its query is stopped by ending the session instead
+    /// (`BackendId::ended_to_cancel`): the two read together, never one
+    /// session's id with another's way.
+    backend: std::sync::Mutex<BackendId>,
     /// SQLite has no server to ask: cancelling sets this, and the
     /// connection's progress handler stops the query when it sees it.
     interrupt: Arc<AtomicBool>,
@@ -379,14 +401,14 @@ impl Database {
         };
         let interrupt = Arc::new(AtomicBool::new(false));
         session.watch_interrupt(&interrupt).await?;
-        let backend_id = session.backend_id().await?;
+        let backend = session.backend_id().await?;
         let version = session.server_version().await;
         let sql_mode = session.sql_mode().await.unwrap_or_default();
         Ok(Database(Arc::new_cyclic(|this| Inner {
             engine: params.engine,
             pool,
             supervisor: supervisor::Handle::spawn(session, std::sync::Weak::clone(this)),
-            backend_id: AtomicI64::new(backend_id),
+            backend: std::sync::Mutex::new(backend),
             interrupt,
             _tunnel: tunnel,
             version,
@@ -448,7 +470,18 @@ impl Database {
     /// backend pid, MySQL's connection id; 0 for SQLite): another one after
     /// a reconnect, and with it any transaction is gone.
     pub fn session_id(&self) -> SessionId {
-        SessionId(self.0.backend_id.load(std::sync::atomic::Ordering::SeqCst))
+        SessionId(self.backend().id)
+    }
+
+    /// The session connection's server-side id and how its query's
+    /// stopped, as one.
+    pub(in crate::db) fn backend(&self) -> BackendId {
+        // Kept through a panic while it was set: never read as another's.
+        *self.0.backend.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    pub(in crate::db) fn set_backend(&self, backend: BackendId) {
+        *self.0.backend.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = backend;
     }
 
     /// Whether `other` is this same connection (not one opened again).

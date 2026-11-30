@@ -39,10 +39,10 @@ note = "the live tests run on MariaDB 11.4 in CI (experimental); ANALYZE not ass
 
 [[case]]
 id = "server.proxysql"
-what = "ProxySQL in front of MySQL: cancel by its id, a session it tied to one server"
+what = "ProxySQL in front of MySQL, one or several behind one address: a query cancelled by ending its session (unread rows too, unless they are few), a session it tied to one server"
 mysql = "tested"
-tests = ["live_cancel_behind_proxysql", "live_a_session_proxysql_tied_is_said_and_replaced", "live_session_memory_behind_proxysql"]
-note = "with PODELIS_TEST_PROXYSQL_*, not in CI"
+tests = ["live_cancel_behind_proxysql_ends_the_session", "live_a_run_right_after_ending_the_session_behind_proxysql_gets_the_new_one", "live_unread_rows_behind_proxysql_are_dropped_unless_too_many", "live_a_close_behind_proxysql_mid_query_opens_nothing_new", "live_a_time_limit_behind_proxysql_ends_the_session_and_the_next_run_says_so", "live_a_session_proxysql_tied_is_said_and_replaced", "live_session_memory_behind_proxysql"]
+note = "scripts/proxysql-test-servers.sh (two behind HAProxy on 16033, one on 16034), PODELIS_TEST_PROXYSQL_*; not in CI"
 
 [[case]]
 id = "server.pooler_pg"
@@ -209,7 +209,7 @@ what = "Cancelling a running statement"
 pg = "tested"
 mysql = "tested"
 mongo = "tested"
-tests = ["live_postgres", "live_mysql", "live_cancel_mongodb", "live_cancel_behind_proxysql"]
+tests = ["live_postgres", "live_mysql", "live_cancel_mongodb", "live_cancel_behind_proxysql_ends_the_session"]
 
 [[case]]
 id = "run.check_statement"

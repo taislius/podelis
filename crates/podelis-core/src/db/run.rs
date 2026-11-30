@@ -82,9 +82,48 @@ async fn serve_stream(
     // draining the rest over the network (on the link as reading is: a
     // dead one holds it).
     db.0.supervisor.set_reading(true);
+    if db.ends_session_to_cancel() {
+        // Behind ProxySQL by ending the session, with what it holds (a
+        // transaction, a SET, a USE, temporary tables) and a reconnect: the
+        // rest are read and dropped instead, if they're few (`drain`).
+        if drain(&mut stream, &mut columns, broken).await {
+            return None;
+        }
+        // A new one at once, in this same turn, as for a broken link.
+        broken.store(true, Ordering::SeqCst);
+        return None;
+    }
     let _ = db.cancel().await;
     db.0.supervisor.set_reading(false);
     None
+}
+
+/// The most rows read and dropped to keep a session behind ProxySQL, and
+/// the longest; past them, it's ended (with what it holds, and a
+/// reconnect) rather than tied up.
+const DRAINED_AT_MOST: usize = 100_000;
+const DRAINED_WITHIN: Duration = Duration::from_secs(5);
+
+/// Reads and drops the rest of `stream`'s rows, up to `DRAINED_AT_MOST`
+/// within `DRAINED_WITHIN`: whether they ran out (or the link broke, said
+/// in `broken`).
+async fn drain(stream: &mut Rows<'_>, columns: &mut Option<Vec<(String, String)>>, broken: &AtomicBool) -> bool {
+    tokio::time::timeout(DRAINED_WITHIN, drain_rows(stream, columns, broken)).await.unwrap_or(false)
+}
+
+async fn drain_rows(stream: &mut Rows<'_>, columns: &mut Option<Vec<(String, String)>>, broken: &AtomicBool) -> bool {
+    for _ in 0..DRAINED_AT_MOST / 1000 {
+        let mut dropped = Vec::new();
+        match read_rows(stream, 1000, columns, &mut dropped).await {
+            Ok(false) => {}
+            Ok(true) => return true,
+            Err(e) => {
+                broken.store(errors::is_broken(&e), Ordering::SeqCst);
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// A run not sent: the session had been given up on, and a new one is
@@ -130,7 +169,7 @@ fn surely_ran(statements: &[&str], engine: Engine, ran: usize) -> usize {
 impl Database {
     /// Whether the session was reopened since whoever runs was last told (a
     /// check did it): once, as they're told now (by the run's error).
-    fn reconnect_untold(&self) -> bool {
+    pub(super) fn reconnect_untold(&self) -> bool {
         let now = self.health().borrow().reconnects;
         self.0.told_reconnects.fetch_max(now, Ordering::SeqCst) < now
     }
@@ -228,6 +267,7 @@ impl Database {
                     db.0.supervisor.skipped();
                     return;
                 }
+                db.0.supervisor.set_sent();
                 db.clear_interrupt();
                 let first_failed = on_session!(
                     session,
@@ -348,6 +388,7 @@ impl Database {
     ) -> Result<QueryOutcome> {
         // A session given up on: a new one, and this isn't sent. Nor on one
         // a check opened that nobody was told of yet.
+        self.0.supervisor.set_sent();
         if self.renew_if_stale(session).await? | self.reconnect_untold() {
             return Err(not_sent());
         }
@@ -652,12 +693,12 @@ impl Database {
         // stays given up on until a new one's in.
         self.0.stale.store(true, Ordering::SeqCst);
         self.check_reach().await?;
-        on_session!(std::mem::replace(session, Session::Closed), |c| engine::driver::detach(c), closed => {});
+        session.end();
         let mut new = on_pool!(&self.0.pool, |p| Session::from(engine::driver::acquire(p).await?));
         new.watch_interrupt(&self.0.interrupt).await?;
-        let backend_id = new.backend_id().await?;
+        let backend = new.backend_id().await?;
         *session = new;
-        self.0.backend_id.store(backend_id, Ordering::SeqCst);
+        self.set_backend(backend);
         // A new session has the connection's own settings again.
         self.0.session_changed.store(false, Ordering::SeqCst);
         self.0.stale.store(false, Ordering::SeqCst);
@@ -713,6 +754,7 @@ impl Database {
         let sql = sql.to_string();
         let run = self.with_session(move |session| {
             Box::pin(async move {
+                db.0.supervisor.set_sent();
                 if db.renew_if_stale(session).await? | db.reconnect_untold() {
                     return Err(not_sent());
                 }
@@ -720,7 +762,7 @@ impl Database {
                 db.run_on(session, &sql, row_limit, Instant::now()).await
             })
         });
-        tokio::pin!(run);
+        let mut run = Box::pin(run);
         let timer = async {
             if has_started.await.is_err() {
                 std::future::pending::<()>().await;
@@ -732,7 +774,13 @@ impl Database {
             result = &mut run => result.and_then(|r| r).map_err(RunError::Failed),
             () = timer => {
                 let _ = self.cancel().await;
-                let _ = run.await;
+                // Behind ProxySQL the run's given up on (its session's end
+                // stops it); elsewhere it ends with the cancel's error.
+                if self.ends_session_to_cancel() {
+                    drop(run);
+                } else {
+                    let _ = run.await;
+                }
                 Err(RunError::TimedOut(limit))
             }
         }
@@ -773,7 +821,7 @@ impl Database {
     fn note_server_session(&self, results: &[StatementResult]) {
         let answered = results.first().and_then(|r| r.rows.first()).and_then(|row| row.first()).cloned().flatten();
         let id = answered.and_then(|t| t.parse::<i64>().ok());
-        if id.is_some_and(|id| id != self.0.backend_id.load(Ordering::SeqCst)) {
+        if id.is_some_and(|id| id != self.backend().id) {
             tracing::warn!("the session's server session changed without a reconnect: a pooler");
             self.report_pooled();
         }
@@ -899,28 +947,50 @@ impl Database {
         // Given up on until a new one is open (`open_session`): stopped half
         // way (a check's time ran out), the next run tries again.
         self.reopen_session(session).await.map_err(|e| e.context(errors::NoAnswer))?;
+        // Ended to cancel, as the user was told: the run goes on.
+        if self.0.supervisor.take_end_told() {
+            self.reconnect_untold();
+            return Ok(false);
+        }
         Ok(true)
     }
 
     /// Cancels whatever the session connection is running: the server is
     /// asked over a separate pool connection, since the session one is busy;
     /// SQLite's progress handler sees the interrupt flag.
-    pub async fn cancel(&self) -> Result<()> {
-        if let Err(e) = self.check_reach().await {
-            if errors::is_unreachable(&e) {
-                self.report_lost(&error_message(&e));
-            }
-            return Err(e);
+    ///
+    /// Behind ProxySQL the session's ended instead (`end_to_cancel`),
+    /// asked as this is called, not when it's awaited: the run's caller
+    /// then gives it up, which lets the end be done.
+    pub fn cancel(&self) -> impl Future<Output = Result<()>> + Send + 'static {
+        // Read once: the id goes with its own way of stopping.
+        let backend = self.backend();
+        if backend.ended_to_cancel {
+            // Not said by its caller: the next run is.
+            self.ask_end(super::supervisor::END_UNTOLD);
         }
-        let id = self.0.backend_id.load(Ordering::SeqCst);
-        on_driver!(self.0.engine, engine::queries::cancel(self, id).await)
+        let db = self.clone();
+        async move {
+            if backend.ended_to_cancel {
+                return Ok(());
+            }
+            if let Err(e) = db.check_reach().await {
+                if errors::is_unreachable(&e) {
+                    db.report_lost(&error_message(&e));
+                }
+                return Err(e);
+            }
+            on_driver!(db.0.engine, engine::queries::cancel(&db, backend.id).await)
+        }
     }
 
     /// Closes the connection. What runs on its session doesn't hold it up:
     /// the server is asked to stop it (a write may or may not have been
     /// done by then), and its work is stopped; what waits isn't run.
     pub async fn close(&self) {
-        if self.busy() {
+        // (Behind ProxySQL the close itself ends the session: an end asked
+        // first could be done, and a new session opened, before it.)
+        if self.busy() && !self.ends_session_to_cancel() {
             let _ = tokio::time::timeout(CLOSE_CANCEL_WITHIN, self.cancel()).await;
         }
         // Hand the session connection back first: the pool's close() waits
@@ -1018,8 +1088,14 @@ impl Session {
         on_session!(self, |c| engine::driver::take_notices(c), closed => Vec::new())
     }
 
-    pub(super) async fn backend_id(&mut self) -> Result<i64> {
-        on_session!(self, |c| engine::connect::backend_id(c).await, closed => Ok(0))
+    pub(super) async fn backend_id(&mut self) -> Result<super::BackendId> {
+        on_session!(self, |c| engine::connect::backend_id(c).await, closed => Ok(0.into()))
+    }
+
+    /// Ends the session: its connection out of the pool, not back into it
+    /// (mid-call, its state unknown), closed.
+    pub(super) fn end(&mut self) {
+        on_session!(std::mem::replace(self, Session::Closed), |c| engine::driver::detach(c), closed => {});
     }
 
     pub(super) async fn run(&mut self, sql: &str, limit: usize) -> Result<Vec<StatementResult>> {

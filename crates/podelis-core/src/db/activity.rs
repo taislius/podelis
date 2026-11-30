@@ -90,6 +90,16 @@ impl Database {
     /// Cancels session `id`'s running query, or (`terminate`) ends the
     /// session.
     pub async fn stop_session(&self, id: SessionId, terminate: bool) -> Result<()> {
+        // Behind ProxySQL the sessions listed are the server's, while a KILL
+        // goes to a ProxySQL (any of those behind the address), which takes
+        // the id for one of its own: it could stop another session, or
+        // nothing, and say done either way.
+        if self.ends_session_to_cancel() {
+            anyhow::bail!(
+                "behind ProxySQL a session can't be stopped by its id here (the list has the server's ids, a KILL \
+                 goes to a ProxySQL); stop this connection's own query with Esc"
+            );
+        }
         on_driver!(self.0.engine, engine::queries::stop_session(self, id.0, terminate).await)
     }
 }

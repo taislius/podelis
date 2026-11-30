@@ -739,7 +739,7 @@ async fn live_a_server_session_that_changes_by_itself_is_said() {
     db.check_now().await.unwrap();
     assert!(!db.health().borrow().pooled, "the same session: no pooler");
     // As a pooler would show it: the session's pid isn't the one it had.
-    db.0.backend_id.store(-1, std::sync::atomic::Ordering::SeqCst);
+    db.0.backend.lock().unwrap().id = -1;
     db.check_now().await.unwrap();
     assert!(db.health().borrow().pooled);
 }

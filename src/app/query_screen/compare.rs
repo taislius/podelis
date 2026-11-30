@@ -245,6 +245,7 @@ impl App {
         self.tab.run.since = Some(Instant::now());
         self.tab.run.holds_tabs = true;
         self.set_result_status(t!("compare.running_both", name = other.name), false);
+        self.tab.run.compared_with = Some(there.clone());
         let send = self.sender();
         let limit = self.settings.row_limit;
         self.tab.run.task = Some(tokio::spawn(async move {
@@ -265,6 +266,7 @@ impl App {
     ) {
         self.tab.run.executing = false;
         self.tab.run.task = None;
+        self.tab.run.compared_with = None;
         // A plan asked for meanwhile: the comparison is shown instead.
         self.tab.run.queued_plan = None;
         let compared = result.and_then(|(here, there)| {

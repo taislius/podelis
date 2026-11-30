@@ -98,8 +98,8 @@ pub(in crate::db) async fn connect(params: &ConnectParams, host: &str, _port: u1
 }
 
 /// No server to tell about a session: a cancel interrupts it (`cancel`).
-pub(in crate::db) async fn backend_id(_c: &mut DriverConnection) -> Result<i64> {
-    Ok(0)
+pub(in crate::db) async fn backend_id(_c: &mut DriverConnection) -> Result<crate::db::BackendId> {
+    Ok(0.into())
 }
 
 pub(in crate::db) async fn watch_interrupt(_c: &mut DriverConnection, _interrupt: &Arc<AtomicBool>) -> Result<()> {

@@ -22,8 +22,8 @@ pub(in crate::db) async fn connect(params: &ConnectParams, host: &str, _port: u1
 
 /// SQLite has no server to tell about a session: cancelling is the
 /// interrupt flag (`watch_interrupt`).
-pub(in crate::db) async fn backend_id(_c: &mut DriverConnection) -> Result<i64> {
-    Ok(0)
+pub(in crate::db) async fn backend_id(_c: &mut DriverConnection) -> Result<crate::db::BackendId> {
+    Ok(0.into())
 }
 
 /// How many SQLite virtual machine steps go between checks for a cancel:
