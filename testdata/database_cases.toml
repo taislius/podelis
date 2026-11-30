@@ -24,10 +24,11 @@
 
 [[case]]
 id = "server.version_said"
-what = "The server's version read and said against what's supported (Aurora, TiDB, Redshift… named)"
-pg = "code"
-mysql = "code"
-note = "Backend::support in db/server.rs; no live test asserts the words"
+what = "The server's version said against what's supported: nothing for PostgreSQL 14+, MySQL 8.0+, MariaDB 10.6+; PostgreSQL 13 and MySQL 5.7 tried, said with their version"
+pg = "tested"
+mysql = "tested"
+tests = ["live_server_support_postgres", "live_server_support_mysql"]
+note = "the tried versions in CI's versions job; Aurora, TiDB, Redshift… named by unit tests only (no such server live)"
 
 [[case]]
 id = "server.mariadb"
@@ -350,10 +351,10 @@ tests = ["live_deadlock_and_lock_wait_postgres", "live_deadlock_and_lock_wait_my
 
 [[case]]
 id = "errors.statement_timeout"
-what = "A statement timeout (statement_timeout, max_execution_time) said as such"
-pg = "code"
-mysql = "code"
-note = "the app's own time limit cancels (run.cancel); the server's own limit not tested"
+what = "The server's own time limit (statement_timeout, max_execution_time, MariaDB's max_statement_time): refused, said to be the time, the session going on"
+pg = "tested"
+mysql = "tested"
+tests = ["live_statement_timeout_postgres", "live_statement_timeout_mysql"]
 
 [[case]]
 id = "errors.lost_link"

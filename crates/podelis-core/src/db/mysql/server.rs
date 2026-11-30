@@ -6,7 +6,7 @@
 use crate::db::server::{Range, Support, Version, parse_version};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) enum Server {
+pub(in crate::db) enum Server {
     MySql(Version),
     MariaDb(Version),
     /// Another server with a MySQL-like version (Aurora, TiDB…): taken to
@@ -49,7 +49,7 @@ const MARIADB: Range = Range { server: "MariaDB", from: "10.6", oldest: (10, 6, 
 impl Server {
     /// The server by its `VERSION()`; one that can't be read is taken to
     /// be a current MySQL.
-    pub(super) fn of(version: &str) -> Self {
+    pub(in crate::db) fn of(version: &str) -> Self {
         let lower = version.to_ascii_lowercase();
         let number = parse_version(version).unwrap_or((u32::MAX, 0, 0));
         if lower.contains("mariadb") {
@@ -72,7 +72,7 @@ impl Server {
         }
     }
 
-    pub(super) fn is_mariadb(&self) -> bool {
+    pub(in crate::db) fn is_mariadb(&self) -> bool {
         matches!(self, Server::MariaDb(_))
     }
 

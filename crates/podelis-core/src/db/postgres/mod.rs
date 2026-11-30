@@ -50,6 +50,14 @@ fn sql() -> &'static dyn SqlDialect {
 /// This engine's dialect, for `Engine::dialect`.
 pub(super) static DIALECT: Postgres = Postgres;
 
+/// Servers that speak PostgreSQL's protocol, by the end of their version.
+pub(in crate::db) const COMPATIBLE: &[(&str, &str)] = &[
+    ("-redshift", "Amazon Redshift"),
+    ("-greenplum", "Greenplum"),
+    ("-cockroachdb", "CockroachDB"),
+    ("-yugabytedb", "YugabyteDB"),
+];
+
 impl Backend for Postgres {
     /// `real` is a 4-byte float here (MySQL's is a double).
     fn type_kind(&self, ty: &str) -> Option<crate::db::TypeKind> {
@@ -101,13 +109,7 @@ impl Backend for Postgres {
     fn support(&self, version: &str) -> crate::db::server::Support {
         use crate::db::server::{Range, Support};
         const RANGE: Range = Range { server: "PostgreSQL", from: "14", oldest: (14, 0, 0), best_effort: Some((13, 0, 0)) };
-        let compatible = [
-            ("-redshift", "Amazon Redshift"),
-            ("-greenplum", "Greenplum"),
-            ("-cockroachdb", "CockroachDB"),
-            ("-yugabytedb", "YugabyteDB"),
-        ];
-        match compatible.iter().find(|(mark, _)| version.ends_with(mark)) {
+        match COMPATIBLE.iter().find(|(mark, _)| version.ends_with(mark)) {
             Some((mark, name)) => Support::Compatible {
                 name: (*name).to_string(),
                 version: version.trim_end_matches(mark).to_string(),
@@ -342,6 +344,16 @@ impl SqlDialect for Postgres {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn every_compatible_server_is_marked_by_the_version_query() {
+        use crate::db::Backend as _;
+        let sql = super::Postgres.version_query_first().unwrap();
+        for (mark, name) in super::COMPATIBLE {
+            assert!(sql.contains(&format!("THEN '{mark}'")), "{name}: {mark} not given by the version query");
+        }
+        assert_eq!(sql.matches(" THEN '").count(), super::COMPATIBLE.len(), "a mark the list doesn't name");
+    }
+
     #[test]
     fn supported_versions_and_servers_that_only_speak_the_protocol() {
         use crate::db::server::Support;

@@ -1485,3 +1485,123 @@ async fn live_version_limits_mysql() {
     )
     .await;
 }
+
+/// What's said of the server's version on connecting, against what's
+/// supported: PostgreSQL 14 on, MySQL 8.0 on, MariaDB 10.6 on, nothing
+/// said; PostgreSQL 13 and MySQL 5.7 tried, said with their version (CI's
+/// `versions` job has them). A server that only speaks the protocol
+/// (Aurora, `TiDB`, Redshift…) is said as such, whatever its version.
+#[cfg(all(test, any(feature = "postgres", feature = "mysql")))]
+async fn live_server_support(engine: Engine) {
+    use crate::db::server::Support;
+    let Some(db) = live_db(engine).await else { return };
+    let version = db.version().to_string();
+    let support = db.support();
+    let note = support.note();
+    // What the server is, read as the app reads it; what's supported of
+    // it, written out here (what CI's versions job is said to cover).
+    // `None`: one that only speaks the protocol. A version that can't be
+    // read is taken to be a current one.
+    let (supported, said): (Option<bool>, String) = match engine {
+        #[cfg(feature = "postgres")]
+        Engine::Postgres => {
+            if crate::db::postgres::COMPATIBLE.iter().any(|(mark, _)| version.ends_with(mark)) {
+                (None, String::new())
+            } else {
+                let major = crate::db::server::parse_version(&version).map_or(u32::MAX, |v| v.0);
+                (Some(major >= 14), version.split_whitespace().next().unwrap_or(&version).to_string())
+            }
+        }
+        #[cfg(feature = "mysql")]
+        Engine::MySql => match crate::db::mysql::server::Server::of(&version) {
+            crate::db::mysql::server::Server::MariaDb(v) => {
+                (Some((v.0, v.1) >= (10, 6)), format!("{}.{}.{}", v.0, v.1, v.2))
+            }
+            crate::db::mysql::server::Server::MySql(v) => {
+                (Some(v.0 >= 8), version.split_whitespace().next().unwrap_or(&version).to_string())
+            }
+            crate::db::mysql::server::Server::Compatible { .. } => (None, String::new()),
+        },
+        other => unreachable!("{other:?} has no live server here"),
+    };
+    let Some(supported) = supported else {
+        assert!(matches!(support, Support::Compatible { .. }), "{engine:?} {version}: {support:?}");
+        assert!(note.is_some(), "{engine:?} {version}: said");
+        return;
+    };
+    assert_eq!(matches!(support, Support::Supported), supported, "{engine:?} {version}: {support:?}");
+    assert_eq!(note.is_none(), supported, "{engine:?} {version}: said {note:?}");
+    if let Some(note) = note {
+        assert!(note.contains(&said), "{engine:?} {version}: its version, {said}, said: {note}");
+    }
+}
+
+#[cfg(feature = "postgres")]
+#[tokio::test]
+async fn live_server_support_postgres() {
+    live_server_support(Engine::Postgres).await;
+}
+
+#[cfg(feature = "mysql")]
+#[tokio::test]
+async fn live_server_support_mysql() {
+    live_server_support(Engine::MySql).await;
+}
+
+/// A statement stopped by the server's own time limit (`statement_timeout`,
+/// MySQL's `max_execution_time`, MariaDB's `max_statement_time`): refused
+/// with the server's own words for it, and the session goes on. Bounded:
+/// a limit not applied fails the test, and the query is cancelled.
+#[cfg(all(test, any(feature = "postgres", feature = "mysql")))]
+async fn live_statement_timeout(engine: Engine) {
+    let Some(db) = live_db(engine).await else { return };
+    #[cfg(feature = "mysql")]
+    let mariadb = matches!(engine, Engine::MySql) && crate::db::mysql::server::Server::of(db.version()).is_mariadb();
+    #[cfg(not(feature = "mysql"))]
+    let mariadb = false;
+    // The limit, a statement it stops, the server's words for it, unset.
+    let (limit, slow, words, reset) = match engine {
+        Engine::Postgres => {
+            ("SET statement_timeout = '200ms'", "SELECT pg_sleep(30)", "statement timeout", "RESET statement_timeout")
+        }
+        _ if mariadb => (
+            "SET SESSION max_statement_time = 0.2",
+            "SELECT SLEEP(30)",
+            "max_statement_time exceeded",
+            "SET SESSION max_statement_time = 0",
+        ),
+        // MySQL's limit stops a SELECT's work; a SLEEP it ends with 1.
+        _ => (
+            "SET SESSION max_execution_time = 200",
+            "SELECT COUNT(*) FROM information_schema.columns a, information_schema.columns b, \
+             information_schema.columns c",
+            "maximum statement execution time exceeded",
+            "SET SESSION max_execution_time = 0",
+        ),
+    };
+    db.run(limit, 1).await.unwrap();
+    let Ok(ran) = tokio::time::timeout(Duration::from_secs(20), db.run(slow, 1)).await else {
+        // Bounded too: a cancel that misses leaves the session busy.
+        let _ = tokio::time::timeout(Duration::from_secs(5), db.cancel()).await;
+        let _ = tokio::time::timeout(Duration::from_secs(5), db.run(reset, 1)).await;
+        panic!("{engine:?} {}: not stopped by its time limit within 20 s", db.version());
+    };
+    // Unset before anything's asserted: the session goes on either way.
+    db.run(reset, 1).await.unwrap();
+    let err = ran.expect_err("stopped by its time limit");
+    let said = crate::db::error_message(&err);
+    assert!(said.contains(words), "{engine:?} {}: the server's own words, {words:?}: {said}", db.version());
+    assert_eq!(cells(&db.run("SELECT 1", 1).await.unwrap()), vec![vec![Some("1")]], "the session goes on");
+}
+
+#[cfg(feature = "postgres")]
+#[tokio::test]
+async fn live_statement_timeout_postgres() {
+    live_statement_timeout(Engine::Postgres).await;
+}
+
+#[cfg(feature = "mysql")]
+#[tokio::test]
+async fn live_statement_timeout_mysql() {
+    live_statement_timeout(Engine::MySql).await;
+}
