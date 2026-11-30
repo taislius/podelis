@@ -1091,3 +1091,84 @@ async fn live_pgbouncer_transaction_mode_refused_session_mode_works() {
     assert_eq!(cells(&kept), vec![vec![Some("kept")]], "the SET holds");
     assert_eq!(pid().await, first, "the same server session");
 }
+
+/// Dates and times as the server writes them: a `timestamptz` in the
+/// session's own zone (as `SET TIME ZONE` left it), on a run and a stream
+/// alike; `timestamp`, `date`, `time` and an interval as stored.
+#[tokio::test]
+async fn live_postgres_dates_in_the_sessions_zone() {
+    let Some(db) = live_db(Engine::Postgres).await else { return };
+    db.run("SET TIME ZONE 'Asia/Tokyo'", 1).await.unwrap();
+    let sql = "SELECT timestamptz '2026-01-01 00:00:00.5+00' AS tz, timestamp '2026-01-01 00:00:00' AS ts, \
+               date '2026-02-28' AS d, time '23:59:59' AS t, interval '1 day 02:00' AS i";
+    let o = db.run(sql, 1).await.unwrap();
+    let row = vec![
+        Some("2026-01-01 09:00:00.5+09"),
+        Some("2026-01-01 00:00:00"),
+        Some("2026-02-28"),
+        Some("23:59:59"),
+        Some("1 day 02:00:00"),
+    ];
+    assert_eq!(cells(&o), vec![row.clone()], "a run");
+    let (o, _) = db.run_streaming(sql, 10).await.unwrap();
+    assert_eq!(cells(&o), vec![row], "a stream");
+    db.run("SET TIME ZONE 'UTC'", 1).await.unwrap();
+    let o = db.run("SELECT timestamptz '2026-01-01 00:00:00+00'", 1).await.unwrap();
+    assert_eq!(cells(&o), vec![vec![Some("2026-01-01 00:00:00+00")]], "the zone as set now");
+}
+
+/// A script of several SELECTs: the last result shown, the ones before it
+/// kept with it, each with its own columns and rows.
+#[tokio::test]
+async fn live_postgres_a_scripts_earlier_results_are_kept() {
+    let Some(db) = live_db(Engine::Postgres).await else { return };
+    let o = db.run("SELECT 1 AS a; SELECT 'x' AS b, 2 AS c; SELECT 3 AS d", DEFAULT_ROW_LIMIT).await.unwrap();
+    assert_eq!(o.columns, ["d"]);
+    assert_eq!(cells(&o), vec![vec![Some("3")]]);
+    let [first, second] = &o.earlier[..] else { panic!("two before it: {:?}", o.earlier.len()) };
+    assert_eq!((&first.columns[..], cells(first)), (&["a".to_string()][..], vec![vec![Some("1")]]));
+    assert_eq!(
+        (&second.columns[..], cells(second)),
+        (&["b".to_string(), "c".to_string()][..], vec![vec![Some("x"), Some("2")]])
+    );
+}
+
+/// `COPY … TO STDOUT` typed by the user, on its own: its data as rows, a
+/// line each (as `COPY` writes it), up to the limit, all counted; on a
+/// stream's way too. Before, the driver took the server's answer for a
+/// broken link: the session was dropped (its transaction with it).
+#[tokio::test]
+async fn live_postgres_a_typed_copy_to_stdout_is_read() {
+    let Some(db) = live_db(Engine::Postgres).await else { return };
+    db.run("BEGIN", 1).await.unwrap();
+    let o = db.run("COPY (SELECT g, 'x' || g FROM generate_series(1, 3) g) TO STDOUT", 2).await.unwrap();
+    assert_eq!(o.columns, ["COPY"]);
+    assert_eq!(cells(&o), vec![vec![Some("1\tx1")], vec![Some("2\tx2")]], "up to the limit");
+    assert_eq!(o.total_rows, 3, "all counted");
+    let (o, rows) = db.run_streaming("COPY (SELECT 1, NULL) TO STDOUT WITH (FORMAT csv)", 10).await.unwrap();
+    assert!(rows.is_none());
+    assert_eq!(cells(&o), vec![vec![Some("1,")]], "as COPY writes it");
+    assert!(db.in_transaction(), "the session kept");
+    db.run("ROLLBACK", 1).await.unwrap();
+    assert_eq!(db.health().borrow().reconnects, 0);
+}
+
+/// `COPY … FROM STDIN` typed (its data never comes from a run), and a COPY
+/// to the client among other statements: refused, not sent; the session
+/// kept.
+#[tokio::test]
+async fn live_postgres_a_typed_copy_from_stdin_or_in_a_script_is_refused() {
+    let Some(db) = live_db(Engine::Postgres).await else { return };
+    db.run("BEGIN", 1).await.unwrap();
+    db.run("CREATE TEMPORARY TABLE copied_in (a int)", 1).await.unwrap();
+    let err = db.run("COPY copied_in FROM STDIN", 1).await.unwrap_err();
+    assert!(crate::db::error_message(&err).contains("import a file"), "{err:#}");
+    let err = db.run("SELECT 1; COPY (SELECT 1) TO STDOUT", 1).await.unwrap_err();
+    assert!(crate::db::error_message(&err).contains("on its own"), "{err:#}");
+    // Words in a string aren't the statement's.
+    let o = db.run("SELECT 'copy x to stdout'", 1).await.unwrap();
+    assert_eq!(cells(&o), vec![vec![Some("copy x to stdout")]]);
+    assert!(db.in_transaction(), "the session kept");
+    db.run("ROLLBACK", 1).await.unwrap();
+    assert_eq!(db.health().borrow().reconnects, 0);
+}

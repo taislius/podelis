@@ -126,6 +126,29 @@ async fn drain_rows(stream: &mut Rows<'_>, columns: &mut Option<Vec<(String, Str
     false
 }
 
+/// Which way a typed COPY sends its data, if to or from the client.
+#[derive(PartialEq)]
+enum CopyWay {
+    /// `TO STDOUT`.
+    Out,
+    /// `FROM STDIN`.
+    In,
+}
+
+/// `statement`'s COPY to or from the client: by its words (not what's in
+/// its strings), `COPY` first, then `TO STDOUT` or `FROM STDIN`.
+fn copy_way(statement: &str, engine: Engine) -> Option<CopyWay> {
+    let words = crate::language::words(engine, statement);
+    if words.first().map(String::as_str) != Some("copy") {
+        return None;
+    }
+    words.windows(2).find_map(|w| match (w[0].as_str(), w[1].as_str()) {
+        ("to", "stdout") => Some(CopyWay::Out),
+        ("from", "stdin") => Some(CopyWay::In),
+        _ => None,
+    })
+}
+
 /// A run not sent: the session had been given up on, and a new one is
 /// open (without what the old one had).
 fn not_sent() -> anyhow::Error {
@@ -237,6 +260,10 @@ impl Database {
             .await??;
         if renewed {
             return Err(not_sent());
+        }
+        // A typed COPY isn't rows to stream: run (and read, or refused) as one.
+        if self.typed_copy(sql)? {
+            return Ok((self.run(sql, page).await?, None));
         }
         // A link that broke is reopened by the stream's own work.
         self.run_streaming_once(sql, page).await
@@ -398,10 +425,22 @@ impl Database {
         // server's: sent blanked, while what ran is read from the script as
         // written (a routine's body one statement, not its `SET`s).
         let sent = crate::sql::without_delimiters(sql, self.0.engine);
+        // A typed COPY to or from the client: one out on its own is read as
+        // such; the rest refused before they're sent (the driver would take
+        // the server's answer for a broken link).
+        let copy_out = self.typed_copy(&sent)?;
         // What Podėlis's own statements on the session left (a catalog read,
         // a check) isn't this run's to show.
         drop(session.take_notices());
-        let result = session.run_counted(&sent, row_limit, &mut ran).await;
+        let result = match copy_out {
+            // (Only PostgreSQL's: `typed_copy` says no elsewhere.)
+            #[cfg(feature = "postgres")]
+            true => {
+                ran = 1;
+                session.copy_out(&sent, row_limit).await.map(|r| vec![r])
+            }
+            _ => session.run_counted(&sent, row_limit, &mut ran).await,
+        };
         // The run's notices go with its outcome; a failed run's wait for the
         // app (`take_notices`).
         let mut notices = session.take_notices();
@@ -481,6 +520,28 @@ impl Database {
             }
         }
         unreachable!("the shown statement is among the drained results")
+    }
+
+    /// Whether `sql` is a lone `COPY … TO STDOUT` (PostgreSQL's), to be read
+    /// as one; a `COPY … FROM STDIN`, or a COPY to the client among other
+    /// statements, is refused, not sent.
+    fn typed_copy(&self, sql: &str) -> Result<bool> {
+        if !self.0.engine.capabilities().copy_in {
+            return Ok(false);
+        }
+        let statements = crate::language::split_statements(sql, self.0.engine);
+        let copies: Vec<CopyWay> = statements.iter().filter_map(|s| copy_way(s, self.0.engine)).collect();
+        if copies.contains(&CopyWay::In) {
+            anyhow::bail!(
+                "COPY … FROM STDIN waits for data a run doesn't send: import a file instead, or COPY FROM a file on \
+                 the server"
+            );
+        }
+        match (copies.len(), statements.len()) {
+            (0, _) => Ok(false),
+            (1, 1) => Ok(true),
+            _ => anyhow::bail!("COPY … TO STDOUT is run on its own, not with other statements"),
+        }
     }
 
     /// Whether the session's memory says it holds locks.
@@ -1096,6 +1157,13 @@ impl Session {
     /// (mid-call, its state unknown), closed.
     pub(super) fn end(&mut self) {
         on_session!(std::mem::replace(self, Session::Closed), |c| engine::driver::detach(c), closed => {});
+    }
+
+    /// A lone `COPY … TO STDOUT`'s data (`Database::typed_copy`).
+    #[cfg(feature = "postgres")]
+    pub(super) async fn copy_out(&mut self, sql: &str, limit: usize) -> Result<StatementResult> {
+        let Session::Postgres(c) = self else { anyhow::bail!("COPY … TO STDOUT is PostgreSQL's") };
+        super::postgres::copy::copy_out(c, sql, limit).await
     }
 
     pub(super) async fn run(&mut self, sql: &str, limit: usize) -> Result<Vec<StatementResult>> {

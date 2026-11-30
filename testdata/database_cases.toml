@@ -168,9 +168,10 @@ tests = ["live_tls_postgres", "live_tls_mysql"]
 [[case]]
 id = "tls.after_idle"
 what = "A TLS session dropped after idling: reopened, its error said in words (the 2026-11-21 list's TLS handshake failed)"
-pg = "no"
-mysql = "no"
-note = "needs the link cut while idle (a proxy, or the fake server of hostile-servers.md)"
+pg = "tested"
+mysql = "tested"
+tests = ["live_tls_after_idle_postgres", "live_tls_after_idle_mysql"]
+note = "the link cut by a relay in the test; a handshake the server then refuses isn't made (its words: tls_failures_are_told_from_other_connect_errors)"
 
 [[case]]
 id = "tls.limits"
@@ -192,10 +193,9 @@ tests = ["live_postgres", "live_mysql", "live_sqlite", "live_duckdb"]
 [[case]]
 id = "run.result_sets"
 what = "Several result sets (MySQL CALL, a script)"
-pg = "partial"
+pg = "tested"
 mysql = "tested"
-tests = ["live_a_call_doesnt_make_a_failed_runs_count_wrong_mysql"]
-note = "PostgreSQL: only the last set of a script is asserted (live_postgres)"
+tests = ["live_a_call_doesnt_make_a_failed_runs_count_wrong_mysql", "live_postgres_a_scripts_earlier_results_are_kept"]
 
 [[case]]
 id = "run.delimiter"
@@ -228,8 +228,9 @@ tests = ["live_a_stopped_copy_keeps_nothing", "live_an_unanswered_copy_abort_giv
 
 [[case]]
 id = "run.copy_out"
-what = "COPY … TO STDOUT typed by the user"
-pg = "no"
+what = "COPY … TO STDOUT typed by the user: its data as rows; FROM STDIN, or either among other statements, refused before it's sent"
+pg = "tested"
+tests = ["live_postgres_a_typed_copy_to_stdout_is_read", "live_postgres_a_typed_copy_from_stdin_or_in_a_script_is_refused"]
 
 [[case]]
 id = "run.load_data"
@@ -513,9 +514,9 @@ tests = ["live_postgres_import_types", "live_mysql_import_types"]
 [[case]]
 id = "types.dates"
 what = "Dates, times, time zones, intervals as the server has them"
-pg = "partial"
-mysql = "partial"
-note = "interval tested; timestamptz in the session's zone and MySQL's TIMESTAMP conversion not asserted"
+pg = "tested"
+mysql = "tested"
+tests = ["live_postgres_dates_in_the_sessions_zone", "live_mysql_dates_in_the_sessions_zone"]
 
 [[case]]
 id = "types.mongo_values"

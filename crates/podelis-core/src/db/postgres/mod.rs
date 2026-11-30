@@ -14,7 +14,7 @@ pub(super) mod driver;
 #[cfg(all(any(test, feature = "test-support"), feature = "postgres"))]
 pub(in crate::db) mod db_tests;
 #[cfg(feature = "postgres")]
-mod copy;
+pub(in crate::db) mod copy;
 #[cfg(feature = "postgres")]
 pub(super) mod passwords;
 #[cfg(feature = "postgres")]

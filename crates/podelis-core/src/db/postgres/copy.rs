@@ -94,3 +94,38 @@ fn failed_line(e: sqlx::Error, first_line: u64) -> anyhow::Error {
         None => e.into(),
     }
 }
+
+/// A typed `COPY … TO STDOUT`, run on its own: the data the server sends,
+/// a row per line (as `COPY` writes it: tab-separated text, CSV…) in one
+/// column, up to `limit`, the rest read and counted.
+pub(in crate::db) async fn copy_out(
+    conn: &mut super::DriverConnection,
+    statement: &str,
+    limit: usize,
+) -> Result<StatementResult> {
+    use futures_util::TryStreamExt as _;
+    let mut data = conn.copy_out_raw(statement).await?;
+    let mut result = StatementResult { columns: Some(vec![("COPY".into(), "text".into())]), ..Default::default() };
+    let mut line = Vec::new();
+    let keep = |line: &mut Vec<u8>, result: &mut StatementResult| {
+        result.total_rows += 1;
+        if result.rows.len() < limit {
+            result.rows.push(vec![Some(String::from_utf8_lossy(line).into_owned())]);
+        }
+        line.clear();
+    };
+    while let Some(chunk) = data.try_next().await? {
+        for &b in &chunk {
+            if b == b'\n' {
+                keep(&mut line, &mut result);
+            } else {
+                line.push(b);
+            }
+        }
+    }
+    if !line.is_empty() {
+        keep(&mut line, &mut result);
+    }
+    result.rows_affected = result.total_rows;
+    Ok(result)
+}

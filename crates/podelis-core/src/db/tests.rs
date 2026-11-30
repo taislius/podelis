@@ -1329,6 +1329,76 @@ async fn live_tls_mysql() {
     live_tls(Engine::MySql, "PODELIS_TEST_TLS_MYSQL_PORT", ("root", "root"), ("podelis_cert", "certpw")).await;
 }
 
+/// A relay to `port` whose links can be cut (as a NAT or a firewall drops
+/// an idle one): its own port, and the cut.
+#[cfg(all(test, any(feature = "postgres", feature = "mysql")))]
+async fn cuttable_relay(port: u16) -> (u16, impl Fn()) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let relay_port = listener.local_addr().unwrap().port();
+    let links: std::sync::Arc<std::sync::Mutex<Vec<tokio::task::JoinHandle<()>>>> = std::sync::Arc::default();
+    let kept = std::sync::Arc::clone(&links);
+    tokio::spawn(async move {
+        while let Ok((mut client, _)) = listener.accept().await {
+            let link = tokio::spawn(async move {
+                if let Ok(mut server) = tokio::net::TcpStream::connect(("127.0.0.1", port)).await {
+                    let _ = tokio::io::copy_bidirectional(&mut client, &mut server).await;
+                }
+            });
+            kept.lock().unwrap().push(link);
+        }
+    });
+    (relay_port, move || links.lock().unwrap().drain(..).for_each(|l| l.abort()))
+}
+
+/// A TLS session whose link was cut while it idled: the check before the
+/// next run finds it gone, a new TLS session opens, and the run isn't sent
+/// on the old one; what's said is in words (no TLS library's).
+#[cfg(all(test, any(feature = "postgres", feature = "mysql")))]
+async fn live_tls_after_idle(engine: Engine, port_var: &str, (user, password): (&str, &str)) {
+    let Some((_, port)) = tls_server(port_var) else { return };
+    let (relay, cut) = cuttable_relay(port).await;
+    let params = ConnectParams {
+        engine,
+        host: "127.0.0.1".into(),
+        port: relay,
+        user: user.into(),
+        password: password.into(),
+        database: if engine == Engine::Postgres { "postgres".into() } else { String::new() },
+        ssl_mode: SslMode::Require,
+        tls: crate::db::TlsFiles::default(),
+        read_only: false,
+        ssh: None,
+        password_command: Vec::new(),
+        for_agents: false,
+    };
+    let db = Database::connect(params).await.expect("connect through the relay");
+    db.run("SELECT 1", 1).await.unwrap();
+    cut();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    // As the app does before a run: the session asked first.
+    db.answers_within(Duration::from_secs(3)).await.expect("a new session in its place");
+    let err = db.run("SELECT 2", 1).await.expect_err("not sent on a session nobody was told of");
+    let said = crate::db::error_message(&err);
+    assert!(crate::db::is_reconnected(&err) && said.contains("wasn't sent"), "{engine:?}: {said}");
+    says_no_library_words(&format!("{err:#}"));
+    let after = db.run("SELECT 3", 1).await.unwrap_or_else(|e| panic!("{engine:?}: a new session: {e:#} ({said})"));
+    assert_eq!(cells(&after), vec![vec![Some("3")]]);
+    assert!(db.tls_info().await.unwrap_or_default().contains("TLS"), "{engine:?}: TLS again");
+    assert_eq!(db.health().borrow().reconnects, 1, "{engine:?}: said as a reconnect");
+}
+
+#[cfg(feature = "postgres")]
+#[tokio::test]
+async fn live_tls_after_idle_postgres() {
+    live_tls_after_idle(Engine::Postgres, "PODELIS_TEST_TLS_PG_PORT", ("postgres", "postgres")).await;
+}
+
+#[cfg(feature = "mysql")]
+#[tokio::test]
+async fn live_tls_after_idle_mysql() {
+    live_tls_after_idle(Engine::MySql, "PODELIS_TEST_TLS_MYSQL_PORT", ("root", "root")).await;
+}
+
 /// Two sessions each waiting for the other's row: the server refuses one
 /// (a deadlock), and what Podėlis says of it says so; the other goes on.
 /// PostgreSQL leaves the refused one's transaction failed (a ROLLBACK

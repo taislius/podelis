@@ -911,3 +911,25 @@ async fn live_mysql_table_ddl_and_key_rules() {
     }
     db.run("DROP DATABASE podelis_ddl", DEFAULT_ROW_LIMIT).await.unwrap();
 }
+
+/// Dates and times as the server writes them: a TIMESTAMP in the session's
+/// `time_zone` (stored as UTC, shown as the zone set now), a DATETIME as
+/// written, fractions as declared; on a run and a stream alike.
+#[tokio::test]
+async fn live_mysql_dates_in_the_sessions_zone() {
+    let Some((db, _)) = own_live_db("podelis_dates").await else { return };
+    db.run("DROP TABLE IF EXISTS dated", 1).await.unwrap();
+    db.run("CREATE TABLE dated (ts TIMESTAMP(3) NULL, dt DATETIME, d DATE, t TIME)", 1).await.unwrap();
+    db.run("SET time_zone = '+00:00'", 1).await.unwrap();
+    db.run("INSERT INTO dated VALUES ('2026-01-01 00:00:00.5', '2026-01-01 00:00:00', '2026-02-28', '23:59:59')", 1)
+        .await
+        .unwrap();
+    db.run("SET time_zone = '+09:00'", 1).await.unwrap();
+    let sql = "SELECT ts, dt, d, t FROM dated";
+    let row =
+        vec![Some("2026-01-01 09:00:00.500"), Some("2026-01-01 00:00:00"), Some("2026-02-28"), Some("23:59:59")];
+    assert_eq!(cells(&db.run(sql, 1).await.unwrap()), vec![row.clone()], "a run");
+    let (o, _) = db.run_streaming(sql, 10).await.unwrap();
+    assert_eq!(cells(&o), vec![row], "a stream");
+    db.run("DROP TABLE dated", 1).await.unwrap();
+}
