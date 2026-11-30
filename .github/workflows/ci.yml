@@ -53,7 +53,16 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --locked -- -D warnings
-      - run: cargo test --locked
+      # PgBouncer in front of the postgres service
+      # (scripts/pooler-test-servers.sh), for the pooler test: its last line
+      # names the variables the tests read, one a line for the steps after.
+      # (pipefail: a failing script mustn't pass, the test then skipped.)
+      - run: |
+          set -o pipefail
+          scripts/pooler-test-servers.sh host.docker.internal:5432 postgres | tail -1 | tr ' ' '\n' >> "$GITHUB_ENV"
+      - run: |
+          test -n "$PODELIS_TEST_PGBOUNCER_PORT"
+          cargo test --locked
 
   # TLS against servers with certificates of a test CA's
   # (scripts/tls-test-servers.sh): every SSL mode, a CA file, a client

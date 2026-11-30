@@ -49,7 +49,7 @@ id = "server.pooler_pg"
 what = "A pooler in front of PostgreSQL: transaction mode refused at connect, noticed later; session mode works"
 pg = "tested"
 tests = ["live_a_server_session_that_changes_by_itself_is_said", "live_pgbouncer_transaction_mode_refused_session_mode_works"]
-note = "PgBouncer by scripts/pooler-test-servers.sh (PODELIS_TEST_PGBOUNCER_*), not in CI"
+note = "PgBouncer by scripts/pooler-test-servers.sh (PODELIS_TEST_PGBOUNCER_*), in CI before the main job's tests"
 
 [[case]]
 id = "server.hosted"

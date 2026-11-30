@@ -14,6 +14,7 @@ links = "podelis_core"
 [dependencies]
 anyhow.workspace = true
 chrono.workspace = true
+rustls.workspace = true
 dirs.workspace = true
 futures-util.workspace = true
 # The OS keychain: `v1` (Keychain on macOS, Secret Service through zbus on Linux).

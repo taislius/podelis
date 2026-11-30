@@ -5,6 +5,11 @@ use rmcp::{ClientHandler, RoleClient};
 use super::*;
 use crate::db::Engine;
 
+/// Held by the tests that make, or would see, a table a rollback can't
+/// undo: MySQL's dry runs look for one server-wide, not just in a test's
+/// own database.
+static SERVER_WIDE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 pub(crate) struct TestAgent;
 
 impl ClientHandler for TestAgent {
@@ -537,6 +542,7 @@ fn answers_say_when_rows_were_left_out() {
 /// dry run changes nothing.
 #[tokio::test]
 async fn live_agents_on_servers() {
+    let _apart = SERVER_WIDE.lock().await;
     for engine in Engine::BUILT {
         let Some((setup, params)) = crate::db::tests::own_live_db(engine, "podelis_agents").await else { continue };
         let sql = crate::db::tests::test_sql(engine);
@@ -893,6 +899,7 @@ async fn a_sandbox_on_a_reopened_connection_is_lost() {
 /// MySQL's autocommit back on.
 #[tokio::test]
 async fn live_dry_run_notes_and_sandbox_ends() {
+    let _apart = SERVER_WIDE.lock().await;
     for engine in [Engine::Postgres, Engine::MySql] {
         let Some((db, params)) = crate::db::tests::own_live_db(engine, "podelis_agent_dry").await else { continue };
         db.run("DROP TABLE IF EXISTS dry_t", 1).await.unwrap();

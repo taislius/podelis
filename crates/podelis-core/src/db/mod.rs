@@ -333,6 +333,10 @@ impl Database {
     }
 
     pub async fn connect(params: ConnectParams) -> Result<Self> {
+        // TLS's crypto, chosen before any TLS: a build with MongoDB has
+        // ring beside aws-lc-rs, and rustls panics rather than pick one.
+        static CRYPTO: std::sync::Once = std::sync::Once::new();
+        CRYPTO.call_once(|| drop(rustls::crypto::aws_lc_rs::default_provider().install_default()));
         if !params.engine.built() {
             anyhow::bail!(
                 "this Podėlis was built without {} (its Cargo feature is off; see `cargo build --features`)",
