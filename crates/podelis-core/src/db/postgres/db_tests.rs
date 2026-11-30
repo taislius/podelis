@@ -1037,3 +1037,57 @@ async fn live_postgres_18_ddl_keeps_not_null_constraints() {
     }
     db.run("DROP SCHEMA podelis_ddl4 CASCADE; DROP SCHEMA podelis_ddl4b CASCADE", 1).await.unwrap();
 }
+
+/// Through `PgBouncer` (`scripts/pooler-test-servers.sh`, which prints
+/// its port and password): in transaction mode, with two server sessions
+/// in its pool handed out in turn (round robin), the next statement lands
+/// on the other, and Podėlis refuses to connect, saying why; in session
+/// mode it's one session, and a SET holds from one run to the next.
+#[tokio::test]
+async fn live_pgbouncer_transaction_mode_refused_session_mode_works() {
+    let Some(server) = server_params(Engine::Postgres, "PODELIS_TEST_PGBOUNCER", "postgres") else { return };
+    let params = |database: &str| ConnectParams {
+        database: database.into(),
+        ssl_mode: SslMode::Disable,
+        ..server.clone()
+    };
+    // Two clients busy at once: the transaction pool opens two server
+    // sessions, and keeps them. Both log in first, so their statements
+    // overlap. The same server and user as Podėlis's below.
+    let options = sqlx::postgres::PgConnectOptions::new()
+        .host(&server.host)
+        .port(server.port)
+        .username(&server.user)
+        .password(&server.password)
+        .database("podelis_tx")
+        .ssl_mode(sqlx::postgres::PgSslMode::Disable);
+    let client = || async {
+        use sqlx::Connection as _;
+        sqlx::PgConnection::connect_with(&options).await.expect("a client of the pooler")
+    };
+    let (mut a, mut b) = tokio::join!(client(), client());
+    // Each says which server session ran it, after sleeping alongside the
+    // other's.
+    async fn pid(c: &mut sqlx::PgConnection) -> i32 {
+        use sqlx::Row as _;
+        let row = sqlx::query("SELECT pg_sleep(0.5), pg_backend_pid()").fetch_one(c).await;
+        row.expect("a statement through it").get::<i32, _>(1)
+    }
+    let (pid_a, pid_b) = tokio::join!(pid(&mut a), pid(&mut b));
+    assert_ne!(pid_a, pid_b, "set-up: the pool has two server sessions (else nothing to tell apart)");
+    let err = Database::connect(params("podelis_tx")).await.err().expect("transaction mode refused");
+    let said = crate::db::error_message(&err);
+    assert!(said.contains("pooler in transaction mode"), "said why: {said}");
+    // In session mode, one server session from run to run (where
+    // transaction mode hands them out in turn), and what's SET in one run
+    // there in the next: a setting of its own, which PgBouncer doesn't set
+    // again on each server session as it does `application_name`.
+    let db = Database::connect(params("podelis_session")).await.expect("session mode works");
+    let pid = async || cells(&db.run("SELECT pg_backend_pid()::text", 1).await.unwrap())[0][0].map(str::to_string);
+    let first = pid().await;
+    assert!(first.is_some());
+    db.run("SET podelis.marker = 'kept'", 1).await.unwrap();
+    let kept = db.run("SELECT current_setting('podelis.marker', true)", 1).await.unwrap();
+    assert_eq!(cells(&kept), vec![vec![Some("kept")]], "the SET holds");
+    assert_eq!(pid().await, first, "the same server session");
+}
