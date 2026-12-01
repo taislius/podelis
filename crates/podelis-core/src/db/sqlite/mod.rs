@@ -96,6 +96,7 @@ impl Backend for Sqlite {
             routines: false,
             server_txn_state: false,
             ddl_commits: false,
+            reads_open_transactions: false,
             stores_create_sql: true,
             server_ddl: false,
             table_sizes: false,

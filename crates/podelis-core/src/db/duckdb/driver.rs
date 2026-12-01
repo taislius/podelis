@@ -265,6 +265,9 @@ pub(in crate::db) fn take_notices(_c: &mut super::DriverConnection) -> Vec<Strin
     Vec::new()
 }
 
+/// After a query cancelled part-way: nothing of it is left to read here.
+pub(in crate::db) async fn settle(_c: &mut super::DriverConnection) {}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -567,6 +567,24 @@ async fn live_the_catalog_after_use_doesnt_wait_behind_an_open_result() {
     drop(stream);
 }
 
+/// A user variable set in a query keeps runs off other connections, but
+/// it changes no database: the catalog still loads from the pool behind an
+/// open result.
+#[tokio::test]
+async fn live_a_user_variable_doesnt_hold_the_catalog() {
+    let Some((db, _)) = own_live_db("podelis_catalog_var").await else { return };
+    db.run("CREATE TABLE IF NOT EXISTS podelis_catalog_var.here (x int)", 1).await.unwrap();
+    db.run("SELECT @n := 0", 1).await.unwrap();
+    let big = "SELECT a.COLUMN_NAME FROM information_schema.COLUMNS a CROSS JOIN information_schema.COLUMNS b";
+    let (_, stream) = db.run_streaming(big, 10).await.unwrap();
+    assert!(stream.is_some(), "more rows to come: the session's held");
+    let tables = tokio::time::timeout(Duration::from_secs(15), db.tables(false)).await.expect("not for good");
+    assert!(tables.unwrap().iter().any(|t| t.name == "here"));
+    assert!(db.run_aside("EXPLAIN SELECT 1", 1).await.unwrap().is_none(), "nothing runs aside");
+    drop(stream);
+    db.run("DROP DATABASE podelis_catalog_var", 1).await.unwrap();
+}
+
 /// A connection check doesn't run a statement on the session: a run's
 /// warnings (and `ROW_COUNT()`) are still there after it.
 #[tokio::test]
@@ -576,6 +594,14 @@ async fn live_a_check_keeps_the_last_runs_warnings_mysql() {
     db.check_now().await.unwrap();
     let warnings = db.run("SHOW WARNINGS", 10).await.unwrap();
     assert!(!warnings.rows.is_empty(), "the warning kept");
+    // Nor does asking for the transaction's state, after a run or an error.
+    db.run("SELECT CAST('7x' AS UNSIGNED)", 1).await.unwrap();
+    assert_eq!(db.transaction_state().await, Some(TxnState::Idle));
+    assert!(!db.run("SHOW WARNINGS", 10).await.unwrap().rows.is_empty(), "the warning kept by the ask");
+    assert!(db.run("SELECT * FROM no_such_table_here", 1).await.is_err());
+    assert_eq!(db.transaction_state().await, Some(TxnState::Idle));
+    let errors = db.run("SHOW ERRORS", 10).await.unwrap();
+    assert!(!errors.rows.is_empty(), "the error kept by the ask (a ping)");
 }
 
 #[tokio::test]
@@ -1027,4 +1053,86 @@ async fn live_mysql_a_refused_permission_is_said() {
     refused.close().await;
     db.run("DROP USER 'podelis_noperm'@'%'", 1).await.unwrap();
     db.run("DROP TABLE kept", 1).await.unwrap();
+}
+
+/// The server says whether a transaction is open, past what ran: a write
+/// with autocommit off opens one, DDL commits it, a procedure's own COMMIT
+/// ends it, and asking opens none.
+#[tokio::test]
+async fn live_mysql_transaction_state_is_the_servers() {
+    let Some((db, _)) = own_live_db("podelis_txn_state").await else { return };
+    let state = || db.transaction_state();
+    db.run(
+        "DROP TABLE IF EXISTS ts; CREATE TABLE ts (x INT) ENGINE=InnoDB; \
+         DROP PROCEDURE IF EXISTS ts_commit; \
+         CREATE PROCEDURE ts_commit() BEGIN INSERT INTO ts VALUES (9); COMMIT; END",
+        1,
+    )
+    .await
+    .unwrap();
+    assert_eq!(state().await, Some(TxnState::Idle));
+    db.run("START TRANSACTION", 1).await.unwrap();
+    assert_eq!(state().await, Some(TxnState::Open));
+    db.run("COMMIT", 1).await.unwrap();
+    assert_eq!(state().await, Some(TxnState::Idle));
+
+    db.run("SET autocommit = 0", 1).await.unwrap();
+    assert_eq!(state().await, Some(TxnState::Idle), "asking opens none");
+    db.run("INSERT INTO ts VALUES (1)", 1).await.unwrap();
+    assert_eq!(state().await, Some(TxnState::Open), "a write with autocommit off opens one");
+    db.run("CREATE TABLE ts2 (x INT)", 1).await.unwrap();
+    assert_eq!(state().await, Some(TxnState::Idle), "DDL commits it");
+    db.run("SET autocommit = 1", 1).await.unwrap();
+
+    // DDL commits before it runs, so even a failing one ends it: the error
+    // brings no status, and the server is asked again.
+    db.run("BEGIN; INSERT INTO ts VALUES (5)", 1).await.unwrap();
+    assert!(db.run("CREATE TABLE ts (x INT)", 1).await.is_err());
+    assert_eq!(state().await, Some(TxnState::Idle), "the failing DDL committed it");
+    db.run("DELETE FROM ts WHERE x = 5", 1).await.unwrap();
+
+    // ROW_COUNT() is the run's, after asking.
+    db.run("INSERT INTO ts VALUES (7), (8)", 1).await.unwrap();
+    assert_eq!(state().await, Some(TxnState::Idle));
+    assert_eq!(cells(&db.run("SELECT ROW_COUNT()", 1).await.unwrap()), vec![vec![Some("2")]]);
+    db.run("DELETE FROM ts WHERE x IN (7, 8)", 1).await.unwrap();
+
+    db.run("BEGIN; INSERT INTO ts VALUES (2)", 1).await.unwrap();
+    db.run("CALL ts_commit()", 1).await.unwrap();
+    assert_eq!(state().await, Some(TxnState::Idle), "the procedure's COMMIT ended it");
+    assert_eq!(cells(&db.run("SELECT COUNT(*) FROM ts", 1).await.unwrap()), vec![vec![Some("3")]]);
+
+    // A streamed read with autocommit off opens one, said once it ends.
+    db.run("SET autocommit = 0", 1).await.unwrap();
+    let (_, stream) = db.run_streaming("SELECT x FROM ts", 1).await.unwrap();
+    let stream = stream.expect("more than a page");
+    while !stream.next_page(1).await.unwrap().done {}
+    assert_eq!(state().await, Some(TxnState::Open), "the read opened one");
+    db.run("ROLLBACK; SET autocommit = 1", 1).await.unwrap();
+    db.run("DROP PROCEDURE ts_commit; DROP TABLE ts, ts2", 1).await.unwrap();
+}
+
+/// Behind ProxySQL, a ping's answered by the proxy with its own status
+/// (open still, after a failing DDL committed on the server): so after an
+/// error the state isn't known there, and what ran says it. After a run
+/// that went through, the server's own status is.
+#[tokio::test]
+async fn live_transaction_state_after_an_error_behind_proxysql() {
+    let Some(params) = server_params(Engine::MySql, "PODELIS_TEST_PROXYSQL", "app") else { return };
+    let Some(server) = live_db(Engine::MySql).await else { return };
+    server
+        .run("CREATE DATABASE IF NOT EXISTS podelis_proxy_txn; CREATE TABLE IF NOT EXISTS podelis_proxy_txn.t (x int) ENGINE=InnoDB", 1)
+        .await
+        .unwrap();
+    let db = Database::connect(params).await.expect("connect through ProxySQL");
+    db.run("BEGIN; INSERT INTO podelis_proxy_txn.t VALUES (1)", 1).await.unwrap();
+    assert_eq!(db.transaction_state().await, Some(TxnState::Open));
+    assert!(db.run("SELECT * FROM podelis_proxy_txn.nowhere", 1).await.is_err());
+    assert_eq!(db.transaction_state().await, None, "not known after an error");
+    assert!(db.run("CREATE TABLE podelis_proxy_txn.t (x int)", 1).await.is_err());
+    assert_eq!(db.transaction_state().await, None, "nor after this one, which committed it");
+    db.run("SELECT 1", 1).await.unwrap();
+    assert_eq!(db.transaction_state().await, Some(TxnState::Idle), "the server's word again");
+    db.close().await;
+    server.run("DROP DATABASE podelis_proxy_txn", 1).await.unwrap();
 }

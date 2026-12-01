@@ -520,3 +520,21 @@ impl Database {
         }
     }
 }
+
+/// After a query cancelled part-way (a stream dropped), its error is still
+/// on its way: read here (a ping waits for it, and fails with it), so it
+/// isn't the next statement's. Within seconds: a dead link is the next
+/// check's to find. A ping given up on leaves its answer for the driver to
+/// read before the next command (PostgreSQL's counts it; MySQL's patched
+/// one too), so the session stays in step.
+#[cfg(any(feature = "postgres", feature = "mysql"))]
+pub(in crate::db) async fn settle_after_cancel<C: sqlx::Connection>(c: &mut C) {
+    let pings = async {
+        for _ in 0..3 {
+            if c.ping().await.is_ok() {
+                return;
+            }
+        }
+    };
+    let _ = tokio::time::timeout(Duration::from_secs(5), pings).await;
+}

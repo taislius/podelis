@@ -2,7 +2,7 @@
 
 ## sqlx-mysql 0.9.0
 
-A copy of the published crate with three changes. **A user without a
+A copy of the published crate with five changes. **A user without a
 password**, in
 `src/connection/auth.rs` (`AuthPlugin::scramble`): with no password, the
 `mysql_native_password` and `caching_sha2_password` plugins send an empty
@@ -38,12 +38,35 @@ as hex (`0x62696E…`). The name now takes the flag only where the
 collation is `binary` itself (63). Found by
 `live_mysql_shows_every_type_as_the_server_writes_it`.
 
+**And the server's word on the transaction.** Every OK packet carries the
+server's status, `SERVER_STATUS_IN_TRANS` among it; the connection keeps
+it, but only for sqlx's own use (`in_transaction`, crate-private), and
+the public `is_in_transaction` counts the transactions sqlx began, not
+the server's. `MySqlConnection::server_in_transaction`
+(`src/connection/mod.rs`) hands it over, as `None` when the last command
+ended in an error packet (which has no status: `status_fresh`, set in
+`src/connection/executor.rs`); a ping's OK then brings a fresh one (the
+ping keeps its status now), without clearing the run's warnings or
+`ROW_COUNT()` as a statement would. Podėlis asks it after each run
+(`mysql::queries::transaction_state`), so a transaction a write opened
+with autocommit off, one a deadlock rolled back, or one a procedure
+committed is said as the server has it. Tested by
+`live_mysql_transaction_state_is_the_servers`. Not asked upstream yet.
+
+**And a ping's answer awaited as a query's.** `ping` didn't note that an
+answer was on its way (a query does: `stream.waiting`), so a ping given
+up on after it was sent (a time limit round it) left its OK to be read
+as the next command's answer, and every answer after that one behind.
+It's noted now, and read before the next command if the ping didn't
+(`src/connection/mod.rs`). sqlx-postgres counts its pings' answers
+already.
+
 Its `Cargo.toml` tells cargo-machete to skip `rand` and `generic-array`,
 upstream's dependencies that this copy no longer uses (its RSA is
 aws-lc-rs's); they're left in to keep the copy to its changes.
 
 `Cargo.toml` points `[patch.crates-io]` here. Remove the folder and the
-patch once a sqlx-mysql release has all three (`cargo update -p
+patch once a sqlx-mysql release has all five (`cargo update -p
 sqlx-mysql` shows a newer version), then check that Rfam still connects,
 and a MySQL 8 connection with SSL off right after the server restarts.
 

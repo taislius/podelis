@@ -83,6 +83,7 @@ behaviours!(RUN, run_kind, RunEvent {
     QueryDone => "a query's rows",
     MoreRows => "more rows loaded",
     MoreFailed => "more rows failed",
+    TxnSeen => "the transaction's state asked after a read",
     QueryFailed => "a query failed",
     CancelFailed => "a cancel the server can't be told",
     SessionSeen => "a running query's session silent",
@@ -550,6 +551,14 @@ fn scenarios() -> Vec<Scenario> {
                 feed_run(app, RunEvent::MoreFailed("connection reset by peer".into()));
             },
             said,
+        ),
+        s(
+            "the transaction's state asked after a read",
+            |app, _, _| {
+                app.tab.run.fetching_more = true;
+                feed_run(app, RunEvent::TxnSeen(Some(crate::db::TxnState::Open)));
+            },
+            nothing,
         ),
         s(
             "a query failed",

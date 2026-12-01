@@ -111,6 +111,8 @@ impl MySqlConnection {
 
         self.inner.stream.wait_until_ready().await?;
         self.inner.stream.waiting.push_back(Waiting::Result);
+        // Podėlis patch: fresh again with this command's final OK or EOF.
+        self.inner.status_fresh = false;
 
         Ok(try_stream! {
         let sql = logger.sql().as_str();
@@ -190,6 +192,7 @@ impl MySqlConnection {
                     let ok = packet.ok()?;
 
                     self.inner.status_flags = ok.status;
+                    self.inner.status_fresh = !ok.status.contains(Status::SERVER_MORE_RESULTS_EXISTS);
 
                     let rows_affected = ok.affected_rows;
                     logger.increase_rows_affected(rows_affected);
@@ -236,6 +239,7 @@ impl MySqlConnection {
                         };
 
                         self.inner.status_flags = status;
+                        self.inner.status_fresh = !status.contains(Status::SERVER_MORE_RESULTS_EXISTS);
                         r#yield!(Either::Left(MySqlQueryResult {
                             rows_affected,
                             last_insert_id,

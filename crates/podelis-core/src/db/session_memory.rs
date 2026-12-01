@@ -202,13 +202,7 @@ pub fn calls(statement: &str, engine: Engine, names: &[&str]) -> Vec<String> {
     if !names.iter().any(|n| crate::sql::contains_ignoring_case(statement, n)) {
         return Vec::new();
     }
-    // Only a statement that runs them: not a plan of one (Podėlis's own
-    // EXPLAINs too), nor a definition (a routine's body, a view's query),
-    // where they're only written down.
-    let first = leading_words(statement, engine, 1);
-    if first.first().is_some_and(|w| {
-        matches!(w.as_str(), "explain" | "describe" | "desc" | "create" | "alter" | "prepare" | "comment")
-    }) {
+    if only_written_down(statement, engine) {
         return Vec::new();
     }
     let words = crate::db::dialect::code_words(statement, engine);
@@ -217,6 +211,28 @@ pub fn calls(statement: &str, engine: Engine, names: &[&str]) -> Vec<String> {
         .filter(|w| w[1] == "(" && names.iter().any(|n| w[0].starts_with(n)))
         .map(|w| w[0].clone())
         .collect()
+}
+
+/// Whether what `statement` calls is only written down, not run: a plan of
+/// it (Podėlis's own EXPLAINs too), a definition (a routine's body, a
+/// view's query). A plan that runs it (`EXPLAIN ANALYZE`, PostgreSQL's
+/// `EXPLAIN (ANALYZE)`) runs what it calls.
+pub fn only_written_down(statement: &str, engine: Engine) -> bool {
+    let words = leading_words(statement, engine, 16);
+    match words.first().map(String::as_str) {
+        Some("describe" | "desc" | "create" | "alter" | "prepare" | "comment") => true,
+        Some("explain") => {
+            // Its options, before the statement planned.
+            const PLANNED: &[&str] =
+                &["select", "with", "insert", "update", "delete", "values", "execute", "table", "merge", "call"];
+            let options: Vec<&String> = words[1..].iter().take_while(|w| !PLANNED.contains(&w.as_str())).collect();
+            !options.iter().enumerate().any(|(i, w)| {
+                matches!(w.as_str(), "analyze" | "analyse")
+                    && !options.get(i + 1).is_some_and(|next| matches!(next.as_str(), "false" | "off" | "0"))
+            })
+        }
+        _ => false,
+    }
 }
 
 /// The first `n` words of `statement` (comments and spaces left out),

@@ -2,7 +2,8 @@
 //! temporary tables, prepared statements), so a reconnect can say what's
 //! gone with the old one.
 
-use super::super::session_memory::{DATABASE, SessionMemory, calls, leading_words, top_level_parts};
+use super::super::session_memory::{DATABASE, SessionMemory, calls, leading_words, only_written_down, top_level_parts};
+use crate::language::TokenKind;
 use super::super::*;
 
 /// Whether it keeps anything of a session (else what runs isn't read for
@@ -18,6 +19,20 @@ pub(in crate::db) const CHANGED_BY: &[&str] = &["use", "set", "create", "prepare
 /// (lowercase, as they start): named locks, held until let go of or the
 /// session ends.
 pub(in crate::db) const CALLS: &[&str] = &["get_lock", "release_all_locks"];
+
+/// Whether `sql` may assign a user variable in a query (`SELECT @x := 1`,
+/// `… INTO @y`, `CALL p(@out)`, `LOAD DATA … (@a)`), which is the
+/// session's as `SET @x` makes it: a quick look for `:=`, `INTO` then `@`,
+/// or `@` in a run with a CALL or LOAD, so a script that only has `@` in
+/// its values (an email) isn't read for it.
+pub(in crate::db) fn may_assign(sql: &str) -> bool {
+    sql.contains(":=")
+        || sql.as_bytes().windows(4).enumerate().any(|(i, w)| {
+            w.eq_ignore_ascii_case(b"into") && sql[i + 4..].trim_start().starts_with('@')
+        })
+        || (sql.contains('@')
+            && (crate::sql::contains_ignoring_case(sql, "call") || crate::sql::contains_ignoring_case(sql, "load")))
+}
 
 /// A run that fails keeps what ran before the failing statement: each
 /// stands by itself.
@@ -69,6 +84,9 @@ pub(in crate::db) fn owns_data(_target: &str) -> bool {
 /// Notes what `statement` (one, run without error) changed on the session.
 pub(in crate::db) fn remember(statement: &str, memory: &mut SessionMemory) {
     remember_locks(statement, memory);
+    for variable in assigned_in_a_query(statement) {
+        memory.set(&variable, &variable);
+    }
     let words = leading_words(statement, Engine::MySql, 2);
     let word = |i: usize| words.get(i).map_or("", String::as_str);
     match word(0) {
@@ -96,6 +114,62 @@ pub(in crate::db) fn remember(statement: &str, memory: &mut SessionMemory) {
         "prepare" => memory.prepared = true,
         _ => {}
     }
+}
+
+/// The user variables `statement` assigns as it runs, not by `SET` (its
+/// own words): `@x := …` anywhere in its code, and `INTO @y, @z`. As
+/// `SET`'s are kept: `@` and the name, lowercase. Not a routine's or a
+/// plan's (`CREATE`, `EXPLAIN`…), where they're only written down.
+fn assigned_in_a_query(statement: &str) -> Vec<String> {
+    if !statement.contains('@')
+        || only_written_down(statement, Engine::MySql)
+        || leading_words(statement, Engine::MySql, 1).first().is_some_and(|w| w == "set")
+    {
+        return Vec::new();
+    }
+    // A procedure's OUT and INOUT arguments, and LOAD DATA's columns read
+    // into variables: every variable there may be set (an IN one is kept
+    // too: it says more rather than less).
+    let every_one = leading_words(statement, Engine::MySql, 1).first().is_some_and(|w| w == "call" || w == "load");
+    let tokens: Vec<_> = crate::language::tokenize(statement, Engine::MySql)
+        .into_iter()
+        .filter(|t| !matches!(t.kind, TokenKind::Whitespace | TokenKind::Comment))
+        .map(|t| (t.kind, &statement[t.range]))
+        .collect();
+    let text = |i: usize| tokens.get(i).map_or("", |t| t.1);
+    // `@name` at `i` (not `@@name`, a system variable): its name.
+    let variable = |i: usize| {
+        (text(i) == "@" && (i == 0 || text(i - 1) != "@"))
+            .then(|| match tokens.get(i + 1) {
+                Some((TokenKind::Word, name)) => Some(name.to_ascii_lowercase()),
+                // Quoted (an unclosed one at the end may be a single quote).
+                Some((TokenKind::QuotedIdent | TokenKind::String, name)) => {
+                    name.get(1..name.len().saturating_sub(1)).map(str::to_ascii_lowercase)
+                }
+                _ => None,
+            })
+            .flatten()
+            .map(|name| format!("@{name}"))
+    };
+    let mut assigned = Vec::new();
+    let mut into = false;
+    for (i, (kind, word)) in tokens.iter().enumerate() {
+        if *kind == TokenKind::Word && word.eq_ignore_ascii_case("into") {
+            into = true;
+            continue;
+        }
+        if let Some(name) = variable(i) {
+            if every_one || into || (text(i + 2) == ":" && text(i + 3) == "=") {
+                assigned.push(name);
+            }
+            continue;
+        }
+        // A list of variables after INTO goes on through its commas.
+        if into && !matches!(text(i), "," | "@") && !(i > 0 && text(i - 1) == "@") {
+            into = false;
+        }
+    }
+    assigned
 }
 
 /// The memory's keys for locks: forgotten again after a run whose lock
@@ -164,6 +238,41 @@ mod tests {
             remember(s, &mut memory);
         }
         memory
+    }
+
+    /// A user variable assigned in a query is the session's, as `SET @x`
+    /// makes it: `@x := …`, `INTO @y, @z`; not `@@x`, a string's, a
+    /// comparison, a routine's body, or an INSERT's INTO.
+    #[test]
+    fn user_variables_assigned_in_a_query_are_remembered() {
+        assert_eq!(remembered(&["SELECT @X := 5"]).lost(), ["@x"]);
+        assert_eq!(remembered(&["select id, name from t where id = 1 into @id, @`Name`"]).lost(), ["@id", "@name"]);
+        assert_eq!(remembered(&["SELECT (@n := @n + 1) AS row_num FROM t"]).lost(), ["@n"]);
+        assert!(remembered(&["SELECT @@sql_mode, @x = 5, 'a @b := 1'"]).lost().is_empty());
+        assert!(remembered(&["INSERT INTO t VALUES (@x)"]).lost().is_empty(), "INSERT's INTO");
+        assert!(remembered(&["CREATE PROCEDURE p() SELECT @x := 1"]).lost().is_empty(), "a routine's body");
+        assert!(remembered(&["EXPLAIN SELECT @x := 1"]).lost().is_empty(), "a plan");
+        assert_eq!(remembered(&["SET @x = 1", "SELECT @x := 2"]).lost(), ["@x"], "one variable, once");
+        // A plan that runs it runs its assignments (MariaDB's ANALYZE too).
+        assert_eq!(remembered(&["EXPLAIN ANALYZE SELECT @x := 1"]).lost(), ["@x"]);
+        assert_eq!(remembered(&["ANALYZE SELECT @x := 1"]).lost(), ["@x"]);
+        // A procedure's OUT arguments, LOAD DATA's columns read into variables.
+        assert_eq!(remembered(&["CALL get_total(7, @total)"]).lost(), ["@total"]);
+        let load = "LOAD DATA INFILE 'x.csv' INTO TABLE t (id, @raw) SET name = UPPER(@raw)";
+        assert_eq!(remembered(&[load]).lost(), ["@raw"]);
+        // An unclosed quote at the end isn't a name.
+        assert!(remembered(&["SELECT 1 INTO @'"]).lost().is_empty());
+        assert!(remembered(&["SELECT @\"x := 1"]).lost().is_empty());
+    }
+
+    #[test]
+    fn only_a_run_that_may_assign_a_variable_is_read_for_it() {
+        assert!(super::may_assign("SELECT @x := 1"));
+        assert!(super::may_assign("select id from t limit 1 INTO\n  @id"));
+        assert!(!super::may_assign("INSERT INTO users VALUES (1, 'a@b.com'), (2, 'c@d.com')"));
+        assert!(!super::may_assign("SELECT * FROM t WHERE mail = 'x@y'"));
+        assert!(super::may_assign("CALL p(@out)"));
+        assert!(super::may_assign("load data infile 'x' into table t (@a)"));
     }
 
     #[test]

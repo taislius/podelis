@@ -293,7 +293,7 @@ pub(in crate::db) async fn cancel(db: &Database, _id: i64) -> Result<()> {
 }
 
 /// The transaction state isn't asked: Podėlis tracks BEGIN and COMMIT.
-pub(in crate::db) async fn transaction_state(_c: &mut DriverConnection) -> Option<TxnState> {
+pub(in crate::db) async fn transaction_state(_c: &mut DriverConnection, _proxied: bool) -> Option<TxnState> {
     None
 }
 

@@ -54,3 +54,9 @@ fn position(msg: &str) -> Option<ErrorPos> {
 pub(in crate::db) fn take_notices(_c: &mut super::DriverConnection) -> Vec<String> {
     Vec::new()
 }
+
+/// After a query cancelled part-way (a stream dropped): see
+/// [`crate::db::settle_after_cancel`].
+pub(in crate::db) async fn settle(c: &mut super::DriverConnection) {
+    crate::db::settle_after_cancel(&mut **c).await;
+}

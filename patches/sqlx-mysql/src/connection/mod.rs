@@ -44,6 +44,9 @@ pub(crate) struct MySqlConnectionInner {
     // transaction status
     pub(crate) transaction_depth: usize,
     status_flags: Status,
+    // Podėlis patch: whether `status_flags` is the last command's own (its
+    // final OK or EOF), not one before an error packet, which has none.
+    pub(crate) status_fresh: bool,
 
     // cache by query string to the statement id and metadata
     cache_statement: StatementCache<(u32, MySqlStatementMetadata)>,
@@ -56,6 +59,16 @@ impl MySqlConnection {
         self.inner
             .status_flags
             .intersects(Status::SERVER_STATUS_IN_TRANS)
+    }
+
+    // Podėlis patch: the server's own word, public.
+    /// Whether the server said that a transaction is open
+    /// (`SERVER_STATUS_IN_TRANS`), in the last command's final OK or EOF
+    /// packet: its own word, not sqlx's count of the transactions it
+    /// began. `None` when the last command ended in an error packet,
+    /// which carries no status: a ping then brings a fresh one.
+    pub fn server_in_transaction(&self) -> Option<bool> {
+        self.inner.status_fresh.then(|| self.in_transaction())
     }
 }
 
@@ -84,8 +97,17 @@ impl Connection for MySqlConnection {
 
     async fn ping(&mut self) -> Result<(), Error> {
         self.inner.stream.wait_until_ready().await?;
+        // Podėlis patch: its answer awaited as a query's is, so a ping
+        // given up on (a time limit) leaves it to be read before the next
+        // command, not read as that command's.
+        self.inner.stream.waiting.push_back(Waiting::Result);
         self.inner.stream.send_packet(Ping).await?;
-        self.inner.stream.recv_ok().await?;
+        // An error packet takes its place off itself (`recv_packet`).
+        let ok = self.inner.stream.recv_ok().await?;
+        self.inner.stream.waiting.pop_front();
+        // Podėlis patch: its OK carries the server's status too.
+        self.inner.status_flags = ok.status;
+        self.inner.status_fresh = true;
 
         Ok(())
     }

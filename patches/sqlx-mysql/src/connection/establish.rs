@@ -27,6 +27,7 @@ impl MySqlConnection {
                 stream,
                 transaction_depth: 0,
                 status_flags: Default::default(),
+                status_fresh: false,
                 cache_statement: StatementCache::new(options.statement_cache_capacity),
                 log_settings: options.log_settings.clone(),
             }),

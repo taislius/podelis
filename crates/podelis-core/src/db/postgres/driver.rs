@@ -47,3 +47,9 @@ pub(in crate::db) fn error_facts(cause: &(dyn std::error::Error + 'static)) -> O
 pub(in crate::db) fn take_notices(c: &mut super::DriverConnection) -> Vec<String> {
     c.take_notices()
 }
+
+/// After a query cancelled part-way (a stream dropped): see
+/// [`crate::db::settle_after_cancel`].
+pub(in crate::db) async fn settle(c: &mut super::DriverConnection) {
+    crate::db::settle_after_cancel(&mut **c).await;
+}

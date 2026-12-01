@@ -349,7 +349,8 @@ impl App {
         }
         self.tab.run.fetching_more = true;
         let send = self.run_sender();
-        tokio::spawn(fetch_page(stream, rows, shown, send));
+        let db = self.connection.database.clone();
+        tokio::spawn(fetch_page(stream, db, rows, shown, send));
     }
 
     /// Adds a fetched page to the results, keeping the selection.

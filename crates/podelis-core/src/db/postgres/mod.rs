@@ -167,6 +167,7 @@ impl Backend for Postgres {
             routines: true,
             server_txn_state: true,
             ddl_commits: false,
+            reads_open_transactions: false,
             stores_create_sql: false,
             server_ddl: true,
             table_sizes: true,

@@ -1227,3 +1227,32 @@ async fn live_postgres_prepare_transaction() {
     }
     db.run("DROP TABLE tpc_t", 1).await.unwrap();
 }
+
+/// A role without privileges: a table and a function refused in the
+/// server's words (each named), and the session still usable afterwards.
+#[tokio::test]
+async fn live_postgres_a_refused_permission_is_said() {
+    let Some((db, params)) = own_live_db("refused").await else { return };
+    db.run(
+        "DROP TABLE IF EXISTS refused_kept; CREATE TABLE refused_kept (x int); \
+         CREATE OR REPLACE FUNCTION refused_fn() RETURNS int LANGUAGE sql AS 'SELECT 1'; \
+         REVOKE EXECUTE ON FUNCTION refused_fn() FROM PUBLIC; \
+         DROP ROLE IF EXISTS podelis_noperm; CREATE ROLE podelis_noperm LOGIN PASSWORD 'np'",
+        1,
+    )
+    .await
+    .unwrap();
+    // Where the table is (with none set, a role's own name would be taken).
+    let database = if params.database.is_empty() { "postgres".to_string() } else { params.database.clone() };
+    let params = ConnectParams { user: "podelis_noperm".into(), password: "np".into(), database, ..params };
+    let refused = Database::connect(params).await.expect("a role without privileges logs in");
+    let err = refused.run("SELECT * FROM refused_kept", 1).await.unwrap_err();
+    let said = crate::db::error_message(&err);
+    assert!(said.contains("permission denied") && said.contains("refused_kept"), "{said}");
+    let err = refused.run("SELECT refused_fn()", 1).await.unwrap_err();
+    let said = crate::db::error_message(&err);
+    assert!(said.contains("permission denied") && said.contains("refused_fn"), "{said}");
+    assert!(refused.run("SELECT 1", 1).await.is_ok(), "the session goes on");
+    refused.close().await;
+    db.run("DROP ROLE podelis_noperm; DROP FUNCTION refused_fn(); DROP TABLE refused_kept", 1).await.unwrap();
+}

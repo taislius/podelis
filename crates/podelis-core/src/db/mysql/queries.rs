@@ -478,9 +478,23 @@ pub(in crate::db) async fn estimated_rows(db: &Database, scans: Vec<Scan>) -> Ve
     db.estimates_from_catalog(scans).await
 }
 
-/// The transaction state isn't asked: Podėlis tracks BEGIN and COMMIT.
-pub(in crate::db) async fn transaction_state(_c: &mut DriverConnection) -> Option<TxnState> {
-    None
+/// Whether the session is inside a transaction, in the server's word: the
+/// status each command's last OK or EOF packet carries. After an error
+/// (whose packet has none: a deadlock's rollback, DDL's implicit commit
+/// before it failed) a ping brings a fresh one; a statement would clear
+/// the run's warnings and `ROW_COUNT()`, a ping leaves them. Behind
+/// ProxySQL (`proxied`) the ping's answered by the proxy, with its own
+/// status: unknown then, and what ran says it.
+pub(in crate::db) async fn transaction_state(c: &mut DriverConnection, proxied: bool) -> Option<TxnState> {
+    let open = if let Some(open) = c.server_in_transaction() {
+        open
+    } else if proxied {
+        return None;
+    } else {
+        sqlx::Connection::ping(&mut **c).await.ok()?;
+        c.server_in_transaction()?
+    };
+    Some(if open { TxnState::Open } else { TxnState::Idle })
 }
 
 /// It has no `COPY` (`Capabilities::copy_in` is off): imports insert rows.

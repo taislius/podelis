@@ -14,6 +14,12 @@ pub(in crate::db) const CHANGED_BY: &[&str] = &[];
 /// (lowercase, as they start): none here.
 pub(in crate::db) const CALLS: &[&str] = &[];
 
+/// Whether `sql` may assign a variable of the session in a query: none
+/// here.
+pub(in crate::db) fn may_assign(_sql: &str) -> bool {
+    false
+}
+
 /// (Nothing is kept.)
 pub(in crate::db) const FAILED_RUN_UNDONE: bool = false;
 

@@ -122,6 +122,15 @@ pub(super) async fn run_sql(app: &mut App, sql: &str) {
     finish(app).await;
 }
 
+/// Handles events (catalog loads etc.) until the page asked of the open
+/// stream is in.
+pub(super) async fn fetched(app: &mut App) {
+    while app.tab.run.fetching_more {
+        let event = app.poll_db_event().await.unwrap();
+        app.handle_db_event(event);
+    }
+}
+
 /// Handles events (catalog loads etc.) until every tab's running query is
 /// done.
 pub(super) async fn finish(app: &mut App) {

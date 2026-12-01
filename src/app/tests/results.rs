@@ -240,8 +240,7 @@ async fn results_filter_sort_view_and_load_more() {
 
     // M fetches more rows from the open stream.
     app.handle_key(key(KeyCode::Char('M')));
-    let event = app.poll_db_event().await.unwrap();
-    app.handle_db_event(event);
+    fetched(&mut app).await;
     assert_eq!(app.tab.grid.results.as_ref().unwrap().rows.len(), 5);
 
     app.handle_key(key(KeyCode::Char('s')));
@@ -1466,8 +1465,7 @@ async fn m_waiting_on_the_last_page_shows_its_rows() {
     assert!(app.tab.run.fetching_more);
     app.handle_key(key(KeyCode::Home));
     app.handle_key(key(KeyCode::Char('M')));
-    let event = app.poll_db_event().await.unwrap();
-    app.handle_db_event(event);
+    fetched(&mut app).await;
     // The stream ended with that page: nothing more to fetch, and M's rows
     // are those, selected.
     assert_eq!(app.tab.grid.results.as_ref().unwrap().rows.len(), 15);
@@ -1489,19 +1487,16 @@ async fn large_results_stream_in_as_you_scroll() {
     app.focus = Focus::Results;
     app.handle_key(key(KeyCode::End));
     assert!(app.tab.run.fetching_more);
-    let event = app.poll_db_event().await.unwrap();
-    app.handle_db_event(event);
+    fetched(&mut app).await;
     assert_eq!(app.tab.grid.results.as_ref().unwrap().rows.len(), 20);
 
     // M fetches ten pages at once; the stream ends when the rows do.
     app.handle_key(key(KeyCode::Char('M')));
-    let event = app.poll_db_event().await.unwrap();
-    app.handle_db_event(event);
+    fetched(&mut app).await;
     assert_eq!(app.tab.grid.results.as_ref().unwrap().rows.len(), 120);
     assert_eq!(app.tab.grid.table_state.selected(), Some(20), "the first of the new rows, in sight");
     app.handle_key(key(KeyCode::Char('M')));
-    let event = app.poll_db_event().await.unwrap();
-    app.handle_db_event(event);
+    fetched(&mut app).await;
     assert_eq!(app.tab.grid.results.as_ref().unwrap().rows.len(), 125);
     assert!(app.tab.run.stream.is_none());
 

@@ -346,7 +346,7 @@ pub(in crate::db) async fn live_begin_in_script(db: &Database, table: &str) {
         .unwrap();
     let o = db.run(&format!("BEGIN;\nUPDATE {table} SET x = 2 WHERE x = 1"), 10).await.unwrap();
     assert_eq!(o.rows_affected, Some(1));
-    // Where the engine can tell (PostgreSQL), it's open.
+    // Where the engine can tell (PostgreSQL, MySQL), it's open.
     if let Some(state) = db.transaction_state().await {
         assert_eq!(state, TxnState::Open);
     }
@@ -1429,9 +1429,8 @@ async fn live_deadlock_and_lock_wait(engine: Engine, lock_limit: &str) {
     assert_eq!(refused.len(), 1, "{engine:?}: one refused: {from_a:?} {from_b:?}");
     assert!(refused[0].to_lowercase().contains("deadlock"), "{engine:?}: said to be a deadlock: {}", refused[0]);
     let victim = if from_a.is_err() { &a } else { &b };
-    if engine == Engine::Postgres {
-        assert_eq!(victim.transaction_state().await, Some(TxnState::Aborted), "its transaction failed");
-    }
+    let after = if engine == Engine::Postgres { TxnState::Aborted } else { TxnState::Idle };
+    assert_eq!(victim.transaction_state().await, Some(after), "{engine:?}: its transaction failed or ended");
     a.run("ROLLBACK", 1).await.unwrap();
     b.run("ROLLBACK", 1).await.unwrap();
     // A lock waited for longer than the session's limit.
@@ -1674,4 +1673,56 @@ async fn live_statement_timeout_postgres() {
 #[tokio::test]
 async fn live_statement_timeout_mysql() {
     live_statement_timeout(Engine::MySql).await;
+}
+
+/// A setting made inside a query (`set_config()`; MySQL's `SELECT @x :=`,
+/// `INTO @y`) is the session's as `SET` makes it: remembered (said gone
+/// after a reconnect), and nothing runs aside on a connection without it.
+#[tokio::test]
+async fn live_a_setting_made_in_a_query_is_the_sessions() {
+    for engine in [Engine::Postgres, Engine::MySql] {
+        if !engine.built() {
+            continue;
+        }
+        let Some((db, _)) = own_live_db(engine, "podelis_in_calls").await else { continue };
+        let explain = engine.dialect().unwrap().explain("SELECT 1", db.version());
+        assert!(db.run_aside(&explain, 5).await.unwrap().is_some(), "{engine:?}: aside before");
+        let (sql, kept): (&str, &[&str]) = if engine == Engine::Postgres {
+            ("SELECT set_config('search_path', 'pg_catalog', false)", &["search_path"])
+        } else {
+            ("SELECT @x := 5; SELECT 1 INTO @y", &["@x", "@y"])
+        };
+        db.run(sql, 5).await.unwrap();
+        assert_eq!(db.remembered(), kept, "{engine:?}");
+        assert!(db.run_aside(&explain, 5).await.unwrap().is_none(), "{engine:?}: not aside now");
+        if engine == Engine::Postgres {
+            db.run("RESET ALL", 5).await.unwrap();
+            assert!(db.run_aside(&explain, 5).await.unwrap().is_some(), "aside again once it's undone");
+        }
+    }
+}
+
+/// A stream dropped while its query still runs is cancelled on the server;
+/// the cancelled query's error is its own, not the next statement's.
+#[tokio::test]
+async fn live_a_cancelled_streams_error_isnt_the_next_runs() {
+    for engine in [Engine::Postgres, Engine::MySql] {
+        if !engine.built() {
+            continue;
+        }
+        let Some(db) = live_db(engine).await else { continue };
+        let long = if engine == Engine::Postgres {
+            // In the select list it streams (in FROM it's all made first).
+            "SELECT generate_series(1, 100000000)"
+        } else {
+            "SELECT a.COLUMN_NAME FROM information_schema.COLUMNS a CROSS JOIN information_schema.COLUMNS b"
+        };
+        let (_, stream) = db.run_streaming(long, 10).await.unwrap();
+        assert!(stream.is_some(), "{engine:?}: more rows to come");
+        drop(stream);
+        let after = db.run("SELECT 5", 1).await.map_err(|e| format!("{e:#}"));
+        let after = after.map(|o| o.rows.concat());
+        assert_eq!(after, Ok(vec![Some("5".to_string())]), "{engine:?}");
+        db.close().await;
+    }
 }

@@ -702,7 +702,7 @@ async fn table_estimate(p: &PgPool, schema: Option<&str>, table: &str) -> Option
 
 /// Whether the session is inside a transaction, asked: `now()` is frozen
 /// at the transaction's start.
-pub(in crate::db) async fn transaction_state(c: &mut DriverConnection) -> Option<TxnState> {
+pub(in crate::db) async fn transaction_state(c: &mut DriverConnection, _proxied: bool) -> Option<TxnState> {
     // Simple protocol, so the "statement" is exactly this query.
     let probe = sqlx::raw_sql("SELECT now() <> statement_timestamp()").fetch_one(&mut **c).await;
     match probe {

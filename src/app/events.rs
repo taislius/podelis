@@ -258,6 +258,12 @@ impl App {
                 self.drop_queued_plan();
             }
             RunEvent::MoreRows { page, shown } => self.append_rows(page, shown),
+            // Asked after a read or a stream's failure, as the server has it.
+            RunEvent::TxnSeen(txn) => {
+                if let Some(txn) = txn {
+                    self.connection.set_txn(txn);
+                }
+            }
             RunEvent::MoreFailed(err) => {
                 self.tab.run.fetching_more = false;
                 self.tab.run.set_stream(None);
@@ -761,7 +767,7 @@ impl App {
         } else if txn.is_none()
             && let Some(db) = ran_on.as_ref()
         {
-            // No word from the server (MySQL, SQLite): what ran before the
+            // No word from the server (SQLite, DuckDB): what ran before the
             // failing statement says it (a `BEGIN` that ran left one open).
             let txn = Self::txn_of(db);
             if (txn == TxnState::Idle) != (self.connection.txn == TxnState::Idle) {
@@ -987,6 +993,9 @@ pub(super) enum RunEvent {
         page: Page,
         shown: bool,
     },
+    /// The transaction's state, asked after a read (where one can open it)
+    /// or a stream's failure: `None`, not known.
+    TxnSeen(Option<TxnState>),
     MoreFailed(String),
     QueryFailed {
         message: String,

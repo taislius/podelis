@@ -103,6 +103,7 @@ impl Backend for MongoDb {
             // write modes in the editor, and agents' dry runs don't try one
             // ("no dry run: … don't run in a transaction").
             ddl_commits: false,
+            reads_open_transactions: false,
             stores_create_sql: false,
             server_ddl: false,
             table_sizes: false,

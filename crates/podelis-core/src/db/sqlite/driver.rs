@@ -29,3 +29,7 @@ pub(in crate::db) fn error_facts(cause: &(dyn std::error::Error + 'static)) -> O
 pub(in crate::db) fn take_notices(_c: &mut super::DriverConnection) -> Vec<String> {
     Vec::new()
 }
+
+/// After a query cancelled part-way: nothing of it is left to read here.
+#[expect(clippy::unused_async, reason = "every engine's driver has it with one signature, called alike")]
+pub(in crate::db) async fn settle(_c: &mut super::DriverConnection) {}

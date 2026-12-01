@@ -21,10 +21,18 @@ pub(super) async fn run_query(
         send(RunEvent::SessionReplaced(crate::db::error_message(&e)));
     }
     if stream {
-        // No transaction probe: the open stream holds the session, and a
-        // single read can't change the transaction state.
+        // No transaction probe before the rows are shown: a read changes
+        // the state only where it can open one (MySQL's with autocommit
+        // off), asked after (`TxnSeen`) once it's all here; an open
+        // stream's is asked when it ends (`fetch_page`).
         match db.run_streaming(&sql, row_limit).await {
-            Ok((outcome, rows)) => send(RunEvent::QueryDone(outcome, None, rows)),
+            Ok((outcome, rows)) => {
+                let all_here = rows.is_none();
+                send(RunEvent::QueryDone(outcome, None, rows));
+                if all_here {
+                    ask_after_a_read(&db, &send).await;
+                }
+            }
             Err(e) => send(failed(&e, db.engine(), after_error(&db, &e).await)),
         }
         return;
@@ -38,10 +46,37 @@ pub(super) async fn run_query(
     }
 }
 
-pub(super) async fn fetch_page(stream: RowStream, rows: usize, shown: bool, send: impl Fn(RunEvent) + Send + 'static) {
+/// `db`: the stream's, asked for the transaction's state once it ends or
+/// fails (after its rows or error are sent: they don't wait for it).
+pub(super) async fn fetch_page(
+    stream: RowStream,
+    db: Option<Database>,
+    rows: usize,
+    shown: bool,
+    send: impl Fn(RunEvent) + Send + 'static,
+) {
     match stream.next_page(rows).await {
-        Ok(page) => send(RunEvent::MoreRows { page, shown }),
-        Err(e) => send(RunEvent::MoreFailed(e)),
+        Ok(page) => {
+            let done = page.done;
+            send(RunEvent::MoreRows { page, shown });
+            if let Some(db) = db.filter(|_| done) {
+                ask_after_a_read(&db, &send).await;
+            }
+        }
+        Err(e) => {
+            send(RunEvent::MoreFailed(e));
+            // A failure can end or spoil a transaction (PostgreSQL's).
+            if let Some(db) = db {
+                send(RunEvent::TxnSeen(db.transaction_state().await));
+            }
+        }
+    }
+}
+
+/// After a read: the transaction's state, where a read can change it.
+async fn ask_after_a_read(db: &Database, send: &impl Fn(RunEvent)) {
+    if db.engine().capabilities().reads_open_transactions {
+        send(RunEvent::TxnSeen(db.transaction_state().await));
     }
 }
 

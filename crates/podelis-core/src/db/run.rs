@@ -36,6 +36,14 @@ async fn read_page(
     done
 }
 
+/// How a stream ended, past an error: all of it in the first page (handed
+/// back with the notices), or cancelled part-way (its error still to read).
+#[derive(Default)]
+struct StreamEnd {
+    last: Option<(FirstPage, oneshot::Sender<Result<FirstPage>>)>,
+    cancelled: bool,
+}
+
 /// The streaming task for one connection: reads the first page (returned,
 /// for the caller to send), then serves page requests until the rows run
 /// out or every [`RowStream`] is dropped, in which case the query is
@@ -47,7 +55,7 @@ async fn serve_stream(
     mut req_rx: mpsc::Receiver<PageRequest>,
     broken: &AtomicBool,
     db: &Database,
-    last: &mut Option<(FirstPage, oneshot::Sender<Result<FirstPage>>)>,
+    end: &mut StreamEnd,
 ) -> Option<(anyhow::Error, oneshot::Sender<Result<FirstPage>>)> {
     let mut columns = None;
     let mut rows = Vec::new();
@@ -58,7 +66,7 @@ async fn serve_stream(
     // All of it in the first page: handed back, to go with the notices
     // the server sent (taken once the rows let go of the connection).
     if done {
-        *last = Some(((columns, rows, done, Vec::new()), first_tx));
+        end.last = Some(((columns, rows, done, Vec::new()), first_tx));
         return None;
     }
     let _ = first_tx.send(Ok((columns.clone(), rows, done, Vec::new())));
@@ -93,8 +101,10 @@ async fn serve_stream(
         broken.store(true, Ordering::SeqCst);
         return None;
     }
+    // Still on the link until the cancelled query's error is read
+    // (`settle`, once the rows let go of the connection).
     let _ = db.cancel().await;
-    db.0.supervisor.set_reading(false);
+    end.cancelled = true;
     None
 }
 
@@ -229,13 +239,14 @@ impl Database {
     }
 
     /// Whether the session is inside a transaction, where its engine can
-    /// ask (PostgreSQL); `None` elsewhere, and the caller tracks
+    /// ask (PostgreSQL, MySQL); `None` elsewhere, and the caller tracks
     /// BEGIN/COMMIT itself.
     pub async fn transaction_state(&self) -> Option<TxnState> {
-        self.with_session(|session| {
-            Box::pin(
-                async move { on_session!(session, |c| engine::queries::transaction_state(c).await, closed => None) },
-            )
+        let proxied = self.ends_session_to_cancel();
+        self.with_session(move |session| {
+            Box::pin(async move {
+                on_session!(session, |c| engine::queries::transaction_state(c, proxied).await, closed => None)
+            })
         })
         .await
         .ok()
@@ -301,14 +312,18 @@ impl Database {
                     |c| {
                         // Podėlis's own statements' notices aren't this run's.
                         drop(engine::driver::take_notices(c));
-                        let mut last = None;
-                        let failed =
-                            serve_stream(engine::driver::fetch(c, sql_owned), page, first_tx, req_rx, &broke, &db, &mut last)
-                                .await;
+                        let mut end = StreamEnd::default();
+                        let rows = engine::driver::fetch(c, sql_owned);
+                        let failed = serve_stream(rows, page, first_tx, req_rx, &broke, &db, &mut end).await;
+                        // The cancelled query's error isn't the next run's.
+                        if end.cancelled {
+                            engine::driver::settle(c).await;
+                            db.0.supervisor.set_reading(false);
+                        }
                         // The notices before the rows go with them; those
                         // of a longer stream wait for the next run.
                         let notices = engine::driver::take_notices(c);
-                        match last {
+                        match end.last {
                             Some(((columns, rows, done, _), first_tx)) => {
                                 let _ = first_tx.send(Ok((columns, rows, done, notices)));
                             }
@@ -597,7 +612,7 @@ impl Database {
     /// once the session's settings were changed. The caller leaves out open
     /// transactions, whose changes other connections don't see.
     pub async fn run_aside(&self, sql: &str, row_limit: usize) -> Result<Option<QueryOutcome>> {
-        if self.0.session_changed.load(Ordering::SeqCst) {
+        if self.0.session_changed.load(Ordering::SeqCst) || self.session_holds() {
             return Ok(None);
         }
         // A file's connection: an in-memory database is the session's alone.
@@ -671,6 +686,18 @@ impl Database {
         }
     }
 
+    /// Whether the session holds what another connection wouldn't, as its
+    /// memory has it now (a setting, however it was made: `SET`,
+    /// `set_config()`, `SELECT @x := 1`; temporary tables): nothing runs
+    /// aside then. Its database or names unchanged, the catalog loads as
+    /// before. (Locks don't change what a statement means.)
+    fn session_holds(&self) -> bool {
+        let locks = on_driver!(self.0.engine, engine::session::LOCK_KEYS);
+        self.0.memory.lock().is_ok_and(|memory| {
+            memory.temporary_tables || memory.settings.iter().any(|s| !locks.contains(&s.key.as_str()))
+        })
+    }
+
     /// What `sql`'s statements that ran (`ran`: only its first, the next
     /// failed) did to the session: what they changed on it (`remember`),
     /// then whether a transaction's open after them (`note_ran_transaction`),
@@ -688,7 +715,8 @@ impl Database {
             && (on_driver!(engine, engine::session::CHANGED_BY).iter().any(has)
                 || on_driver!(engine, engine::session::CALLS)
                     .iter()
-                    .any(|call| crate::sql::contains_ignoring_case(sql, call)));
+                    .any(|call| crate::sql::contains_ignoring_case(sql, call))
+                || on_driver!(engine, engine::session::may_assign(sql)));
         let open = self.in_transaction();
         let ddl_commits = engine.capabilities().ddl_commits;
         let notes = if open {

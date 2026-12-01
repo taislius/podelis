@@ -25,6 +25,9 @@ pub struct Capabilities {
     pub server_txn_state: bool,
     /// DDL commits an open transaction (MySQL).
     pub ddl_commits: bool,
+    /// A read can open a transaction (MySQL's with autocommit off), so the
+    /// server's asked after one too.
+    pub reads_open_transactions: bool,
     /// The catalog keeps each table's CREATE statement (SQLite).
     pub stores_create_sql: bool,
     /// The server writes a table's CREATE TABLE (`table_ddl`): PostgreSQL's

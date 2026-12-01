@@ -291,12 +291,12 @@ tests = ["live_postgres", "live_mysql", "live_sqlite", "live_duckdb"]
 
 [[case]]
 id = "results.streaming"
-what = "Streaming: the first page now, the rest on demand; a stream dropped part-way frees the session"
+what = "Streaming: the first page now, the rest on demand; a stream dropped part-way frees the session, and its cancelled query's error isn't the next run's"
 pg = "tested"
 mysql = "tested"
 sqlite = "tested"
 duckdb = "tested"
-tests = ["live_postgres", "live_mysql", "live_sqlite", "live_duckdb"]
+tests = ["live_postgres", "live_mysql", "live_sqlite", "live_duckdb", "live_a_cancelled_streams_error_isnt_the_next_runs"]
 
 [[case]]
 id = "results.broken_stream"
@@ -340,10 +340,10 @@ tests = ["record_what_servers_say", "every_servers_words_keep_the_rules_at_every
 [[case]]
 id = "errors.permission"
 what = "A permission refused (a table, a function, the catalog)"
-pg = "partial"
+pg = "tested"
 mysql = "tested"
-note = "a restricted user's catalog tested in live_details (PostgreSQL); PostgreSQL's refused statement's words not asserted"
-tests = ["live_details_postgres", "live_mysql_a_refused_permission_is_said"]
+note = "a restricted user's catalog tested in live_details (PostgreSQL)"
+tests = ["live_details_postgres", "live_postgres_a_refused_permission_is_said", "live_mysql_a_refused_permission_is_said"]
 
 [[case]]
 id = "errors.deadlock"
@@ -373,9 +373,9 @@ note = "the words of a TLS link lost after idling (the 2026-11-21 list) not reco
 id = "txn.state"
 what = "The server says whether a transaction is open"
 pg = "tested"
-mysql = "partial"
-tests = ["live_postgres_transaction_state_and_read_only"]
-note = "MySQL's is inferred from what ran"
+mysql = "tested"
+tests = ["live_postgres_transaction_state_and_read_only", "live_mysql_transaction_state_is_the_servers", "live_deadlock_and_lock_wait_mysql", "live_transaction_state_after_an_error_behind_proxysql"]
+note = "MySQL's from the status in each OK or EOF packet (a patched sqlx-mysql), after an error from a ping's; behind ProxySQL, whose ping is its own, not known after an error (what ran says it)"
 
 [[case]]
 id = "txn.begin_in_script"
@@ -451,9 +451,11 @@ tests = ["live_own_session_postgres", "live_own_session_mysql"]
 
 [[case]]
 id = "session.in_calls"
-what = "SET inside a function, set_config(), SET @x := inside a SELECT"
-pg = "no"
-mysql = "no"
+what = "A setting made inside a query: set_config(), SELECT @x := …, INTO @y; SET inside a function"
+pg = "tested"
+mysql = "tested"
+tests = ["live_a_setting_made_in_a_query_is_the_sessions"]
+note = "remembered as SET is, and nothing runs aside after it; a function's own SET isn't seen (its call doesn't say)"
 
 # ── Keeping the connection ───────────────────────────────────────────
 
@@ -587,9 +589,9 @@ tests = ["live_postgres_table_ddl_has_every_detail", "live_postgres_ddl_of_parti
 
 [[case]]
 id = "catalog.follows_use"
-what = "The catalog follows USE"
+what = "The catalog follows USE (and only what can change the database: not a user variable)"
 mysql = "tested"
-tests = ["live_the_catalog_follows_use_while_the_session_is_busy"]
+tests = ["live_the_catalog_follows_use_while_the_session_is_busy", "live_a_user_variable_doesnt_hold_the_catalog"]
 
 [[case]]
 id = "catalog.temp_tables"
