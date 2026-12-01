@@ -1172,3 +1172,58 @@ async fn live_postgres_a_typed_copy_from_stdin_or_in_a_script_is_refused() {
     db.run("ROLLBACK", 1).await.unwrap();
     assert_eq!(db.health().borrow().reconnects, 0);
 }
+
+/// Connecting with no database given: the server's default, the user's
+/// own name's (`postgres`).
+#[tokio::test]
+async fn live_postgres_without_a_database() {
+    let Some(params) = live_params() else { return };
+    let user = params.user.clone();
+    let db = Database::connect(ConnectParams { database: String::new(), ..params }).await.expect("connect");
+    assert_eq!(cells(&db.run("SELECT current_database()", 1).await.unwrap()), vec![vec![Some(user.as_str())]]);
+}
+
+/// Savepoints in the user's own script: a ROLLBACK TO keeps the
+/// transaction open (and its rows before it), and gets a failed one going
+/// again: the server's state said each time.
+#[tokio::test]
+async fn live_postgres_savepoints() {
+    let Some(db) = live_db(Engine::Postgres).await else { return };
+    db.run("DROP TABLE IF EXISTS sp_t; CREATE TABLE sp_t (x int)", 1).await.unwrap();
+    db.run("BEGIN; INSERT INTO sp_t VALUES (1); SAVEPOINT a; INSERT INTO sp_t VALUES (2); ROLLBACK TO SAVEPOINT a", 1)
+        .await
+        .unwrap();
+    assert_eq!((db.in_transaction(), db.transaction_state().await), (true, Some(TxnState::Open)));
+    db.run("SAVEPOINT b; SELECT 1/0", 1).await.unwrap_err();
+    assert_eq!(db.transaction_state().await, Some(TxnState::Aborted), "failed");
+    db.run("ROLLBACK TO SAVEPOINT b", 1).await.unwrap();
+    assert_eq!(db.transaction_state().await, Some(TxnState::Open), "going again");
+    assert_eq!(cells(&db.run("COMMIT; SELECT COUNT(*) FROM sp_t", 1).await.unwrap()), vec![vec![Some("1")]]);
+    assert_eq!((db.in_transaction(), db.transaction_state().await), (false, Some(TxnState::Idle)));
+    db.run("DROP TABLE sp_t", 1).await.unwrap();
+}
+
+/// PREPARE TRANSACTION ends the session's transaction (prepared, it lives
+/// on for any session to commit); where the server has prepared
+/// transactions off (the default), it's refused in its words, and the
+/// transaction's gone.
+#[tokio::test]
+async fn live_postgres_prepare_transaction() {
+    let Some(db) = live_db(Engine::Postgres).await else { return };
+    db.run("DROP TABLE IF EXISTS tpc_t; CREATE TABLE tpc_t (x int)", 1).await.unwrap();
+    let prepared = db.run("BEGIN; INSERT INTO tpc_t VALUES (1); PREPARE TRANSACTION 'podelis_tpc'", 1).await;
+    assert_eq!(db.transaction_state().await, Some(TxnState::Idle));
+    match prepared {
+        Ok(_) => {
+            assert!(!db.in_transaction(), "prepared: no longer the session's");
+            assert_eq!(cells(&db.run("SELECT COUNT(*) FROM tpc_t", 1).await.unwrap()), vec![vec![Some("0")]]);
+            db.run("COMMIT PREPARED 'podelis_tpc'", 1).await.unwrap();
+            assert_eq!(cells(&db.run("SELECT COUNT(*) FROM tpc_t", 1).await.unwrap()), vec![vec![Some("1")]]);
+        }
+        Err(e) => {
+            let said = crate::db::error_message(&e);
+            assert!(said.contains("max_prepared_transactions"), "{said}");
+        }
+    }
+    db.run("DROP TABLE tpc_t", 1).await.unwrap();
+}

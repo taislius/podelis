@@ -29,13 +29,23 @@ pub(in crate::db) const UNDONE_BY_ROLLBACK: bool = false;
 
 /// Words of the engine's own statements that open or end a transaction
 /// (lowercase), besides `BEGIN`, `COMMIT` and `ROLLBACK`.
-pub(in crate::db) const TRANSACTION_WORDS: &[&str] = &["set"];
+pub(in crate::db) const TRANSACTION_WORDS: &[&str] = &["set", "xa"];
 
 /// Whether `statement` opens (`Some(true)`) or ends (`Some(false)`) a
 /// transaction its own way: `SET autocommit = 0` leaves every statement
 /// after it in one (taken as open from then: the next may write), `= 1`
-/// commits it.
+/// commits it. An XA transaction is the session's from `XA START` until
+/// it's prepared (then it outlives the session: a new one can commit it),
+/// committed or rolled back.
 pub(in crate::db) fn transaction_of(statement: &str) -> Option<bool> {
+    let words = leading_words(statement, Engine::MySql, 2);
+    if words.first().map(String::as_str) == Some("xa") {
+        return match words.get(1).map(String::as_str) {
+            Some("start" | "begin") => Some(true),
+            Some("prepare" | "commit" | "rollback") => Some(false),
+            _ => None,
+        };
+    }
     let lower = statement.to_ascii_lowercase();
     if !lower.trim_start().starts_with("set") {
         return None;

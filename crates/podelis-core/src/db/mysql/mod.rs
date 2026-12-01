@@ -83,10 +83,17 @@ impl Backend for MySql {
         "SELECT VERSION()"
     }
     /// Aurora's `VERSION()` is its MySQL's (`8.0.28`): its own version, in
-    /// `@@aurora_version`, says it's Aurora (`8.0.28-mysql_aurora.3.04.0`).
-    /// Elsewhere the variable doesn't exist, and this fails.
+    /// `aurora_version`, says it's Aurora (`8.0.28-mysql_aurora.3.04.0`).
+    /// Read from the variables' table, not as `@@aurora_version`: where
+    /// there's none, that's an error, which a ProxySQL in front logs as a
+    /// warning at every connect; this is just `VERSION()` (any user may read
+    /// the table). MariaDB hasn't the table: this fails, and
+    /// `version_query` is asked.
     fn version_query_first(&self) -> Option<&'static str> {
-        Some("SELECT CONCAT(VERSION(), '-mysql_aurora.', @@aurora_version)")
+        Some(
+            "SELECT CONCAT(VERSION(), IFNULL(CONCAT('-mysql_aurora.', (SELECT VARIABLE_VALUE FROM \
+             performance_schema.global_variables WHERE VARIABLE_NAME = 'aurora_version')), ''))",
+        )
     }
     fn support(&self, version: &str) -> crate::db::server::Support {
         Server::of(version).support(version)

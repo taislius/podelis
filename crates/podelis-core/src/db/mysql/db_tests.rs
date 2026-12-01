@@ -933,3 +933,98 @@ async fn live_mysql_dates_in_the_sessions_zone() {
     assert_eq!(cells(&o), vec![row], "a stream");
     db.run("DROP TABLE dated", 1).await.unwrap();
 }
+
+/// Connecting with no database given: none's in use (`DATABASE()` is
+/// NULL), no tables are listed, and the server's databases are, to pick.
+#[tokio::test]
+async fn live_mysql_without_a_database() {
+    let Some(params) = live_params() else { return };
+    let db = Database::connect(ConnectParams { database: String::new(), ..params }).await.expect("connect");
+    assert_eq!(cells(&db.run("SELECT DATABASE()", 1).await.unwrap()), vec![vec![None]]);
+    assert!(db.tables(false).await.unwrap().is_empty(), "no tables without a database");
+    let databases = db.databases().await.unwrap().expect("a server's databases");
+    assert!(databases.iter().any(|d| d == "mysql"), "{databases:?}");
+}
+
+/// Savepoints in the user's own script: a ROLLBACK TO keeps the
+/// transaction open, and its rows before the savepoint; RELEASE too.
+#[tokio::test]
+async fn live_mysql_savepoints() {
+    let Some((db, _)) = own_live_db("podelis_savepoints").await else { return };
+    db.run("DROP TABLE IF EXISTS sp_t; CREATE TABLE sp_t (x int)", 1).await.unwrap();
+    db.run("BEGIN; INSERT INTO sp_t VALUES (1); SAVEPOINT a; INSERT INTO sp_t VALUES (2); ROLLBACK TO SAVEPOINT a", 1)
+        .await
+        .unwrap();
+    assert!(db.in_transaction(), "still open after ROLLBACK TO");
+    db.run("SAVEPOINT b; RELEASE SAVEPOINT b", 1).await.unwrap();
+    assert!(db.in_transaction(), "still open after RELEASE");
+    assert_eq!(cells(&db.run("COMMIT; SELECT COUNT(*) FROM sp_t", 1).await.unwrap()), vec![vec![Some("1")]]);
+    assert!(!db.in_transaction());
+    db.run("DROP TABLE sp_t", 1).await.unwrap();
+}
+
+/// An XA transaction is the session's from XA START (a write in it isn't
+/// committed: what's said of an open transaction is), until it's prepared
+/// (it outlives the session then), committed or rolled back.
+#[tokio::test]
+async fn live_mysql_xa_transactions_are_seen() {
+    let Some((db, params)) = own_live_db("podelis_xa").await else { return };
+    db.run("DROP TABLE IF EXISTS xa_t; CREATE TABLE xa_t (x int)", 1).await.unwrap();
+    db.run("XA START 'podelis_xa1'; INSERT INTO xa_t VALUES (1)", 1).await.unwrap();
+    assert!(db.in_transaction(), "open from XA START");
+    db.run("XA END 'podelis_xa1'", 1).await.unwrap();
+    assert!(db.in_transaction(), "still the session's after XA END");
+    db.run("XA PREPARE 'podelis_xa1'", 1).await.unwrap();
+    assert!(!db.in_transaction(), "prepared: no longer the session's");
+    let other = Database::connect(params).await.unwrap();
+    assert_eq!(cells(&other.run("SELECT COUNT(*) FROM xa_t", 1).await.unwrap()), vec![vec![Some("0")]]);
+    db.run("XA COMMIT 'podelis_xa1'", 1).await.unwrap();
+    assert_eq!(cells(&other.run("SELECT COUNT(*) FROM xa_t", 1).await.unwrap()), vec![vec![Some("1")]]);
+    db.run("XA START 'podelis_xa2'; INSERT INTO xa_t VALUES (2); XA END 'podelis_xa2'", 1).await.unwrap();
+    assert!(db.in_transaction());
+    db.run("XA ROLLBACK 'podelis_xa2'", 1).await.unwrap();
+    assert!(!db.in_transaction(), "rolled back");
+    db.run("DROP TABLE xa_t", 1).await.unwrap();
+}
+
+/// A partitioned table is one table to MySQL: listed once, not a view, its
+/// partitions not listed as tables of their own.
+#[tokio::test]
+async fn live_mysql_a_partitioned_table_is_listed_once() {
+    let Some((db, _)) = own_live_db("podelis_parted").await else { return };
+    db.run(
+        "DROP TABLE IF EXISTS parted; CREATE TABLE parted (id int, y int) PARTITION BY RANGE (y) \
+         (PARTITION p2025 VALUES LESS THAN (2026), PARTITION pmax VALUES LESS THAN MAXVALUE)",
+        1,
+    )
+    .await
+    .unwrap();
+    let tables = db.tables(false).await.unwrap();
+    let parted: Vec<_> = tables.iter().filter(|t| t.name.starts_with("parted") || t.name.starts_with('p')).collect();
+    assert_eq!(parted.len(), 1, "{tables:?}");
+    assert_eq!((parted[0].name.as_str(), parted[0].is_view, &parted[0].partition_of), ("parted", false, &None));
+    db.run("DROP TABLE parted", 1).await.unwrap();
+}
+
+/// A user without privileges: a table refused in the server's words (the
+/// user and the table named), no tables listed, only the databases it may
+/// see.
+#[tokio::test]
+async fn live_mysql_a_refused_permission_is_said() {
+    let Some((db, params)) = own_live_db("podelis_refused").await else { return };
+    db.run("DROP TABLE IF EXISTS kept; CREATE TABLE kept (x int)", 1).await.unwrap();
+    db.run("DROP USER IF EXISTS 'podelis_noperm'@'%'", 1).await.unwrap();
+    db.run("CREATE USER 'podelis_noperm'@'%' IDENTIFIED BY 'np'", 1).await.unwrap();
+    let params =
+        ConnectParams { user: "podelis_noperm".into(), password: "np".into(), database: String::new(), ..params };
+    let refused = Database::connect(params).await.expect("a user without privileges logs in");
+    let err = refused.run("SELECT * FROM podelis_refused.kept", 1).await.unwrap_err();
+    let said = crate::db::error_message(&err);
+    assert!(said.contains("denied") && said.contains("podelis_noperm") && said.contains("kept"), "{said}");
+    assert!(refused.tables(false).await.unwrap().is_empty());
+    let databases = refused.databases().await.unwrap().unwrap_or_default();
+    assert!(!databases.iter().any(|d| d == "podelis_refused"), "{databases:?}");
+    refused.close().await;
+    db.run("DROP USER 'podelis_noperm'@'%'", 1).await.unwrap();
+    db.run("DROP TABLE kept", 1).await.unwrap();
+}

@@ -29,12 +29,16 @@ pub(in crate::db) const UNDONE_BY_ROLLBACK: bool = true;
 
 /// Words of the engine's own statements that open or end a transaction
 /// (lowercase), besides `BEGIN`, `COMMIT` and `ROLLBACK`: none here.
-pub(in crate::db) const TRANSACTION_WORDS: &[&str] = &[];
+pub(in crate::db) const TRANSACTION_WORDS: &[&str] = &["prepare"];
 
 /// Whether `statement` opens (`Some(true)`) or ends (`Some(false)`) a
-/// transaction its own way: none here.
-pub(in crate::db) fn transaction_of(_statement: &str) -> Option<bool> {
-    None
+/// transaction its own way: `PREPARE TRANSACTION` ends the session's (it
+/// lives on, prepared, for any session to commit); `PREPARE name AS …`,
+/// a statement's, doesn't.
+pub(in crate::db) fn transaction_of(statement: &str) -> Option<bool> {
+    let words = leading_words(statement, Engine::Postgres, 2);
+    (words.first().map(String::as_str) == Some("prepare") && words.get(1).map(String::as_str) == Some("transaction"))
+        .then_some(false)
 }
 
 /// Whether the database lives in the session itself, so a new session

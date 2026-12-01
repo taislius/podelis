@@ -125,8 +125,10 @@ tests = ["live_postgres_transaction_state_and_read_only", "live_mysql_error_line
 [[case]]
 id = "connect.no_database"
 what = "Connecting with no database given"
-pg = "code"
-mysql = "code"
+pg = "tested"
+mysql = "tested"
+tests = ["live_postgres_without_a_database", "live_mysql_without_a_database"]
+note = "PostgreSQL: the user's own name's; MySQL: none in use, the databases listed to pick"
 
 [[case]]
 id = "connect.other_database"
@@ -339,9 +341,9 @@ tests = ["record_what_servers_say", "every_servers_words_keep_the_rules_at_every
 id = "errors.permission"
 what = "A permission refused (a table, a function, the catalog)"
 pg = "partial"
-mysql = "code"
-note = "a restricted user's catalog tested in live_details (PostgreSQL); a refused statement's words not recorded"
-tests = ["live_details_postgres"]
+mysql = "tested"
+note = "a restricted user's catalog tested in live_details (PostgreSQL); PostgreSQL's refused statement's words not asserted"
+tests = ["live_details_postgres", "live_mysql_a_refused_permission_is_said"]
 
 [[case]]
 id = "errors.deadlock"
@@ -404,15 +406,19 @@ note = "refusing DDL in a transaction of the app's own (review.ddl_commits) is a
 
 [[case]]
 id = "txn.savepoints"
-what = "Savepoints (the write modes', the sandbox's)"
-pg = "code"
-mysql = "code"
+what = "Savepoints (the user's own, the write modes', the sandbox's)"
+pg = "tested"
+mysql = "tested"
+tests = ["live_postgres_savepoints", "live_mysql_savepoints"]
+note = "the user's own ROLLBACK TO and RELEASE, the transaction kept; the sandbox's in its app tests (a_sandbox_on_the_servers)"
 
 [[case]]
 id = "txn.two_phase"
-what = "XA / PREPARE TRANSACTION"
-pg = "no"
-mysql = "no"
+what = "XA / PREPARE TRANSACTION: the session's transaction from XA START until prepared, committed or rolled back"
+pg = "tested"
+mysql = "tested"
+tests = ["live_postgres_prepare_transaction", "live_mysql_xa_transactions_are_seen"]
+note = "PostgreSQL's prepared only where max_prepared_transactions is set (CI's server: refused, said)"
 
 [[case]]
 id = "txn.mongo"
@@ -546,8 +552,9 @@ tests = ["live_postgres_details_have_check_constraints", "live_mysql_details_hav
 id = "catalog.partitions"
 what = "Partitions, naming their parent"
 pg = "tested"
-mysql = "no"
-tests = ["live_postgres_partitions_name_their_parent"]
+mysql = "tested"
+tests = ["live_postgres_partitions_name_their_parent", "live_mysql_a_partitioned_table_is_listed_once"]
+note = "MySQL's partitions aren't tables: the table listed once"
 
 [[case]]
 id = "catalog.materialized"
