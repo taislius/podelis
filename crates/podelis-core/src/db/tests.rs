@@ -1176,6 +1176,115 @@ async fn live_server_load() {
     }
 }
 
+/// A session's blockers, once `db.activity()` lists it waiting (5 s at most).
+async fn blockers_of(db: &Database, waiting: SessionId) -> Vec<SessionId> {
+    for _ in 0..50 {
+        let sessions = db.activity().await.unwrap();
+        if let Some(a) = sessions.iter().find(|a| a.id == waiting && !a.blocked_by.is_empty()) {
+            return a.blocked_by.clone();
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    Vec::new()
+}
+
+/// A session waiting for a row another one's transaction changed is listed
+/// with that one as its blocker; so is an `ALTER TABLE` waiting for a
+/// transaction that read the table (MySQL: where `performance_schema` keeps
+/// metadata locks, 8 on).
+#[tokio::test]
+async fn live_lock_waits_name_the_blocker() {
+    for engine in [Engine::Postgres, Engine::MySql] {
+        let Some((db, params)) = own_live_db(engine, "podelis_lock_waits").await else { continue };
+        db.run("DROP TABLE IF EXISTS lock_t; CREATE TABLE lock_t (id int PRIMARY KEY, v int); INSERT INTO lock_t VALUES (1, 0)", 1)
+            .await
+            .unwrap();
+        let holder = Database::connect(params.clone()).await.unwrap();
+        let waiter = Database::connect(params.clone()).await.unwrap();
+        holder.run("BEGIN", 1).await.unwrap();
+        holder.run("UPDATE lock_t SET v = 1 WHERE id = 1", 1).await.unwrap();
+        let w = waiter.clone();
+        let update = tokio::spawn(async move { w.run("UPDATE lock_t SET v = 2 WHERE id = 1", 1).await });
+        assert_eq!(blockers_of(&db, waiter.session_id()).await, [holder.session_id()], "{engine:?}: a row");
+        holder.run("ROLLBACK", 1).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(5), update).await.expect("goes on").unwrap().unwrap();
+
+        let mdl = engine == Engine::Postgres || (!db.version().contains("MariaDB") && !db.version().starts_with("5."));
+        if mdl {
+            holder.run("BEGIN", 1).await.unwrap();
+            holder.run("SELECT * FROM lock_t", 1).await.unwrap();
+            let w = waiter.clone();
+            let alter = tokio::spawn(async move { w.run("ALTER TABLE lock_t ADD COLUMN w int", 1).await });
+            assert_eq!(blockers_of(&db, waiter.session_id()).await, [holder.session_id()], "{engine:?}: a table");
+            holder.run("ROLLBACK", 1).await.unwrap();
+            tokio::time::timeout(Duration::from_secs(5), alter).await.expect("goes on").unwrap().unwrap();
+        }
+        db.run("DROP TABLE lock_t", 1).await.unwrap();
+    }
+}
+
+/// The statements that took longest are read where the server keeps them
+/// (MySQL's `performance_schema`, on by default; `pg_stat_statements`
+/// preloaded and installed), with a statement just run among them; where
+/// it doesn't, why not is said.
+#[tokio::test]
+async fn live_slow_statements() {
+    for engine in [Engine::Postgres, Engine::MySql] {
+        let Some((db, _)) = own_live_db(engine, "podelis_slow_statements").await else { continue };
+        let (keeps, sleep) = if engine == Engine::Postgres {
+            (
+                "SELECT current_setting('shared_preload_libraries') LIKE '%pg_stat_statements%'",
+                "SELECT pg_sleep(1.5) AS podelis_slow_marker",
+            )
+        } else {
+            ("SELECT @@performance_schema = 1", "SELECT SLEEP(1.5) AS podelis_slow_marker")
+        };
+        let mut keeps = matches!(db.run(keeps, 1).await.unwrap().rows[0][0].as_deref(), Some("t" | "true" | "1"));
+        if keeps && engine == Engine::Postgres {
+            // A user who may not install it: said as not installed.
+            keeps = db.run("CREATE EXTENSION IF NOT EXISTS pg_stat_statements", 1).await.is_ok();
+        }
+        db.run(sleep, 1).await.unwrap();
+        match db.slow_statements().await {
+            Ok(listed) => {
+                let listed = listed.expect("a server keeps them");
+                assert!(listed.windows(2).all(|p| p[0].total_ms >= p[1].total_ms), "longest first");
+                match listed.iter().find(|s| s.query.contains("podelis_slow_marker")) {
+                    Some(it) => {
+                        assert!(it.calls >= 1 && it.total_ms >= 1400.0 && it.mean_ms > 0.0, "{engine:?}: {it:?}");
+                    }
+                    // Other tests' longer statements on a shared server
+                    // can leave it out of the longest, and only so.
+                    None => assert!(
+                        listed.len() == crate::db::activity::SLOW_STATEMENTS as usize
+                            && listed.last().is_some_and(|s| s.total_ms >= 1400.0),
+                        "{engine:?}: {listed:?}"
+                    ),
+                }
+            }
+            Err(e) => {
+                let e = e.to_string();
+                assert!(!keeps, "{engine:?}: {e}");
+                // Ours, or the server's: installed but not preloaded, or
+                // not readable by this user.
+                let why = [
+                    "pg_stat_statements isn't installed",
+                    "performance_schema is off",
+                    "shared_preload_libraries",
+                    "permission denied",
+                ];
+                assert!(why.iter().any(|w| e.contains(w)), "{engine:?}: {e}");
+            }
+        }
+    }
+    for engine in Engine::BUILT {
+        if !engine.capabilities().activity {
+            let Some((db, _)) = own_live_db(engine, "podelis_slow_statements").await else { continue };
+            assert!(db.slow_statements().await.unwrap().is_none(), "{engine:?}");
+        }
+    }
+}
+
 /// Words the user mustn't see: the libraries' own (rustls', sqlx's, the
 /// operating system's resolver's).
 fn says_no_library_words(message: &str) {

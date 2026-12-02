@@ -178,11 +178,13 @@ fn schema_item(panel: &SchemaPanel, node: SchemaNode, width: usize, show_schema:
             } else {
                 table.info.name.clone()
             };
+            // A table: `+` closed, `−` open (so one with no columns shown,
+            // or still loading them, reads as open too).
             let (icon, name_style) = match (table.info.is_view, table.info.system) {
                 (true, false) => ("◇ ", fg(t.ident)),
                 (true, true) => ("◇ ", muted()),
                 (false, system) => {
-                    (if table.expanded { "▼ " } else { "▶ " }, if system { muted() } else { fg(t.text) })
+                    (if table.expanded { "− " } else { "+ " }, if system { muted() } else { fg(t.text) })
                 }
             };
             let right = if table.info.is_view {

@@ -23,6 +23,8 @@ mod diagnose;
 mod dialect;
 mod errors;
 mod info;
+pub(crate) use info::LOAD_SERVER_LIMIT;
+pub use info::LOAD_WAIT;
 pub mod keychain;
 mod options;
 pub mod password_command;
@@ -40,7 +42,7 @@ mod types;
 #[cfg(feature = "via-sqlx")]
 mod via_sqlx;
 
-pub use activity::{Activity, OwnSession, SessionId};
+pub use activity::{Activity, OwnSession, SessionId, SlowStatement};
 pub use backend::{Backend, Capabilities, ContainerLogin, ContainerSecret, Transactions};
 pub use details::{CheckInfo, Comment, ForeignKey, IndexInfo, Link, RoutineInfo, TableDetails, fk_rule};
 pub use diagnose::{Step, StepState, diagnose, is_auth_failure, report, with_hint};

@@ -53,7 +53,7 @@ Keys that work directly:
 
 | Key | Action |
 |---|---|
-| `F5` / `Ctrl+Enter`¹ / `Alt+Enter` | Run the selection, or everything in the editor. Like `F6`, `F7`, undo, find and the history, it works while the editor has the keys, not in the navigator or the results (`Tab` goes back). In a tab whose connection couldn't be opened again when Podėlis started (the server was down, the VPN off), `F5`, `F6` and `F7` try it again first and go ahead once it's open (or click **▶ F5 Run** right of the tabs; *Statement* and *Explain* are there too). The results pane switches to RESULT as it starts, with a result of its own (the one before stays: `,` in the results) |
+| `F5` / `Ctrl+Enter`¹ / `Alt+Enter` | Run the selection, or everything in the editor. Like `F6`, `F7`, undo, find and the history, it works while the editor has the keys, not in the navigator or the results (`Tab` goes back). In a tab whose connection couldn't be opened again when Podėlis started (the server was down, the VPN off), `F5`, `F6` and `F7` try it again first and go ahead once it's open (or click **F5 Run** right of the tabs; *Statement* and *Explain* are there too). The results pane switches to RESULT as it starts, with a result of its own (the one before stays: `,` in the results) |
 | `F6` | Run the selection, or the statement under the cursor. With several statements in the editor, its footer says which one that is (`stmt 2/3`) |
 | `F7` | Show the plan for the selection / statement under the cursor (not executed), switching to QUERY PLAN as it starts. Pressed while a query runs, PostgreSQL and MySQL make it at once on a connection of their own; where that would see something else (SQLite, an open transaction, after `USE` or `SET`, `:parameters`) it follows when the query finishes, and if that fails its error stays in view instead (`Esc` stops both). MySQL and MariaDB show the classic `EXPLAIN` table, as a grid (`possible_keys`, `key_len`…), its notes above and each note's number on its row in the `◀` column |
 | `Shift+F7` | `EXPLAIN ANALYZE`: runs the statement and shows actual times and rows (writes ask first and are rolled back). MySQL needs 8.0.18+, and runs only reads and UPDATE/DELETE of several tables this way (for the rest it shows the plan, `F7`'s); MariaDB runs `ANALYZE` |
@@ -401,7 +401,10 @@ isolation level, timeouts, read-only state, backend id, TLS version and
 cipher, and the current latency — click the connection status in the top
 bar to open it. The activity monitor lists the server's sessions (Postgres
 `pg_stat_activity`, MySQL's process list) with their state, time, what
-they wait on and who blocks them, refreshing every 2 s: `Enter` shows a
+they wait on and who blocks them (PostgreSQL's `pg_blocking_pids`;
+MySQL's InnoDB row lock waits, and on MySQL 8 its metadata locks, as an
+`ALTER TABLE` waiting for a transaction that read the table), refreshing
+every 2 s: `Enter` shows a
 session's full query, `c` cancels its query, `x` ends the session (both ask
 first; read-only connections refuse). **Check the connection** (`Ctrl+K s c`, or `R` in the results) checks it now and reconnects a lost one. **Server load** (`Ctrl+K s l`)
 reads the server's own statistics: on PostgreSQL connections in use of the
@@ -409,7 +412,12 @@ most, running queries, sessions waiting on locks or idle in a transaction,
 the longest running query, the cache hit ratio, commits and rollbacks,
 deadlocks and the database's size; on MySQL the same from `SHOW GLOBAL
 STATUS`; on SQLite and DuckDB the file's size and its pages or memory.
-Pressed again, it reads them again. The **connection heartbeat** checks
+Under them, on PostgreSQL and MySQL, the ten statements that took the
+server longest over all their runs, each with its runs, the time a run
+took on average and its rows: from `pg_stat_statements` where it's
+installed (and in `shared_preload_libraries`), and MySQL's statement
+digests where `performance_schema` is on (MySQL's default, not MariaDB's).
+Where they aren't kept, it says why. Pressed again, it reads them again. The **connection heartbeat** checks
 an idle connection regularly, so a drop is noticed (and reconnected) before
 your next query: switch it on or off from the palette ("Connection
 heartbeat", or bind `heartbeat`), with `keepalive = 60` in `config.toml`

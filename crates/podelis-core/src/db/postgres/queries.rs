@@ -1,6 +1,6 @@
 //! PostgreSQL: catalog, details and session queries.
 
-use super::super::activity::Activity;
+use super::super::activity::{Activity, SLOW_STATEMENTS, SlowStatementRow};
 use super::super::catalog::{ColumnRow, TableRow};
 use super::super::details::{ForeignKey, IndexInfo};
 use super::super::*;
@@ -494,7 +494,9 @@ fn fk_action(code: &str, sets: Option<&str>) -> Option<String> {
     })
 }
 
-pub(in crate::db) async fn activity(db: &Database) -> Result<Vec<Activity>> {
+/// Each session with its blockers (`pg_blocking_pids`), `_locks` or not:
+/// one query reads both.
+pub(in crate::db) async fn activity(db: &Database, _locks: bool) -> Result<Vec<Activity>> {
     let Pool::Postgres(p) = &db.0.pool else { unreachable!("engine matches pool") };
     {
         let rows: Vec<PgActivityRow> = sqlx::query_as(
@@ -528,6 +530,45 @@ pub(in crate::db) async fn activity(db: &Database) -> Result<Vec<Activity>> {
             })
             .collect())
     }
+}
+
+/// `pg_stat_statements`, in the schema it was installed in, with its
+/// columns' names before 13 (`total_time`) or after (`total_exec_time`):
+/// statements of every database, those of one id summed (it keeps one a
+/// user, a database and, from 14, whether it ran in a function). Those
+/// this user may not see (no `pg_read_all_stats`) have no id or text:
+/// left out, not summed as one. The server stops the read itself before
+/// the load's wait is up.
+pub(in crate::db) async fn slow_statements(db: &Database) -> Result<Option<Vec<SlowStatement>>> {
+    let Pool::Postgres(p) = &db.0.pool else { unreachable!("engine matches pool") };
+    let found: Option<(String, bool)> = sqlx::query_as(
+        "SELECT quote_ident(n.nspname), EXISTS (SELECT 1 FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid \
+                 WHERE c.relname = 'pg_stat_statements' AND c.relnamespace = n.oid AND a.attname = 'total_exec_time') \
+         FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace WHERE e.extname = 'pg_stat_statements'",
+    )
+    .fetch_optional(p)
+    .await?;
+    let Some((schema, exec)) = found else {
+        anyhow::bail!(t!("info.slow_no_pgss").to_string())
+    };
+    let total = if exec { "total_exec_time" } else { "total_time" };
+    let mut tx = p.begin().await?;
+    sqlx::query(AssertSqlSafe(format!(
+        "SET LOCAL statement_timeout = {}",
+        crate::db::LOAD_SERVER_LIMIT.as_millis()
+    )))
+    .execute(&mut *tx)
+    .await?;
+    let rows: Vec<SlowStatementRow> = sqlx::query_as(AssertSqlSafe(format!(
+        "SELECT min(query), sum(calls)::bigint, sum({total}), \
+                coalesce(sum({total}) / nullif(sum(calls), 0), 0), sum(rows)::bigint \
+         FROM {schema}.pg_stat_statements WHERE queryid IS NOT NULL AND query IS NOT NULL \
+         GROUP BY queryid ORDER BY 3 DESC LIMIT {SLOW_STATEMENTS}"
+    )))
+    .fetch_all(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(Some(rows.into_iter().map(Into::into).collect()))
 }
 
 pub(in crate::db) async fn stop_session(db: &Database, id: i64, terminate: bool) -> Result<()> {

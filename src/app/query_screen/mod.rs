@@ -13,6 +13,8 @@ pub(in crate::app) mod compare;
 mod databases;
 pub mod editor;
 mod info;
+#[cfg(test)]
+pub(in crate::app) use info::slow_statements;
 mod keys;
 pub(in crate::app) mod menu;
 mod mouse;

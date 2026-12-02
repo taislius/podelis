@@ -119,7 +119,7 @@ fn the_active_tab_shows_its_whole_name_and_stays_in_sight() {
     }
     assert_eq!(app.active_tab, 8);
     // Tabs after it that don't fit are said too, and the `+` stays.
-    let screen = render(&mut app, 110, 24);
+    let screen = render(&mut app, 109, 24);
     let row = screen.lines().nth(2).unwrap();
     assert!(row.contains("›") && row.contains(" + "), "{row}");
     assert!(app.hits.new_tab.is_some());
@@ -250,7 +250,7 @@ fn run_buttons_sit_right_of_the_tabs_and_click() {
     app.focus = Focus::Results;
     app.notes.status.clear();
     let screen = render(&mut app, 120, 20);
-    assert!(screen.contains("▶ F5 Run") && screen.contains("F7 Explain"), "{screen}");
+    assert!(screen.contains("F5 Run") && !screen.contains("▶") && screen.contains("F7 Explain"), "{screen}");
     let &(x, _, action) = app.hits.run_buttons.first().unwrap();
     assert_eq!(action, crate::config::keys::Action::Run);
     app.handle_mouse(MouseEvent {

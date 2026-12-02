@@ -42,6 +42,34 @@ pub struct Activity {
     pub own: bool,
 }
 
+/// A statement as the server sums up its runs (`pg_stat_statements`,
+/// MySQL's statement digests): the same text with other values is one.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SlowStatement {
+    /// Its text, values made `$1` or `?`.
+    pub query: String,
+    pub calls: i64,
+    /// Milliseconds over all its runs.
+    pub total_ms: f64,
+    /// Milliseconds a run, on average.
+    pub mean_ms: f64,
+    /// Rows returned (or changed, on PostgreSQL) over all its runs.
+    pub rows: i64,
+}
+
+/// A `SlowStatement` as the engines' queries read it: text, runs, total
+/// and mean milliseconds, rows.
+pub(crate) type SlowStatementRow = (String, i64, f64, f64, i64);
+
+impl From<SlowStatementRow> for SlowStatement {
+    fn from((query, calls, total_ms, mean_ms, rows): SlowStatementRow) -> Self {
+        Self { query, calls, total_ms, mean_ms, rows }
+    }
+}
+
+/// How many statements `Database::slow_statements` lists.
+pub(crate) const SLOW_STATEMENTS: i64 = 10;
+
 /// What the server says of this connection's own session while a query
 /// of it runs (`Database::own_session`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,7 +95,7 @@ impl Database {
         if own == SessionId::default() {
             return Ok(None);
         }
-        let sessions = on_driver!(self.0.engine, engine::queries::activity(self).await)?;
+        let sessions = on_driver!(self.0.engine, engine::queries::activity(self, false).await)?;
         Ok(Some(match sessions.iter().find(|a| a.id == own) {
             None => OwnSession::Gone,
             // PostgreSQL's idle (in transaction, too); MySQL's Sleep.
@@ -76,15 +104,27 @@ impl Database {
         }))
     }
 
-    /// Sessions on the server, busiest first. Runs on a pool connection, so
-    /// it works while this tab's query is running.
+    /// Sessions on the server, busiest first, each with those holding the
+    /// locks it waits for. Runs on a pool connection, so it works while
+    /// this tab's query is running.
     pub async fn activity(&self) -> Result<Vec<Activity>> {
-        let mut sessions = on_driver!(self.0.engine, engine::queries::activity(self).await)?;
+        // Behind ProxySQL each query may go to another server: the waits
+        // read could be another server's than the sessions listed.
+        let locks = !self.ends_session_to_cancel();
+        let mut sessions = on_driver!(self.0.engine, engine::queries::activity(self, locks).await)?;
         let own = self.session_id();
         for a in &mut sessions {
             a.own = a.id == own;
         }
         Ok(sessions)
+    }
+
+    /// The statements that took the server longest over all their runs,
+    /// longest first (`SLOW_STATEMENTS` of them). `None` where the engine
+    /// keeps no such sums; an error says why they can't be read (not
+    /// installed, turned off, not allowed).
+    pub async fn slow_statements(&self) -> Result<Option<Vec<SlowStatement>>> {
+        on_driver!(self.0.engine, engine::queries::slow_statements(self).await)
     }
 
     /// Cancels session `id`'s running query, or (`terminate`) ends the

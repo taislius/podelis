@@ -128,7 +128,7 @@ fn scenarios() -> Vec<Scenario> {
             "editor run button",
             query_app,
             |app, _, _| app.focus = Focus::Editor,
-            |app, _, _| vec![format!("▶ {} {}", app.keymap.short_label(Action::Run), t!("editor.run"))],
+            |app, _, _| vec![format!("{} {}", app.keymap.short_label(Action::Run), t!("editor.run"))],
         ),
     ]
 }

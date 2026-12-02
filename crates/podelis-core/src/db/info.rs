@@ -2,6 +2,14 @@
 
 use super::*;
 
+/// How long each of the server load's reads waits for its answer.
+pub const LOAD_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// How long the server's given to read the load's heavier views before it
+/// stops the read itself: under `LOAD_WAIT`, so the server's answer (its
+/// error) comes back before the wait's up.
+pub(crate) const LOAD_SERVER_LIMIT: std::time::Duration = std::time::Duration::from_secs(4);
+
 impl Database {
     /// Name/value pairs describing the session, for the connection panel.
     pub async fn session_info(&self) -> Vec<(String, String)> {
@@ -44,10 +52,10 @@ impl Database {
         let Some(dialect) = self.0.engine.dialect() else { return Vec::new() };
         let mut out = Vec::new();
         for (what, sql) in dialect.load_queries() {
-            let value = match tokio::time::timeout(std::time::Duration::from_secs(5), self.run(sql, 1)).await {
+            let value = match tokio::time::timeout(LOAD_WAIT, self.run(sql, 1)).await {
                 Ok(Ok(o)) => o.rows.first().and_then(|r| r.last().cloned().flatten()).unwrap_or_else(|| "none".into()),
                 Ok(Err(e)) => format!("not readable ({})", error_message(&e)),
-                Err(_) => "no answer within 5 s (the session is busy)".into(),
+                Err(_) => format!("no answer within {} s (the session is busy)", LOAD_WAIT.as_secs()),
             };
             out.push(((*what).to_string(), value));
         }

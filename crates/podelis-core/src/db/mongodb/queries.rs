@@ -136,8 +136,13 @@ pub(in crate::db) async fn table_details(db: &Database, _schema: &str, table: &s
 pub(in crate::db) const SESSION_INFO: (&str, &[&str]) =
     ("db.runCommand({buildInfo: 1})", &["Version", "Git version"]);
 
-pub(in crate::db) async fn activity(_db: &Database) -> Result<Vec<Activity>> {
+pub(in crate::db) async fn activity(_db: &Database, _locks: bool) -> Result<Vec<Activity>> {
     anyhow::bail!("MongoDB's operations aren't listed yet")
+}
+
+/// No sums of statements' runs kept.
+pub(in crate::db) async fn slow_statements(_db: &Database) -> Result<Option<Vec<SlowStatement>>> {
+    Ok(None)
 }
 
 pub(in crate::db) async fn stop_session(_db: &Database, _id: i64, _terminate: bool) -> Result<()> {

@@ -15,6 +15,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- The running-queries window shows who a MySQL session waits for, as it did on PostgreSQL: a row another transaction changed (InnoDB's lock waits) and, on MySQL 8, a table an `ALTER TABLE` waits to have to itself.
+- The server's load (`Ctrl+K s l`) lists the statements that took longest over all their runs, with how many runs, the time each took on average and the rows: from `pg_stat_statements` where it's installed, and MySQL's statement digests (`performance_schema`, on by default, though not on MariaDB). Where they aren't kept, it says why.
 - PostgreSQL: aggregates and range types are listed in the navigator with the functions and types, `d` showing each as a `CREATE AGGREGATE` or `CREATE TYPE … AS RANGE`. A test now checks every kind of object the server's catalog has, so one a new version adds fails it until the navigator knows it.
 - `Ctrl+K s c` checks the connection now and reconnects a lost one, as `R` does in the results (whose menu lists it too).
 - Another database on the same server for a tab: `D` in the navigator, a click on its database line, or `Ctrl+K` "Databases…" lists the server's databases to search; the one picked opens as the tab's connection with that database (a reconnect keeps it; other tabs stay on theirs). A connection with no database set is no longer stuck with the server's default.
@@ -31,6 +33,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- Quieter chrome: tables in the navigator are marked with a dim `+` when closed and `−` when open instead of ▶/▼ (views keep ◇), and the Run button no longer has a ▶.
 - `d` on a table (or one of its columns or indexes) shows its overview as before; `c` there shows it as the server writes it, and `c` again goes back. On MySQL that's `SHOW CREATE TABLE`; on PostgreSQL a `CREATE TABLE` written from the server's own functions, every name qualified, with identity columns (their sequence's options), generated and default columns, collations, every constraint whole (a foreign key with ON DELETE, ON UPDATE, DEFERRABLE; 18's named, NO INHERIT and NOT VALID NOT NULLs), the access method, storage parameters and tablespace, then the indexes and triggers no constraint made, replica identity, row-level security and its policies, and comments (on the table, its columns, constraints, indexes and triggers). A partition is written `PARTITION OF` its parent, a child `INHERITS`, a typed table `OF` its type, a foreign table with its server and options, a temporary table `TEMPORARY` (`pg_temp.` after). The server gives up on it after 5 s behind a lock; if it fails, the overview stays and why is said.
 - Foreign keys carry their ON DELETE and ON UPDATE everywhere: the navigator, agents, schema compare (a changed rule is one change). On MySQL, RESTRICT is its NO ACTION, so it isn't said on every key.
 - Each connection's session is owned by a task of its own (an actor), which runs what's asked of the session in turn. Nothing on screen changes.

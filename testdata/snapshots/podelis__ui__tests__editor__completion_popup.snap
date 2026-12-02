@@ -4,7 +4,7 @@ expression: "render(&mut app, 80, 20)"
 ---
 "   PODĖLIS v0.0.0     │  project  shop ▼  · connection  prod ▼                  "
 "┎ QUERY ──────┰────────────────────────────────────────────────────────────────┐"
-"┃ SQL Query 1 ┃ +                         ▶ F5 Run   F6 Statement   F7 Explain │"
+"┃ SQL Query 1 ┃ +                           F5 Run   F6 Statement   F7 Explain │"
 "│  1  select em                                                                │"
 "│            ┌──────────────────────────────┐                                  │"
 "│            │email        text · users     │                                  │"

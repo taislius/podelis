@@ -2,6 +2,46 @@
 
 use crate::app::*;
 
+/// How much of a statement's text the server load shows.
+const STATEMENT_SHOWN: usize = 200;
+
+/// The server load's statements that took longest, a line of sums each
+/// with its text under it; where the server keeps none, why not.
+pub(in crate::app) fn slow_statements(
+    text: &mut String,
+    slow: anyhow::Result<Option<Vec<podelis_core::db::SlowStatement>>>,
+) {
+    let took = |ms: f64| {
+        crate::app::query_screen::results::view::format_elapsed(Duration::from_secs_f64(ms.max(0.0) / 1000.0))
+    };
+    let listed = match slow {
+        Ok(None) => return,
+        Ok(Some(listed)) => listed,
+        Err(e) => {
+            let _ = writeln!(
+                text,
+                "\n{}\n  {}",
+                t!("info.slow_title"),
+                t!("info.slow_unread", why = crate::db::error_message(&e))
+            );
+            return;
+        }
+    };
+    let _ = writeln!(text, "\n{}", t!("info.slow_title"));
+    if listed.is_empty() {
+        let _ = writeln!(text, "  {}", t!("info.slow_none"));
+    }
+    for s in listed {
+        let line =
+            t!("info.slow_line", total = took(s.total_ms), calls = s.calls, mean = took(s.mean_ms), rows = s.rows);
+        let mut query = crate::app::query_screen::results::view::one_line(&s.query);
+        if query.chars().count() > STATEMENT_SHOWN {
+            query = query.chars().take(STATEMENT_SHOWN - 1).chain(['…']).collect();
+        }
+        let _ = writeln!(text, "  {line}\n    {query}");
+    }
+}
+
 /// How long a check asked for (`r`) waits for its turn on the session.
 const CHECK_WAIT: Duration = if cfg!(test) { Duration::from_millis(500) } else { Duration::from_secs(6) };
 
@@ -111,13 +151,21 @@ impl App {
         self.set_status(t!("info.reading_load").to_string(), false);
         let send = self.sender();
         tokio::spawn(async move {
-            let rows = db.server_load().await;
+            // As long as each load line waits, at most.
+            let slow = async {
+                match tokio::time::timeout(crate::db::LOAD_WAIT, db.slow_statements()).await {
+                    Ok(slow) => slow,
+                    Err(_) => Err(anyhow::anyhow!(t!("info.slow_no_answer", s = crate::db::LOAD_WAIT.as_secs()))),
+                }
+            };
+            let (rows, slow) = tokio::join!(db.server_load(), slow);
             let at = chrono::Local::now().format("%H:%M:%S");
             let width = rows.iter().map(|(k, _)| k.chars().count()).max().unwrap_or(0);
             let mut text = String::new();
             for (k, v) in rows {
                 let _ = writeln!(text, "{k:<width$}  {v}");
             }
+            slow_statements(&mut text, slow);
             let _ = write!(text, "\n{}", t!("info.load_at", at = at));
             send(DbEventKind::Definition { title, text: Ok(text) });
         });

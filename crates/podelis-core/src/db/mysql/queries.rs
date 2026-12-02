@@ -2,7 +2,7 @@
 
 #![expect(clippy::unused_async, reason = "every engine has these functions with one signature, the generated dispatch calling them alike (build.rs): some needn't wait for anything")]
 
-use super::super::activity::Activity;
+use super::super::activity::{Activity, SLOW_STATEMENTS};
 use super::super::catalog::{ColumnRow, TableRow};
 use super::super::details::{ForeignKey, IndexInfo};
 use super::super::*;
@@ -318,8 +318,13 @@ pub(in crate::db) async fn table_details(db: &Database, schema: &str, table: &st
     })
 }
 
-pub(in crate::db) async fn activity(db: &Database) -> Result<Vec<Activity>> {
+/// The sessions, with `locks` whom each waits for (`lock_waits`): all on
+/// one connection of the pool, which has three (a cancel or a check may
+/// need another meanwhile, and each connection left idle is one more to
+/// find dead after a dropped link).
+pub(in crate::db) async fn activity(db: &Database, locks: bool) -> Result<Vec<Activity>> {
     let Pool::MySql(p) = &db.0.pool else { unreachable!("engine matches pool") };
+    let mut c = p.acquire().await?;
     {
         let rows: Vec<MySqlActivityRow> = sqlx::query_as(
             "SELECT CAST(id AS CHAR), CAST(user AS CHAR), CAST(coalesce(db, '') AS CHAR),
@@ -329,13 +334,23 @@ pub(in crate::db) async fn activity(db: &Database) -> Result<Vec<Activity>> {
                      WHERE id <> CONNECTION_ID() AND command <> 'Daemon'
                      ORDER BY command = 'Sleep', time DESC",
         )
-        .fetch_all(p)
+        .fetch_all(&mut *c)
         .await?;
+        // Only a session running something can be waiting for a lock.
+        let busy = rows.iter().any(|r| r.4 != "Sleep");
+        let mut waits: std::collections::HashMap<_, std::collections::BTreeSet<_>> = std::collections::HashMap::new();
+        if locks && busy {
+            for (waiting, holding) in lock_waits(&mut c, db.version()).await {
+                waits.entry(waiting).or_default().insert(holding);
+            }
+        }
         Ok(rows
             .into_iter()
             .filter_map(|(id, user, database, client, command, seconds, state, query)| {
+                let id = crate::db::SessionId::parse(&id)?;
+                let blocked_by = waits.remove(&id).map(|b| b.into_iter().collect()).unwrap_or_default();
                 Some(Activity {
-                    id: crate::db::SessionId::parse(&id)?,
+                    id,
                     user,
                     database,
                     client,
@@ -343,12 +358,231 @@ pub(in crate::db) async fn activity(db: &Database) -> Result<Vec<Activity>> {
                     seconds,
                     wait: state,
                     query,
-                    blocked_by: Vec::new(),
+                    blocked_by,
                     own: false,
                 })
             })
             .collect())
     }
+}
+
+/// The row lock waits of `InnoDB`, MySQL 8's way (`performance_schema`).
+const ROW_LOCK_WAITS: &str = "SELECT /*+ MAX_EXECUTION_TIME(1500) */ CAST(r.processlist_id AS CHAR), CAST(b.processlist_id AS CHAR) \
+     FROM performance_schema.data_lock_waits w \
+     JOIN performance_schema.threads r ON r.thread_id = w.requesting_thread_id \
+     JOIN performance_schema.threads b ON b.thread_id = w.blocking_thread_id";
+
+/// The row lock waits of `InnoDB` before MySQL 8, and on MariaDB.
+const ROW_LOCK_WAITS_OLD: &str = "SELECT /*+ MAX_EXECUTION_TIME(1500) */ CAST(r.trx_mysql_thread_id AS CHAR), CAST(b.trx_mysql_thread_id AS CHAR) \
+     FROM information_schema.innodb_lock_waits w \
+     JOIN information_schema.innodb_trx r ON r.trx_id = w.requesting_trx_id \
+     JOIN information_schema.innodb_trx b ON b.trx_id = w.blocking_trx_id";
+
+/// Metadata locks waited for (an `ALTER TABLE` behind an open transaction
+/// that read the table, and those behind it), each with another session's
+/// lock on its object, granted or waited for too, and both kinds:
+/// `md_lock_conflicts` says which hold it up. Where `performance_schema`
+/// keeps them (MySQL 8 does by default). Each read of the locks (every
+/// 2 s, while the sessions are shown) is stopped by the server before the
+/// next.
+const METADATA_LOCK_WAITS: &str = "SELECT /*+ MAX_EXECUTION_TIME(1500) */ \
+            CAST(r.processlist_id AS CHAR), CAST(b.processlist_id AS CHAR), \
+            CAST(w.lock_type AS CHAR), CAST(g.lock_type AS CHAR), g.lock_status = 'GRANTED' \
+     FROM performance_schema.metadata_locks w \
+     JOIN performance_schema.metadata_locks g ON g.object_type = w.object_type \
+       AND g.object_schema <=> w.object_schema AND g.object_name <=> w.object_name \
+       AND g.lock_status IN ('GRANTED', 'PENDING') AND g.owner_thread_id <> w.owner_thread_id \
+     JOIN performance_schema.threads r ON r.thread_id = w.owner_thread_id \
+     JOIN performance_schema.threads b ON b.thread_id = g.owner_thread_id \
+     WHERE w.lock_status = 'PENDING'";
+
+/// The metadata lock kinds, as `performance_schema` names them, in the
+/// order of MySQL's table of which a granted one holds up (`mdl.cc`).
+const MD_LOCKS: [&str; 10] = [
+    "SHARED",
+    "SHARED_HIGH_PRIO",
+    "SHARED_READ",
+    "SHARED_WRITE",
+    "SHARED_WRITE_LOW_PRIO",
+    "SHARED_UPGRADABLE",
+    "SHARED_READ_ONLY",
+    "SHARED_NO_WRITE",
+    "SHARED_NO_READ_WRITE",
+    "EXCLUSIVE",
+];
+
+/// For each kind asked for (`MD_LOCKS`' order), the granted kinds that
+/// hold it up: a bit per kind, `MD_LOCKS`' first the lowest. MySQL's
+/// table of granted requests.
+const MD_CONFLICTS: [u16; 10] = [
+    0b10_0000_0000, // SHARED: EXCLUSIVE
+    0b10_0000_0000, // SHARED_HIGH_PRIO: EXCLUSIVE
+    0b11_0000_0000, // SHARED_READ: SHARED_NO_READ_WRITE, EXCLUSIVE
+    0b11_1100_0000, // SHARED_WRITE: SHARED_READ_ONLY and up
+    0b11_1100_0000, // SHARED_WRITE_LOW_PRIO: as SHARED_WRITE
+    0b11_1010_0000, // SHARED_UPGRADABLE: itself, SHARED_NO_WRITE and up
+    0b11_0001_1000, // SHARED_READ_ONLY: the writes, SHARED_NO_READ_WRITE, EXCLUSIVE
+    0b11_1011_1000, // SHARED_NO_WRITE: the writes, SHARED_UPGRADABLE, itself and up
+    0b11_1111_1100, // SHARED_NO_READ_WRITE: all but SHARED and SHARED_HIGH_PRIO
+    0b11_1111_1111, // EXCLUSIVE: all
+];
+
+/// For each kind asked for, the kinds waited for by others that go first
+/// (MySQL's table of pending requests): an `ALTER TABLE` waiting holds up
+/// the reads and writes asked for after it, `LOCK TABLES … READ` the
+/// writes. The same bits as `MD_CONFLICTS`.
+const MD_QUEUED_AHEAD: [u16; 10] = [
+    0b10_0000_0000, // SHARED: EXCLUSIVE
+    0b00_0000_0000, // SHARED_HIGH_PRIO: none
+    0b11_0000_0000, // SHARED_READ: SHARED_NO_READ_WRITE, EXCLUSIVE
+    0b11_0100_0000, // SHARED_WRITE: SHARED_READ_ONLY, SHARED_NO_READ_WRITE, EXCLUSIVE
+    0b11_1100_0000, // SHARED_WRITE_LOW_PRIO: SHARED_READ_ONLY and up
+    0b10_0000_0000, // SHARED_UPGRADABLE: EXCLUSIVE
+    0b11_0000_1000, // SHARED_READ_ONLY: SHARED_WRITE, SHARED_NO_READ_WRITE, EXCLUSIVE
+    0b10_0000_0000, // SHARED_NO_WRITE: EXCLUSIVE
+    0b10_0000_0000, // SHARED_NO_READ_WRITE: EXCLUSIVE
+    0b00_0000_0000, // EXCLUSIVE: none
+];
+
+/// Whether another session's metadata lock of kind `other` holds up one
+/// asked for of kind `wanted`: `granted`, or waited for and going first.
+/// The scope locks (the global one, a schema's): `INTENTION_EXCLUSIVE`
+/// (a statement that writes) is held up by a `SHARED` (`FLUSH TABLES WITH
+/// READ LOCK`) or `EXCLUSIVE`, granted or waited for, and holds up those
+/// asked for only once granted.
+/// A kind not known (MariaDB's backup locks) holds up none: a blocker is
+/// named only when it's sure.
+fn md_lock_conflicts(wanted: &str, other: &str, granted: bool) -> bool {
+    match (wanted, other) {
+        ("INTENTION_EXCLUSIVE", "INTENTION_EXCLUSIVE") => false,
+        ("INTENTION_EXCLUSIVE", other) => matches!(other, "SHARED" | "EXCLUSIVE"),
+        (wanted, "INTENTION_EXCLUSIVE") => granted && matches!(wanted, "SHARED" | "EXCLUSIVE"),
+        _ => {
+            let at = |kind: &str| MD_LOCKS.iter().position(|k| *k == kind);
+            let table = if granted { &MD_CONFLICTS } else { &MD_QUEUED_AHEAD };
+            at(wanted).zip(at(other)).is_some_and(|(w, o)| table[w] & (1 << o) != 0)
+        }
+    }
+}
+
+/// Which session waits for which: (waiting, holding). What this user may
+/// not read, or this server doesn't keep, is left out. The row locks are
+/// read where this version keeps them.
+async fn lock_waits(c: &mut sqlx::MySqlConnection, version: &str) -> Vec<(crate::db::SessionId, crate::db::SessionId)> {
+    let server = super::server::Server::of(version);
+    let rows = if server.has(super::server::Feature::DataLockWaits) { ROW_LOCK_WAITS } else { ROW_LOCK_WAITS_OLD };
+    let rows = sqlx::query_as::<_, (Option<String>, Option<String>)>(rows).fetch_all(&mut *c).await;
+    // Where the server keeps none (MariaDB, 5.7 as set up), not asked.
+    let metadata = if server.has(super::server::Feature::MetadataLockWaits) {
+        sqlx::query_as::<_, (Option<String>, Option<String>, String, String, bool)>(METADATA_LOCK_WAITS)
+            .fetch_all(&mut *c)
+            .await
+    } else {
+        Ok(Vec::new())
+    };
+    let metadata = said_unless_not_allowed(metadata, "metadata lock waits")
+        .into_iter()
+        .filter(|(_, _, wanted, other, granted)| md_lock_conflicts(wanted, other, *granted))
+        .map(|(w, b, ..)| (w, b));
+    said_unless_not_allowed(rows, "row lock waits")
+        .into_iter()
+        .chain(metadata)
+        .filter_map(|(w, b)| Some((crate::db::SessionId::parse(w.as_deref()?)?, crate::db::SessionId::parse(b.as_deref()?)?)))
+        .filter(|(w, b)| w != b)
+        .collect()
+}
+
+/// The rows read, or none: what this user may not read (no `PROCESS`, no
+/// `SELECT` on `performance_schema`) quietly; another error (a query this
+/// server doesn't take, one it stopped at its time limit) to the log.
+fn said_unless_not_allowed<T>(read: Result<Vec<T>, sqlx::Error>, what: &str) -> Vec<T> {
+    read.unwrap_or_else(|e| {
+        let code = e.as_database_error().and_then(|d| d.try_downcast_ref::<sqlx::mysql::MySqlDatabaseError>()).map(sqlx::mysql::MySqlDatabaseError::number);
+        // Access denied (1044, 1227), a command or column denied (1142, 1143).
+        if !matches!(code, Some(1044 | 1142 | 1143 | 1227)) {
+            tracing::warn!(error = %e, "{what} not read");
+        }
+        Vec::new()
+    })
+}
+
+#[cfg(test)]
+#[test]
+fn metadata_locks_held_up_as_mysql_says() {
+    let held = |w, o| md_lock_conflicts(w, o, true);
+    let queued = |w, o| md_lock_conflicts(w, o, false);
+    // Readers and writers among themselves: never.
+    for (w, g) in [("SHARED_READ", "SHARED_WRITE"), ("SHARED_WRITE", "SHARED_WRITE"), ("SHARED_WRITE", "SHARED_READ")] {
+        assert!(!held(w, g) && !queued(w, g), "{w} {g}");
+    }
+    // An ALTER's first lock (SHARED_UPGRADABLE) beside them, but not
+    // beside another ALTER's; LOCK TABLES … READ beside readers.
+    assert!(!held("SHARED_UPGRADABLE", "SHARED_READ"));
+    assert!(!held("SHARED_UPGRADABLE", "SHARED_WRITE"));
+    assert!(held("SHARED_UPGRADABLE", "SHARED_UPGRADABLE"));
+    assert!(!held("SHARED_READ_ONLY", "SHARED_READ"));
+    assert!(held("SHARED_READ_ONLY", "SHARED_WRITE"));
+    assert!(!held("SHARED_NO_WRITE", "SHARED_READ"));
+    assert!(held("SHARED_NO_WRITE", "SHARED_WRITE"));
+    // EXCLUSIVE granted holds up everything, and asked for is held up by
+    // everything granted.
+    for k in MD_LOCKS {
+        assert!(held("EXCLUSIVE", k) && held(k, "EXCLUSIVE"), "{k}");
+    }
+    assert!(!held("SHARED_HIGH_PRIO", "SHARED_NO_READ_WRITE"));
+    assert!(held("SHARED_READ", "SHARED_NO_READ_WRITE"));
+    // A reader asked for after an ALTER waiting (EXCLUSIVE) waits for it;
+    // the ALTER doesn't wait for the reader queued behind it.
+    assert!(queued("SHARED_READ", "EXCLUSIVE") && queued("SHARED_WRITE", "EXCLUSIVE"));
+    assert!(!queued("EXCLUSIVE", "SHARED_READ") && !queued("EXCLUSIVE", "EXCLUSIVE"));
+    assert!(!queued("SHARED_HIGH_PRIO", "EXCLUSIVE"));
+    // Writes wait for a LOCK TABLES … READ waiting; reads don't.
+    assert!(queued("SHARED_WRITE", "SHARED_READ_ONLY") && !queued("SHARED_READ", "SHARED_READ_ONLY"));
+    // Scope locks.
+    assert!(!held("INTENTION_EXCLUSIVE", "INTENTION_EXCLUSIVE"));
+    assert!(held("INTENTION_EXCLUSIVE", "SHARED") && held("SHARED", "INTENTION_EXCLUSIVE"));
+    // An INSERT behind a FLUSH TABLES WITH READ LOCK waiting waits for it;
+    // the FLUSH doesn't wait for the INSERT queued behind it.
+    assert!(queued("INTENTION_EXCLUSIVE", "SHARED") && queued("INTENTION_EXCLUSIVE", "EXCLUSIVE"));
+    assert!(!queued("SHARED", "INTENTION_EXCLUSIVE"));
+    assert!(!held("SHARED_WRITE", "INTENTION_EXCLUSIVE"));
+    // A kind not known (MariaDB's backup locks): no blocker named.
+    assert!(!held("SHARED_READ", "BACKUP_DDL") && !held("BACKUP_DDL", "BACKUP_START"));
+}
+
+/// The statement digests of `performance_schema` (timers in picoseconds),
+/// those of one text summed (it keeps one a database): none while it's
+/// off, MariaDB's default. The server stops the read after the load's wait.
+pub(in crate::db) async fn slow_statements(db: &Database) -> Result<Option<Vec<SlowStatement>>> {
+    let Pool::MySql(p) = &db.0.pool else { unreachable!("engine matches pool") };
+    // One query, so behind a proxy one server answers both: whether it
+    // keeps them (a row even with no statements, its sums empty) and those
+    // it keeps, by digest (one a database) summed.
+    type Row = (i64, Option<String>, Option<i64>, Option<f64>, Option<f64>, Option<i64>);
+    let rows: Vec<Row> = sqlx::query_as(AssertSqlSafe(format!(
+        "SELECT /*+ MAX_EXECUTION_TIME({ms}) */ CAST(@@performance_schema AS SIGNED), d.* \
+         FROM (SELECT 1) one LEFT JOIN ( \
+           SELECT CAST(MIN(digest_text) AS CHAR) AS query, CAST(SUM(count_star) AS SIGNED) AS calls, \
+                  SUM(sum_timer_wait) / 1e9 AS total, \
+                  coalesce(SUM(sum_timer_wait) / NULLIF(SUM(count_star), 0), 0) / 1e9 AS mean, \
+                  CAST(SUM(sum_rows_sent) AS SIGNED) AS sent \
+           FROM performance_schema.events_statements_summary_by_digest WHERE digest IS NOT NULL \
+           GROUP BY digest ORDER BY SUM(sum_timer_wait) DESC LIMIT {SLOW_STATEMENTS} \
+         ) d ON 1 = 1 ORDER BY d.total DESC",
+        ms = crate::db::LOAD_SERVER_LIMIT.as_millis()
+    )))
+    .fetch_all(p)
+    .await?;
+    if rows.first().is_none_or(|r| r.0 == 0) {
+        anyhow::bail!(t!("info.slow_ps_off").to_string());
+    }
+    Ok(Some(
+        rows.into_iter()
+            .filter_map(|(_, query, calls, total, mean, sent)| {
+                Some(SlowStatement::from((query?, calls?, total?, mean.unwrap_or(0.0), sent.unwrap_or(0))))
+            })
+            .collect(),
+    ))
 }
 
 /// Whether `KILL` found no such session (`Unknown thread id`, 1094): it

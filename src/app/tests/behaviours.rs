@@ -229,7 +229,7 @@ fn scenarios() -> Vec<Scenario> {
                 app.connection.form.host = ":memory:".into();
                 feed(app, DbEventKind::Connected(memory_db()));
             },
-            |_, _, _| vec![format!("▶ F5 {}", t!("editor.run"))],
+            |_, _, _| vec![format!("F5 {}", t!("editor.run"))],
         ),
         s(
             "connecting failed",
@@ -257,7 +257,7 @@ fn scenarios() -> Vec<Scenario> {
                 form.host = ":memory:".into();
                 feed(app, DbEventKind::DatabaseOpened(memory_db(), Box::new(form), swap));
             },
-            |_, _, _| vec![format!("▶ F5 {}", t!("editor.run"))],
+            |_, _, _| vec![format!("F5 {}", t!("editor.run"))],
         ),
         s(
             "another database failed to open",

@@ -26,6 +26,12 @@ pub(super) enum Feature {
     ExplainTraditional,
     /// CHECK constraints kept and enforced, in `information_schema`.
     CheckConstraints,
+    /// `InnoDB`'s lock waits in `performance_schema.data_lock_waits` (no
+    /// more `information_schema.innodb_lock_waits`).
+    DataLockWaits,
+    /// Metadata locks kept in `performance_schema.metadata_locks` as it's
+    /// set up out of the box (its instrument on).
+    MetadataLockWaits,
 }
 
 /// From which MySQL and which MariaDB version each feature is there;
@@ -35,6 +41,8 @@ const FEATURES: &[(Feature, Option<Version>, Option<Version>)] = &[
     (Feature::ExplainAnalyze, Some((8, 0, 18)), Some((10, 1, 0))),
     (Feature::ExplainTraditional, Some((8, 0, 32)), None),
     (Feature::CheckConstraints, Some((8, 0, 16)), Some((10, 2, 1))),
+    (Feature::DataLockWaits, Some((8, 0, 1)), None),
+    (Feature::MetadataLockWaits, Some((8, 0, 2)), None),
 ];
 
 /// Servers that say they're MySQL, by a word in their version.

@@ -325,9 +325,13 @@ Use two databases with the same tables, e.g. `pgbench -i -s 10 a` and
   without losing a selection (click the statement line above a plan, then
   scroll).
 - [ ] The activity monitor (`Ctrl+K s s`): sessions show, and cancelling or
-  ending one works.
+  ending one works. A session waiting for a row another one's open
+  transaction changed shows "blocked by" that one (PostgreSQL, MySQL).
 - [ ] Connection info (`Ctrl+K s i`).
 - [ ] Server load (`Ctrl+K s l`): each line a value, none "not readable", on every engine.
+  On PostgreSQL and MySQL, the longest-running statements under them, or
+  (no `pg_stat_statements`, MariaDB's `performance_schema` off) why they
+  aren't kept.
 
 ### AI models and the gateway
 

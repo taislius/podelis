@@ -1404,6 +1404,38 @@ async fn the_servers_load_is_shown() {
     assert!(view.title.starts_with("SERVER LOAD"), "{}", view.title);
     assert!(view.text.contains("Size (bytes)") && view.text.contains("Journal mode"), "{}", view.text);
     assert!(!view.text.contains("not readable"), "{}", view.text);
+    // SQLite keeps no sums of statements' runs: no section for them.
+    assert!(!view.text.contains("Longest-running"), "{}", view.text);
+}
+
+/// The server load's longest-running statements: their sums, then their
+/// text on a line; none kept yet; why they can't be read.
+#[test]
+fn the_longest_running_statements_are_said() {
+    use crate::app::query_screen::slow_statements;
+    let statement = podelis_core::db::SlowStatement {
+        query: "SELECT *\n  FROM t WHERE id = $1".into(),
+        calls: 4,
+        total_ms: 12_300.0,
+        mean_ms: 3_075.0,
+        rows: 40,
+    };
+    let mut text = String::new();
+    slow_statements(&mut text, Ok(Some(vec![statement])));
+    assert_eq!(
+        text,
+        "\nLongest-running statements, all their runs together\n  12.30 s in all, runs: 4, 3.08 s a run, rows: 40\n    \
+         SELECT * FROM t WHERE id = $1\n"
+    );
+    let mut text = String::new();
+    slow_statements(&mut text, Ok(Some(Vec::new())));
+    assert!(text.ends_with("  None kept yet\n"), "{text}");
+    let mut text = String::new();
+    slow_statements(&mut text, Err(anyhow::anyhow!("performance_schema is off")));
+    assert!(text.ends_with("  Not readable: performance_schema is off\n"), "{text}");
+    let mut text = String::new();
+    slow_statements(&mut text, Ok(None));
+    assert!(text.is_empty());
 }
 
 /// While a query runs, the server's word on its session: gone, or waiting

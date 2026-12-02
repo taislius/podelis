@@ -197,8 +197,13 @@ pub(in crate::db) const SESSION_INFO: (&str, &[&str]) = (
 );
 
 /// DuckDB is a file: no server sessions to list, or stop.
-pub(in crate::db) async fn activity(_db: &Database) -> Result<Vec<Activity>> {
+pub(in crate::db) async fn activity(_db: &Database, _locks: bool) -> Result<Vec<Activity>> {
     anyhow::bail!("DuckDB has no server sessions to show")
+}
+
+/// No sums of statements' runs kept.
+pub(in crate::db) async fn slow_statements(_db: &Database) -> Result<Option<Vec<SlowStatement>>> {
+    Ok(None)
 }
 
 pub(in crate::db) async fn stop_session(_db: &Database, _id: i64, _terminate: bool) -> Result<()> {

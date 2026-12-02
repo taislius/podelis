@@ -564,7 +564,7 @@ fn draw_tabs(f: &mut Frame, app: &App, area: Rect) -> (TabHits, Vec<Cols>, Optio
 fn run_buttons(app: &App, width: u16) -> Vec<(String, Action)> {
     let key = |a: Action| app.keymap.short_label(a);
     let mut buttons = vec![
-        (format!(" ▶ {} {} ", key(Action::Run), t!("editor.run")), Action::Run),
+        (format!("  {} {} ", key(Action::Run), t!("editor.run")), Action::Run),
         (format!("  {} {} ", key(Action::RunStatement), t!("editor.statement")), Action::RunStatement),
         (format!("  {} {} ", key(Action::Explain), t!("editor.explain")), Action::Explain),
     ];

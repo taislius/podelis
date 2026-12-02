@@ -650,8 +650,10 @@ tests = ["live_server_load"]
 [[case]]
 id = "activity.locks_and_slow"
 what = "Locks and waits, slow statements"
-pg = "no"
-mysql = "no"
+pg = "tested"
+mysql = "tested"
+tests = ["live_lock_waits_name_the_blocker", "live_slow_statements"]
+note = "a session's blockers: PostgreSQL's pg_blocking_pids; MySQL's InnoDB row lock waits (performance_schema from 8, information_schema before and on MariaDB) and metadata lock waits (MySQL 8). Slow statements: pg_stat_statements where installed, MySQL's statement digests where performance_schema is on (not MariaDB's default)"
 
 # ── Through the app ──────────────────────────────────────────────────
 
