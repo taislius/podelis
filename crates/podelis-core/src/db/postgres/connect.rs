@@ -33,7 +33,14 @@ pub(in crate::db) async fn connect(params: &ConnectParams, host: &str, port: u16
     if !params.password.is_empty() {
         opts = opts.password(&params.password);
     }
-    opts = if host.starts_with('/') { opts.socket(host) } else { opts.host(host) };
+    opts = if host.starts_with('/') {
+        // The driver takes the folder (and the port names the socket in it):
+        // a socket file given is its folder and port.
+        let (folder, port) = super::socket_folder(host, port);
+        opts.socket(folder).port(port)
+    } else {
+        opts.host(host)
+    };
     if !params.database.is_empty() {
         opts = opts.database(&params.database);
     }
@@ -114,13 +121,17 @@ pub(in crate::db) async fn watch_interrupt(_c: &mut DriverConnection, _interrupt
 /// connection, which PostgreSQL 13+ doesn't even log), so a server that's
 /// down says why at once.
 pub(in crate::db) async fn check_before_connect(host: &str, port: u16) -> Result<()> {
+    if host.starts_with('/') {
+        // A bare connection: PostgreSQL logs none that sent nothing.
+        return crate::db::socket_check(crate::db::Engine::Postgres, host, port).await.map(drop);
+    }
     crate::db::reach(host, port).await
 }
 
 /// Before reopening the session or cancelling: the same.
 pub(in crate::db) async fn check_reach(db: &Database) -> Result<()> {
     match &db.0.address {
-        Some((host, port)) => crate::db::reach(host, *port).await,
+        Some((host, port)) => check_before_connect(host, *port).await,
         None => Ok(()),
     }
 }

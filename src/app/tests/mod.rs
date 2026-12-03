@@ -248,6 +248,12 @@ pub(super) async fn until_event(app: &mut App, done: fn(&DbEventKind) -> bool) {
 /// (`db::tests::own_live_db`): `None` where it has no test server set.
 pub(super) async fn live_app(engine: Engine, name: &str) -> Option<(App, tempfile::TempDir)> {
     let (db, params) = crate::db::tests::own_live_db(engine, name).await?;
+    Some(live_app_on(db, params).await)
+}
+
+/// An app connected to `db`, its form filled from `params`.
+pub(super) async fn live_app_on(db: crate::db::Database, params: crate::db::ConnectParams) -> (App, tempfile::TempDir) {
+    let engine = params.engine;
     let (mut app, dir) = test_app();
     let form = &mut app.connection.form;
     form.engine = engine;
@@ -270,7 +276,7 @@ pub(super) async fn live_app(engine: Engine, name: &str) -> Option<(App, tempfil
         .await
         .expect("the tables a rollback can't undo, read");
     }
-    Some((app, dir))
+    (app, dir)
 }
 
 /// Waits for a connection's password to come from the keychain.

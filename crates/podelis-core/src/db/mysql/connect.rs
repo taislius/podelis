@@ -32,7 +32,7 @@ pub(in crate::db) async fn connect(params: &ConnectParams, host: &str, port: u16
     if !params.database.is_empty() {
         opts = opts.database(&params.database);
     }
-    // TCP only: a socket on this machine answers or doesn't at once.
+    // Over TCP (a socket is checked before, `check_before_connect`).
     if !host.starts_with('/') {
         try_login(&opts).await?;
     }
@@ -84,19 +84,19 @@ pub(in crate::db) async fn try_login(opts: &MySqlConnectOptions) -> Result<()> {
             let _ = conn.close().await;
             Ok(())
         }
+        // Closed before the login was through: likely not MySQL there.
+        Ok(Err(sqlx::Error::Io(e))) if crate::db::errors::is_closed(&e) => {
+            tracing::info!(error = %e, "closed during the login");
+            Err(anyhow::anyhow!(
+                "couldn't connect: {} closed the connection during the login: is it MySQL there (the host and port)?",
+                crate::db::address_text(opts.get_host(), opts.get_port())
+            ))
+        }
         // The network's reasons as `reach` words them; a server that was
         // reached but failed the login (TLS, another protocol on the port)
         // and the server's own (a wrong password) as `error_message` says.
         Ok(Err(sqlx::Error::Io(e))) if crate::db::errors::is_unreachable_io(&e) => {
             Err(unreachable(opts, &crate::db::io_reason(&e)))
-        }
-        // Closed before the login was through: likely not MySQL there.
-        Ok(Err(sqlx::Error::Io(e))) if crate::db::errors::is_closed(&e) => {
-            let at = crate::db::address_text(opts.get_host(), opts.get_port());
-            tracing::info!(error = %e, "closed during the login");
-            Err(anyhow::anyhow!(
-                "couldn't connect: {at} closed the connection during the login: is it MySQL there (the host and port)?"
-            ))
         }
         Ok(Err(e)) => Err(anyhow::Error::new(e).context("couldn't connect")),
         Err(_) => Err(unreachable(opts, &format!("no answer: timed out after {} s", CONNECT_TIMEOUT.as_secs()))),
@@ -104,8 +104,7 @@ pub(in crate::db) async fn try_login(opts: &MySqlConnectOptions) -> Result<()> {
 }
 
 fn unreachable(opts: &MySqlConnectOptions, why: &str) -> anyhow::Error {
-    let at = crate::db::address_text(opts.get_host(), opts.get_port());
-    anyhow::Error::new(crate::db::errors::Unreachable(format!("can't reach {at}: {why}")))
+    crate::db::unreachable_at(&crate::db::address_text(opts.get_host(), opts.get_port()), why)
 }
 
 /// The session's connection id (for cancelling its queries).
@@ -155,20 +154,29 @@ pub(in crate::db) async fn watch_interrupt(_c: &mut DriverConnection, _interrupt
     Ok(())
 }
 
-/// Before connecting: nothing more (`connect` logs in once itself first,
-/// `try_login`). Never a bare TCP connection: MySQL counts one closed
-/// before its handshake against the host, and blocks it after enough
-/// (`max_connect_errors`).
-pub(in crate::db) async fn check_before_connect(_host: &str, _port: u16) -> Result<()> {
+/// Before connecting over TCP: nothing more (`connect` logs in once
+/// itself first, `try_login`). Never a bare TCP connection: MySQL counts
+/// one closed before its handshake against the host, and blocks it after
+/// enough (`max_connect_errors`). A socket is checked as every engine's.
+pub(in crate::db) async fn check_before_connect(host: &str, port: u16) -> Result<()> {
+    // A socket: its own check, as every engine's (no host to block).
+    if host.starts_with('/') {
+        return crate::db::socket_check(crate::db::Engine::MySql, host, port).await.map(drop);
+    }
     Ok(())
 }
 
-/// Before reopening the session or cancelling: a whole login of its own,
-/// over TCP.
+/// Before reopening the session or cancelling: a whole login of its own
+/// over TCP (where MySQL counts a bare connection against the host); a
+/// socket's own check over one (no host to block, and quicker before a
+/// cancel).
 pub(in crate::db) async fn check_reach(db: &Database) -> Result<()> {
     let Pool::MySql(p) = &db.0.pool else { unreachable!("engine matches pool") };
-    if p.connect_options().get_socket().is_some() {
-        return Ok(());
+    let opts = p.connect_options();
+    match opts.get_socket() {
+        Some(path) => crate::db::socket_check(crate::db::Engine::MySql, &path.to_string_lossy(), opts.get_port())
+            .await
+            .map(drop),
+        None => try_login(&opts).await,
     }
-    try_login(&p.connect_options()).await
 }

@@ -139,6 +139,11 @@ pub trait Backend: Sync {
     fn socket_file(&self, path: &str, _port: u16) -> String {
         path.to_string()
     }
+    /// How its socket is given, said when a file stands where a folder
+    /// was wanted.
+    fn socket_given_as(&self) -> Option<&'static str> {
+        None
+    }
     /// A plain-language hint for one of this engine's own connection errors
     /// (`message` in lower case), as it words them; the network's, SSH's and
     /// TLS's are `diagnose::hint`'s.

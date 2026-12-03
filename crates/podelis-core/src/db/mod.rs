@@ -153,10 +153,11 @@ struct Inner {
     /// When a check last asked which server session answers (a statement,
     /// unlike the check's protocol ping: not every time).
     server_session_checked: std::sync::Mutex<Option<Instant>>,
-    /// The server's TCP address, for its engine to check it answers before
+    /// The server's address, its TCP host (or a Unix socket's path, as the
+    /// form gives it) and port, for its engine to check it answers before
     /// a new connection is made for a session or a cancel
-    /// (`connect::check_reach`). None for a file, a socket path, or an SSH
-    /// tunnel (its end is this machine).
+    /// (`connect::check_reach`). None for a file or an SSH tunnel (its end
+    /// is this machine).
     address: Option<(String, u16)>,
     /// The hosted service it's on, if one (`services`): its own schemas are
     /// system ones.
@@ -311,7 +312,7 @@ const REACH_TIMEOUT: Duration = Duration::from_secs(3);
 /// no answer), which a pool would only report as a timeout.
 pub(super) async fn reach(host: &str, port: u16) -> Result<()> {
     let at = address_text(host, port);
-    let unreachable = |why: String| anyhow::Error::new(errors::Unreachable(format!("can't reach {at}: {why}")));
+    let unreachable = |why: String| unreachable_at(&at, why);
     let addrs: Vec<std::net::SocketAddr> =
         match tokio::time::timeout(REACH_TIMEOUT, tokio::net::lookup_host((host, port))).await {
             Ok(Ok(addrs)) => addrs.collect(),
@@ -323,6 +324,81 @@ pub(super) async fn reach(host: &str, port: u16) -> Result<()> {
         Ok(Ok(_)) => Ok(()),
         Ok(Err(e)) => Err(unreachable(io_reason(&e))),
         Err(_) => Err(unreachable(format!("no answer: timed out after {} s", REACH_TIMEOUT.as_secs()))),
+    }
+}
+
+/// "can't reach `at`: why", as an error the app takes for a server that's
+/// away (`Unreachable`): retried, the connection said lost.
+pub(super) fn unreachable_at(at: &str, why: impl std::fmt::Display) -> anyhow::Error {
+    anyhow::Error::new(errors::Unreachable(format!("can't reach {at}: {why}")))
+}
+
+/// Why a connection over the Unix socket `target` failed, from the
+/// operating system's error, in words. Only a server that isn't there (no
+/// socket, nothing answering on it) is `Unreachable`, retried; not being
+/// allowed in, a file where a folder was wanted, or a server too busy to
+/// take it, aren't. `given_as`: how the engine's socket is given.
+pub(super) fn socket_trouble(target: &str, given_as: Option<&str>, e: &std::io::Error) -> anyhow::Error {
+    use std::io::ErrorKind as K;
+    let not_a_folder = |file: &std::path::Path| match given_as {
+        Some(how) => anyhow::anyhow!("{} is a file, not a folder: {how}", file.display()),
+        None => anyhow::anyhow!("{} is a file, not a folder", file.display()),
+    };
+    // The nearest folder on the way that's missing, or a file, or not to
+    // be looked in.
+    let folder_trouble = || {
+        let mut at = std::path::Path::new(target).parent();
+        while let Some(folder) = at {
+            match std::fs::metadata(folder) {
+                Ok(m) if m.is_dir() => return None,
+                Ok(_) => return Some(not_a_folder(folder)),
+                Err(e) if e.kind() == K::PermissionDenied => {
+                    return Some(anyhow::anyhow!("not allowed to look in {}", folder.display()));
+                }
+                // A file further up: found there.
+                Err(e) if e.kind() == K::NotADirectory => at = folder.parent(),
+                Err(_) => {
+                    // Missing: said for the first missing one from the top.
+                    let parent = folder.parent().filter(|p| !p.exists());
+                    if parent.is_none() {
+                        return Some(unreachable_at(target, format!("there's no folder {}", folder.display())));
+                    }
+                    at = parent;
+                }
+            }
+        }
+        None
+    };
+    match e.kind() {
+        K::NotFound | K::NotADirectory => folder_trouble().unwrap_or_else(|| {
+            unreachable_at(target, "no socket there (is the server running, and is that its socket?)")
+        }),
+        K::ConnectionRefused => unreachable_at(target, "nothing answers on the socket (the server isn't running)"),
+        K::PermissionDenied => folder_trouble().unwrap_or_else(|| {
+            anyhow::anyhow!(
+                "not allowed to open {target}: the socket's permissions or group (or its folder's) don't let this \
+                 user in"
+            )
+        }),
+        K::WouldBlock => anyhow::anyhow!("{target} is too busy to take a connection (its queue is full): try again"),
+        _ if errors::is_unreachable_io(e) => unreachable_at(target, io_reason(e)),
+        _ => anyhow::anyhow!("couldn't connect over {target}: {}", io_reason(e)),
+    }
+}
+
+/// Whether a server answers on its Unix socket (`path` as the form gives
+/// it): the socket checked, or why not (`socket_trouble`). A bare
+/// connection, closed at once, before connecting and before a cancel or a
+/// reopen, for every engine: MySQL counts it as an aborted connection
+/// (logged only at its most verbose), but blocks no host for one over a
+/// socket.
+pub(super) async fn socket_check(engine: Engine, path: &str, port: u16) -> Result<String> {
+    let backend = engine.backend();
+    let target = backend.socket_file(path, port);
+    match tokio::time::timeout(REACH_TIMEOUT, tokio::net::UnixStream::connect(&target)).await {
+        Ok(Ok(_)) => Ok(target),
+        Ok(Err(e)) => Err(socket_trouble(&target, backend.socket_given_as(), &e)),
+        Err(_) => Err(unreachable_at(&target, format!("no answer: timed out after {} s", REACH_TIMEOUT.as_secs()))),
     }
 }
 
@@ -373,12 +449,12 @@ impl Database {
             host = "127.0.0.1".to_string();
             port = local;
         }
-        // The server's TCP address (not a socket, not a tunnel's end on
-        // this machine): each engine checks it answers its own way first
-        // (`check_before_connect`), so a server that's down says so at once
-        // rather than as the pool's "timed out" 10 s later.
-        let address = (!params.engine.is_file_based() && !host.starts_with('/') && tunnel.is_none())
-            .then(|| (host.clone(), port));
+        // The server's address, its TCP host or Unix socket (not a tunnel's
+        // end on this machine): each engine checks it answers its own way
+        // first (`check_before_connect`), so a server that's down says so at
+        // once rather than as the pool's "timed out" 10 s later (or, over a
+        // socket, as the operating system's error).
+        let address = (!params.engine.is_file_based() && tunnel.is_none()).then(|| (host.clone(), port));
         if let Some((host, port)) = &address {
             on_driver!(params.engine, engine::connect::check_before_connect(host, *port).await)?;
         }

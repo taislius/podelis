@@ -194,14 +194,36 @@ impl Backend for Postgres {
             return None;
         })
     }
-    /// Postgres sockets are a folder holding `.s.PGSQL.<port>`.
+    /// Postgres sockets are a folder holding `.s.PGSQL.<port>`; the
+    /// socket file itself may be given too.
     fn socket_file(&self, path: &str, port: u16) -> String {
-        if std::path::Path::new(path).is_dir() {
-            format!("{}/.s.PGSQL.{port}", path.trim_end_matches('/'))
-        } else {
-            path.to_string()
-        }
+        let (folder, port) = socket_folder(path, port);
+        format!("{}/.s.PGSQL.{port}", folder.trim_end_matches('/'))
     }
+    fn socket_given_as(&self) -> Option<&'static str> {
+        Some("PostgreSQL's socket is given as its folder, or as the .s.PGSQL.<port> file in it")
+    }
+}
+
+/// A Unix socket's folder and port, for a host that's the folder (the
+/// port as given) or the socket file in it (`.s.PGSQL.<port>`: its own).
+pub(super) fn socket_folder(host: &str, port: u16) -> (String, u16) {
+    let path = std::path::Path::new(host);
+    let named = path.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_prefix(".s.PGSQL."));
+    match (named.and_then(|p| p.parse().ok()), path.parent()) {
+        (Some(own), Some(folder)) => (folder.to_string_lossy().into_owned(), own),
+        _ => (host.to_string(), port),
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn a_socket_is_its_folder_or_its_file() {
+    assert_eq!(socket_folder("/var/run/postgresql", 5432), ("/var/run/postgresql".into(), 5432));
+    assert_eq!(socket_folder("/var/run/postgresql/.s.PGSQL.5433", 5432), ("/var/run/postgresql".into(), 5433));
+    // A missing folder is a folder still: the socket in it is named.
+    assert_eq!(Postgres.socket_file("/var/run/postgres", 5432), "/var/run/postgres/.s.PGSQL.5432");
+    assert_eq!(Postgres.socket_file("/tmp/.s.PGSQL.6000", 5432), "/tmp/.s.PGSQL.6000");
 }
 
 impl SqlDialect for Postgres {

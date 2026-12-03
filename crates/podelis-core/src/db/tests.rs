@@ -254,19 +254,22 @@ pub fn file_params(path: &std::path::Path, read_only: bool) -> ConnectParams {
 }
 
 /// Opt-in: `PODELIS_TEST_SSH_DEST` names an ssh destination that can
-/// reach the test database (by the same host/port as the direct test).
+/// reach the test databases (by the same host/port as the direct tests):
+/// each SQL engine's whose server is set.
 #[tokio::test]
 async fn live_ssh_tunnel() {
     let Ok(dest) = std::env::var("PODELIS_TEST_SSH_DEST") else { return };
-    let Some(mut params) = Engine::BUILT.into_iter().find_map(live_params) else { return };
-    params.ssh = Some(dest);
-    let db = Database::connect(params.clone()).await.expect("connect through tunnel");
-    assert_eq!(cells(&db.run("SELECT 1", DEFAULT_ROW_LIMIT).await.unwrap()), vec![vec![Some("1")]]);
-    db.close().await;
+    for engine in Engine::BUILT.into_iter().filter(|e| e.dialect().is_some()) {
+        let Some(mut params) = live_params(engine) else { continue };
+        params.ssh = Some(dest.clone());
+        let db = Database::connect(params.clone()).await.unwrap_or_else(|e| panic!("{engine:?}: {e:#}"));
+        assert_eq!(cells(&db.run("SELECT 1", DEFAULT_ROW_LIMIT).await.unwrap()), vec![vec![Some("1")]]);
+        db.close().await;
 
-    params.ssh = Some("podelis-no-such-host.invalid".into());
-    let err = format!("{:#}", Database::connect(params).await.err().expect("bad host fails"));
-    assert!(err.contains("ssh tunnel failed"), "{err}");
+        params.ssh = Some("podelis-no-such-host.invalid".into());
+        let err = format!("{:#}", Database::connect(params).await.err().expect("bad host fails"));
+        assert!(err.contains("ssh tunnel failed"), "{engine:?}: {err}");
+    }
 }
 
 /// Checks that a statement is judged by the server without running it.
@@ -1176,6 +1179,269 @@ async fn live_server_load() {
     }
 }
 
+/// A Unix socket at `path` passing each connection on to `to` (TCP): a
+/// server's socket, for a server in a container.
+fn socket_relay(path: &std::path::Path, to: (String, u16)) {
+    let listener = tokio::net::UnixListener::bind(path).unwrap();
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let to = to.clone();
+            tokio::spawn(async move {
+                if let Ok(mut tcp) = tokio::net::TcpStream::connect(to).await {
+                    let _ = tokio::io::copy_bidirectional(&mut socket, &mut tcp).await;
+                }
+            });
+        }
+    });
+}
+
+/// A host starting with `/` is a Unix socket: PostgreSQL's a folder
+/// holding `.s.PGSQL.<port>`, MySQL's the socket file. It logs in, runs,
+/// and the connection test checks the socket (not DNS); a folder with no
+/// socket is said, without the libraries' words.
+#[tokio::test]
+async fn live_a_unix_socket() {
+    use std::os::unix::fs::PermissionsExt;
+    // Where the engine's socket is, for a folder: PostgreSQL's is in it.
+    let at = |engine: Engine, folder: &std::path::Path| {
+        if engine == Engine::Postgres {
+            folder.to_string_lossy().into_owned()
+        } else {
+            folder.join("mysql.sock").to_string_lossy().into_owned()
+        }
+    };
+    for engine in [Engine::Postgres, Engine::MySql] {
+        let Some((_, mut params)) = own_live_db(engine, "podelis_socket").await else { continue };
+        let dir = tempfile::Builder::new().prefix("pdls").tempdir_in("/tmp").unwrap();
+        let host = at(engine, dir.path());
+        let socket = engine.backend().socket_file(&host, params.port);
+        socket_relay(std::path::Path::new(&socket), (params.host.clone(), params.port));
+        params.host = host;
+        params.ssl_mode = SslMode::Disable;
+        let db = Database::connect(params.clone()).await.unwrap_or_else(|e| panic!("{engine:?}: {e:#}"));
+        assert_eq!(cells(&db.run("SELECT 1", 1).await.unwrap()), vec![vec![Some("1")]], "{engine:?}");
+        if engine == Engine::Postgres {
+            // The socket file itself given (its folder and port taken).
+            let file = ConnectParams { host: socket.clone(), port: 1, ..params.clone() };
+            let by_file = Database::connect(file).await.unwrap_or_else(|e| panic!("the socket file: {e:#}"));
+            assert_eq!(cells(&by_file.run("SELECT 1", 1).await.unwrap()), vec![vec![Some("1")]]);
+            by_file.close().await;
+        }
+        let steps = crate::db::diagnose(params.clone()).await;
+        let socket_step = steps.iter().find(|s| s.name == "Socket").unwrap_or_else(|| panic!("{steps:?}"));
+        assert_eq!(socket_step.state, crate::db::StepState::Ok, "{engine:?}: {steps:?}");
+        assert!(steps.iter().all(|s| s.state != crate::db::StepState::Failed), "{engine:?}: {steps:?}");
+        // The socket gone (the server stopped): checked before the session
+        // reopens, and said in words.
+        std::fs::remove_file(&socket).unwrap();
+        let err = format!("{:#}", db.check_reach().await.expect_err("no socket any more"));
+        assert!(err.contains("no socket there") && err.contains(&socket), "{engine:?}: {err}");
+        db.close().await;
+
+        // No socket in the folder: said, naming the socket looked for.
+        let empty = tempfile::Builder::new().prefix("pdls").tempdir_in("/tmp").unwrap();
+        params.host = at(engine, empty.path());
+        let expected = engine.backend().socket_file(&params.host, params.port);
+        let t = std::time::Instant::now();
+        let err = Database::connect(params.clone()).await.err().expect("no socket there");
+        assert!(t.elapsed() < Duration::from_secs(3), "{engine:?} missing: said at once, not retried");
+        let said = format!("{err:#}");
+        says_no_library_words(&said);
+        assert!(said.contains("no socket there") && said.contains(&expected), "{engine:?}: {said}");
+        assert!(crate::db::is_unreachable(&err), "{engine:?}");
+        // The connection test says the same, and stops there.
+        let steps = crate::db::diagnose(params.clone()).await;
+        let last = steps.last().unwrap();
+        assert!(last.name == "Socket" && last.detail.contains("no socket there"), "{engine:?}: {steps:?}");
+
+        // A socket file left by a server that stopped: nothing answers.
+        drop(std::os::unix::net::UnixListener::bind(&expected).unwrap());
+        let t = std::time::Instant::now();
+        let err = format!("{:#}", Database::connect(params.clone()).await.err().expect("nothing answers"));
+        assert!(t.elapsed() < Duration::from_secs(3), "{engine:?} stale: said at once, not retried");
+        assert!(err.contains("the server isn't running"), "{engine:?}: {err}");
+        std::fs::remove_file(&expected).unwrap();
+
+        // The socket file given, not there (a server that's stopped).
+        if engine == Engine::Postgres {
+            let file = ConnectParams { host: expected.clone(), ..params.clone() };
+            let err = format!("{:#}", Database::connect(file).await.err().expect("no socket"));
+            assert!(err.contains("no socket there") && err.contains(&expected), "{err}");
+        }
+
+        // A socket this user may not open: said so, not as a server away
+        // (root may open any: not tried then).
+        let _listening = std::os::unix::net::UnixListener::bind(&expected).unwrap();
+        std::fs::set_permissions(&expected, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let as_root = std::os::unix::net::UnixStream::connect(&expected).is_ok();
+        let t = std::time::Instant::now();
+        let err = if as_root { None } else { Database::connect(params.clone()).await.err() };
+        if let Some(err) = err {
+            assert!(t.elapsed() < Duration::from_secs(3), "{engine:?} denied: said at once, not retried");
+            assert!(format!("{err:#}").contains("not allowed to open"), "{engine:?}: {err:#}");
+            assert!(!crate::db::is_unreachable(&err), "{engine:?}: not a server away");
+        }
+
+        // A folder that can't be looked in (not as root, who may).
+        let locked = empty.path().join("locked");
+        std::fs::create_dir(&locked).unwrap();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+        if std::fs::read_dir(&locked).is_err() {
+            let inside = ConnectParams { host: at(engine, &locked.join("in")), ..params.clone() };
+            let err = Database::connect(inside).await.err().expect("not allowed");
+            assert!(format!("{err:#}").contains("not allowed to look in"), "{engine:?}: {err:#}");
+            assert!(!crate::db::is_unreachable(&err), "{engine:?}");
+        }
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o700)).unwrap();
+        if engine == Engine::Postgres {
+            // A file of another name given: PostgreSQL wants the folder.
+            let file = empty.path().join("pg.sock");
+            std::fs::write(&file, "").unwrap();
+            let named = ConnectParams { host: file.to_string_lossy().into_owned(), ..params.clone() };
+            let err = format!("{:#}", Database::connect(named).await.err().expect("a file"));
+            assert!(err.contains("is a file, not a folder: PostgreSQL's socket is given as its folder"), "{err}");
+        }
+
+        // A folder that isn't there.
+        params.host = at(engine, &empty.path().join("no-such-folder"));
+        let t = std::time::Instant::now();
+        let err = format!("{:#}", Database::connect(params).await.err().expect("no folder"));
+        assert!(t.elapsed() < Duration::from_secs(3), "{engine:?} folder: said at once, not retried");
+        assert!(err.contains("there's no folder"), "{engine:?}: {err}");
+    }
+}
+
+/// A socket's error by its kind: only a server that isn't there is taken
+/// for one that's away (retried); a server too busy, a reset, a file where
+/// a folder was wanted aren't.
+#[test]
+fn a_sockets_trouble_is_said_by_its_kind() {
+    use std::io::{Error, ErrorKind as K};
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join("mysql.sock").to_string_lossy().into_owned();
+    let said = |kind| crate::db::socket_trouble(&target, None, &Error::from(kind));
+    for (kind, words, away) in [
+        (K::NotFound, "no socket there", true),
+        (K::ConnectionRefused, "the server isn't running", true),
+        (K::PermissionDenied, "not allowed to open", false),
+        (K::WouldBlock, "too busy", false),
+        (K::ConnectionReset, "couldn't connect over", false),
+    ] {
+        let e = said(kind);
+        assert!(format!("{e:#}").contains(words), "{kind:?}: {e:#}");
+        assert_eq!(crate::db::is_unreachable(&e), away, "{kind:?}");
+    }
+    // A file where a folder was wanted, as the engine says its socket's given.
+    let file = dir.path().join("pg.sock");
+    std::fs::write(&file, "").unwrap();
+    let inside = file.join(".s.PGSQL.5432").to_string_lossy().into_owned();
+    let e = crate::db::socket_trouble(&inside, Some("given so"), &Error::from(K::NotADirectory));
+    assert!(format!("{e:#}").contains("is a file, not a folder: given so"), "{e:#}");
+    assert!(!crate::db::is_unreachable(&e));
+    // No folder: the first missing one from the top.
+    let deep = dir.path().join("a/b/mysql.sock").to_string_lossy().into_owned();
+    let e = crate::db::socket_trouble(&deep, None, &Error::from(K::NotFound));
+    assert!(format!("{e:#}").contains(&format!("there's no folder {}", dir.path().join("a").display())), "{e:#}");
+}
+
+/// MongoDB's Unix socket is its driver's to reach: not looked up as a
+/// host name first.
+#[cfg(feature = "mongodb")]
+#[tokio::test]
+async fn a_mongodb_socket_isnt_looked_up_as_a_host() {
+    crate::db::mongodb::connect::check_before_connect("/tmp/mongodb-27017.sock", 27017).await.unwrap();
+}
+
+/// A connection with no password takes the password command's output,
+/// and logs in with it; one that prints the wrong one is refused as a
+/// wrong password, not as a broken command.
+#[tokio::test]
+async fn live_a_password_command_logs_in() {
+    for engine in [Engine::Postgres, Engine::MySql] {
+        let Some(mut params) = live_params(engine) else { continue };
+        let password = std::mem::take(&mut params.password);
+        params.password_command = vec!["printf".into(), "%s".into(), password];
+        let (params, from) = params.resolve_password().await.unwrap();
+        assert_eq!(from, crate::db::PasswordSource::Command("printf".into()), "{engine:?}");
+        let db = Database::connect(params.clone()).await.unwrap_or_else(|e| panic!("{engine:?}: {e:#}"));
+        assert_eq!(cells(&db.run("SELECT 1", 1).await.unwrap()), vec![vec![Some("1")]], "{engine:?}");
+        db.close().await;
+
+        let mut wrong = ConnectParams { password: String::new(), ..params };
+        wrong.password_command = vec!["printf".into(), "not-the-password".into()];
+        let err = Database::connect(wrong.with_password().await.unwrap()).await.err().expect("refused");
+        assert!(crate::db::is_auth_failure(&format!("{err:#}")), "{engine:?}: {err:#}");
+    }
+}
+
+/// Set in a child run of `live_password_files_log_in`: the engine whose
+/// password file its environment points at.
+const PASSWORD_FILES_CHILD: &str = "PODELIS_TEST_PASSWORD_FILES_CHILD";
+
+/// A connection with no password takes it from the engine's own file,
+/// `~/.pgpass` (`PGPASSFILE`) or `~/.my.cnf`, and logs in. Each runs in a
+/// child run of this test, with the file in its environment (this
+/// process's can't be changed: no `unsafe`).
+#[tokio::test]
+async fn live_password_files_log_in() {
+    if let Ok(engine) = std::env::var(PASSWORD_FILES_CHILD) {
+        let engine = if engine == "postgres" { Engine::Postgres } else { Engine::MySql };
+        let mut params = live_params(engine).expect("the parent's server");
+        params.password.clear();
+        let (params, from) = params.resolve_password().await.unwrap();
+        let crate::db::PasswordSource::Found(from) = from else { panic!("{engine:?}: {from:?}") };
+        assert!(from.contains(if engine == Engine::Postgres { "pgpass" } else { ".my.cnf" }), "{from}");
+        let db = Database::connect(params).await.unwrap_or_else(|e| panic!("{engine:?}: {e:#}"));
+        assert_eq!(cells(&db.run("SELECT 1", 1).await.unwrap()), vec![vec![Some("1")]], "{engine:?}");
+        return;
+    }
+    for (engine, name) in [(Engine::Postgres, "postgres"), (Engine::MySql, "mysql")] {
+        let Some(params) = live_params(engine) else { continue };
+        let home = tempfile::tempdir().unwrap();
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+        child
+            .args(["--exact", "db::tests::live_password_files_log_in", "--nocapture", "--test-threads=1"])
+            .env(PASSWORD_FILES_CHILD, name)
+            .env_remove("PGPASSWORD")
+            .env_remove("MYSQL_PWD");
+        if engine == Engine::Postgres {
+            use std::os::unix::fs::PermissionsExt;
+            let file = home.path().join("pgpass");
+            // `:` and `\` escaped, as libpq reads them.
+            let field = |f: &str| f.replace('\\', "\\\\").replace(':', "\\:");
+            let line = format!(
+                "{}:{}:*:{}:{}\n",
+                field(&params.host),
+                params.port,
+                field(&params.user),
+                field(&params.password)
+            );
+            std::fs::write(&file, line).unwrap();
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
+            child.env("PGPASSFILE", &file);
+        } else {
+            let file = home.path().join(".my.cnf");
+            // Quoted, `\` and `"` escaped, as the option file reads them.
+            let quoted = |v: &str| format!("\"{}\"", v.replace('\\', "\\\\").replace('"', "\\\""));
+            let text = format!(
+                "[client]\nhost={}\nuser={}\npassword={}\n",
+                params.host,
+                quoted(&params.user),
+                quoted(&params.password)
+            );
+            std::fs::write(&file, text).unwrap();
+            child.env("HOME", home.path());
+        }
+        let out = child.output().unwrap();
+        let said = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            out.status.success() && said.contains("1 passed"),
+            "{engine:?}: {said}{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+}
+
 /// A session's blockers, once `db.activity()` lists it waiting (5 s at most).
 async fn blockers_of(db: &Database, waiting: SessionId) -> Vec<SessionId> {
     for _ in 0..50 {
@@ -1299,6 +1565,7 @@ fn says_no_library_words(message: &str) {
         "nodename",
         "lookup address",
         "error returned from database",
+        "error communicating with database",
         "attempting to establish",
     ] {
         assert!(!message.contains(word), "{word:?} in {message:?}");

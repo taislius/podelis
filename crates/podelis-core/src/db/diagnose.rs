@@ -181,7 +181,13 @@ pub async fn diagnose(mut params: ConnectParams) -> Vec<Step> {
     let host = params.host.trim().trim_start_matches('[').trim_end_matches(']').to_string();
     if host.starts_with('/') {
         steps.push(Step::new("DNS", StepState::Skipped, "Unix socket", None));
-        steps.push(socket_step(&host, params.engine, params.port).await);
+        let step = socket_step(&host, params.engine, params.port).await;
+        let failed = step.state == StepState::Failed;
+        steps.push(step);
+        // As after TCP: logging in would only fail the same way again.
+        if failed {
+            return steps;
+        }
     } else {
         let started = Instant::now();
         let lookup = tokio::time::timeout(STEP_TIMEOUT, tokio::net::lookup_host((host.as_str(), params.port))).await;
@@ -252,11 +258,10 @@ fn file_step(path: &str, read_only: bool) -> Step {
 }
 
 async fn socket_step(path: &str, engine: Engine, port: u16) -> Step {
-    let target = engine.backend().socket_file(path, port);
     let started = Instant::now();
-    match tokio::net::UnixStream::connect(&target).await {
-        Ok(_) => Step::new("Socket", StepState::Ok, target, Some(started.elapsed())),
-        Err(e) => Step::new("Socket", StepState::Failed, format!("{target}: {e}"), Some(started.elapsed())),
+    match super::socket_check(engine, path, port).await {
+        Ok(target) => Step::new("Socket", StepState::Ok, target, Some(started.elapsed())),
+        Err(e) => Step::new("Socket", StepState::Failed, e.to_string(), Some(started.elapsed())),
     }
 }
 

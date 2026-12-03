@@ -122,7 +122,8 @@ pub(in crate::db) async fn watch_interrupt(_c: &mut DriverConnection, _interrupt
 
 /// Its address answers first, so a server that's down says so at once.
 pub(in crate::db) async fn check_before_connect(host: &str, port: u16) -> Result<()> {
-    if host.starts_with("mongodb") {
+    // A URL, or a Unix socket: the driver's.
+    if host.starts_with("mongodb") || host.starts_with('/') {
         return Ok(());
     }
     crate::db::reach(host, port).await
@@ -130,7 +131,7 @@ pub(in crate::db) async fn check_before_connect(host: &str, port: u16) -> Result
 
 pub(in crate::db) async fn check_reach(db: &Database) -> Result<()> {
     match &db.0.address {
-        Some((host, port)) if !host.starts_with("mongodb") => crate::db::reach(host, *port).await,
+        Some((host, port)) => check_before_connect(host, *port).await,
         _ => Ok(()),
     }
 }

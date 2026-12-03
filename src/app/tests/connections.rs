@@ -1634,12 +1634,40 @@ async fn a_hidden_tabs_connection_is_checked_too() {
 /// its tables are listed. The connection before stays the other tabs'.
 #[cfg(feature = "mysql")]
 #[tokio::test]
-async fn live_another_database_opens_for_the_tab() {
-    let Some((mut app, _dir)) = live_app(Engine::MySql, "podelis_pick_a").await else { return };
-    let Some((other, _)) = crate::db::tests::own_live_db(Engine::MySql, "podelis_pick_b").await else { return };
-    other.run("CREATE TABLE IF NOT EXISTS only_in_b (x int)", 1).await.unwrap();
-    other.close().await;
+async fn live_another_database_opens_for_the_tab_mysql() {
+    Box::pin(another_database_opens_for_the_tab(Engine::MySql)).await;
+}
+
+#[cfg(feature = "postgres")]
+#[tokio::test]
+async fn live_another_database_opens_for_the_tab_postgres() {
+    Box::pin(another_database_opens_for_the_tab(Engine::Postgres)).await;
+}
+
+async fn another_database_opens_for_the_tab(engine: Engine) {
+    let Some((server, mut params)) = crate::db::tests::own_live_db(engine, "podelis_pick_a").await else { return };
+    // The two databases (MySQL's own_live_db made the first), each with a
+    // table of its own.
+    for (name, table) in [("podelis_pick_a", "only_in_a"), ("podelis_pick_b", "only_in_b")] {
+        if engine == Engine::Postgres {
+            // No IF NOT EXISTS: another run may make it meanwhile.
+            if let Err(e) = server.run(&format!("CREATE DATABASE {name}"), 1).await {
+                assert!(format!("{e:#}").contains("already exists"), "{e:#}");
+            }
+        } else {
+            server.run(&format!("CREATE DATABASE IF NOT EXISTS {name}"), 1).await.unwrap();
+        }
+        params.database = name.to_string();
+        let db = crate::db::Database::connect(params.clone()).await.unwrap();
+        db.run(&format!("CREATE TABLE IF NOT EXISTS {table} (x int)"), 1).await.unwrap();
+        db.close().await;
+    }
+    server.close().await;
+    params.database = "podelis_pick_a".into();
+    let db = crate::db::Database::connect(params.clone()).await.unwrap();
+    let (mut app, _dir) = live_app_on(db, params).await;
     finish_catalog(&mut app).await;
+    assert!(table_names(&app).contains(&"only_in_a".to_string()), "{:?}", table_names(&app));
     let before = app.tabs[0].conn;
     app.focus = Focus::Schema;
     app.handle_key(key(KeyCode::Char('D')));
@@ -1648,7 +1676,7 @@ async fn live_another_database_opens_for_the_tab() {
     assert!(matches!(palette.mode, crate::app::query_screen::palette::PaletteMode::Databases(_)));
     let entries: Vec<String> = app.palette_items().into_iter().map(|c| c.text(&app)).collect();
     let here = &entries[app.popups.palette.as_ref().unwrap().selected];
-    assert!(here.starts_with("podelis_pick_a") && here.contains("this one"), "{entries:?}");
+    assert!(here.starts_with("podelis_pick_a") && here.contains("this one"), "{engine:?}: {entries:?}");
     type_text(&mut app, "podelis_pick_b");
     app.handle_key(key(KeyCode::Enter));
     until_event(&mut app, |k| matches!(k, DbEventKind::DatabaseOpened(..))).await;
@@ -1656,7 +1684,7 @@ async fn live_another_database_opens_for_the_tab() {
     assert!(app.popups.palette.is_none());
     assert_eq!(app.connection.form.database, "podelis_pick_b");
     assert_ne!(app.tabs[0].conn, before, "a connection of its own");
-    assert_eq!(table_names(&app), ["only_in_b"]);
+    assert_eq!(table_names(&app), ["only_in_b"], "{engine:?}");
 }
 
 /// A tab with no connection open (one that didn't reopen, say) reads its

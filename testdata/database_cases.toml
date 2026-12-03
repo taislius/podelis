@@ -82,16 +82,18 @@ tests = ["live_sqlite", "live_duckdb", "live_one_instance_per_file_duckdb"]
 [[case]]
 id = "connect.socket"
 what = "A Unix socket (a host starting with /)"
-pg = "code"
-mysql = "code"
+pg = "tested"
+mysql = "tested"
+tests = ["live_a_unix_socket"]
+note = "through a socket relayed to the container's port; no socket there, or one nothing answers on, said in words"
 
 [[case]]
 id = "connect.passwords"
 what = "Passwords: the field, ~/.pgpass, the keychain, a command"
-pg = "partial"
-mysql = "partial"
-tests = ["live_keychain_round_trip", "live_keychain_accounts_of_connections"]
-note = "the keychain tested (opt-in); ~/.pgpass and a password command in code only"
+pg = "tested"
+mysql = "tested"
+tests = ["live_keychain_round_trip", "live_keychain_accounts_of_connections", "live_a_password_command_logs_in", "live_password_files_log_in"]
+note = "the keychain opt-in (PODELIS_TEST_KEYCHAIN); ~/.pgpass and ~/.my.cnf in a child run with PGPASSFILE / HOME set"
 
 [[case]]
 id = "connect.auth_pg"
@@ -113,7 +115,7 @@ what = "An SSH tunnel (ssh -L)"
 pg = "tested"
 mysql = "code"
 tests = ["live_ssh_tunnel"]
-note = "with PODELIS_TEST_SSH_*, not in CI"
+note = "with PODELIS_TEST_SSH_*, not in CI; the test covers MySQL too, not run with it yet"
 
 [[case]]
 id = "connect.read_only"
@@ -134,8 +136,8 @@ note = "PostgreSQL: the user's own name's; MySQL: none in use, the databases lis
 id = "connect.other_database"
 what = "Another database on the same server for a tab"
 pg = "tested"
-mysql = "code"
-tests = ["live_another_database_opens_for_the_tab"]
+mysql = "tested"
+tests = ["live_another_database_opens_for_the_tab_postgres", "live_another_database_opens_for_the_tab_mysql"]
 
 [[case]]
 id = "connect.failover"
