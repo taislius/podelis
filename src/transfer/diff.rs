@@ -498,7 +498,7 @@ mod tests {
     use super::*;
 
     fn col(name: &str, ty: &str, nullable: bool, pk: bool) -> ColumnInfo {
-        ColumnInfo { name: name.into(), data_type: ty.into(), nullable, primary_key: pk }
+        ColumnInfo { name: name.into(), data_type: ty.into(), nullable, primary_key: pk, generated: None }
     }
 
     fn table(schema: &str, name: &str, columns: Vec<ColumnInfo>, indexes: Vec<IndexInfo>) -> TableShape {

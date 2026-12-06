@@ -2,7 +2,7 @@
 source: src/ui/tests/layout.rs
 expression: "render(&mut app, 100, 30)"
 ---
-"   PODĖLIS v0.0.0     │  project  shop ▼ ┌ RESULTS ─────────────────────────────────┐               "
+"   PODĖLIS v0.0.0     │  project:  shop  ┌ RESULTS ─────────────────────────────────┐               "
 "┌ NAVIGATOR ────── 3 objects ┐┎ QUERY ───│ Show the full value                    ↵ │──────────────┐"
 "│ / filter by name…          │┃ SQL Query│ Show the row vertically                x │   F7 Explain │"
 "│ ▼ (default database)       ││  1  selec│ All rows, one column a line (\G)       X │              │"
@@ -12,7 +12,7 @@ expression: "render(&mut app, 100, 30)"
 "│      ◇ id       integer PK ││          │ Filter the rows                        / │              │"
 "│      ◇ email          text ││          │ Chart this column                      b │              │"
 "│      ◇ note           text ││          │ Follow the foreign key                 f │              │"
-"│ VIEWS                    1 ││          │──────────────────────────────────────────│uto-commit  ? │"
+"│ VIEWS                    1 ││          │──────────────────────────────────────────│-commit  ^K x │"
 "│  ◇ active_users       view │└──────────│ Copy the cell                          y │──────────────┘"
 "│                            │┌ QUERY RES│ Copy the row (or the marked rows)      Y │──────────────┐"
 "│                            ││ RESULT 3 │ Copy the rows as…                      C │ort ▾  menu ▾ │"

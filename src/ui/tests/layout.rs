@@ -208,7 +208,7 @@ fn clicking_the_project_in_the_top_bar_switches_project() {
     let (mut app, _dir) = query_app();
     app.focus = Focus::Results;
     let screen = render(&mut app, 100, 20);
-    assert!(screen.lines().next().unwrap().contains("shop ▼"), "{screen}");
+    assert!(screen.lines().next().unwrap().contains("project:  shop "), "{screen}");
     // The editor's menu is about the editor: no project switching there.
     app.focus = Focus::Editor;
     app.handle_key(KeyEvent::new(KeyCode::F(10), KeyModifiers::NONE));

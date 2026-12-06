@@ -2,12 +2,12 @@
 source: src/ui/tests/navigator.rs
 expression: "render(&mut app, 90, 16)"
 ---
-"   PODĖLIS v0.0.0     │  project  shop ▼  · connection  prod ▼                            "
+"   PODĖLIS v0.0.0     │  project:  shop  · connection:  prod                              "
 "┌ NAVIGATOR ────── 5 objects ┐┎ QUERY ──────┰────────────────────────────────────────────┐"
 "│ / filter by name…          │┃ SQL Query 1 ┃ +                    F5 Run   F6 Statement │"
 "│ ▼ (default database)       ││  2  from users                                           │"
 "│ TABLES                   2 ││  3  where id < 4;                                        │"
-"│  + orders           942.0k ││                             Transaction:  auto-commit  ? │"
+"│  + orders           942.0k ││                          Transaction:  auto-commit  ^K x │"
 "│  − users             24.8k │└──────────────────────────────────────────────────────────┘"
 "│      ◇ id       integer PK │┌ QUERY RESULT ────────────────────────────────────────────┐"
 "│      ◇ email          text ││ RESULT 3 rows │ MESSAGES │ QUERY PLAN │                  │"

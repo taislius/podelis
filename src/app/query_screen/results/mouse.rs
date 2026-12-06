@@ -47,14 +47,10 @@ impl App {
         true
     }
 
-    /// A message, a row and column of the grid, or the rest of the pane.
+    /// A row and column of the grid, or the rest of the pane.
     /// True if it was the results'.
     pub(in crate::app) fn click_results(&mut self, hits: &Hits, x: u16, y: u16, double: bool) -> bool {
-        if inside(hits.messages, x, y) && self.tab.result_tab == ResultTab::Messages {
-            self.focus = Focus::Results;
-            self.click_message(y, double);
-            return true;
-        }
+        // (MESSAGES: `query_screen_mouse`, which sees Shift.)
         if inside(hits.result_rows, x, y) && self.grid_shown() {
             self.focus = Focus::Results;
             // As in the navigator: a click on a row ends typing the filter.

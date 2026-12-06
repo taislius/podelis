@@ -565,8 +565,13 @@ fn scenarios() -> Vec<Scenario> {
             |app, _, _| {
                 running(app);
                 let message = "ERROR: relation \"ordrs\" does not exist".to_string();
-                let failed =
-                    RunEvent::QueryFailed { message, position: None, txn: None, missing_feature: false, link: false };
+                let failed = RunEvent::QueryFailed {
+                    message,
+                    position: None,
+                    txn: None,
+                    missing_feature: false,
+                    cause: ErrorCause::Sql,
+                };
                 feed_run(app, failed);
             },
             |_, _, _| vec!["relation \"ordrs\"".into()],
@@ -725,7 +730,7 @@ fn recorded_scenarios() -> Vec<Scenario> {
                             position: None,
                             txn: None,
                             missing_feature: false,
-                            link: false,
+                            cause: ErrorCause::Sql,
                         };
                         feed_run(app, failed);
                     },

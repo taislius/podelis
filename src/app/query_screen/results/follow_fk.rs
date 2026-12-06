@@ -4,6 +4,31 @@
 
 use crate::app::*;
 
+/// The rows a followed key found, kept with its pop-over for `y` to copy
+/// whole.
+pub struct FollowedRows {
+    pub columns: Vec<String>,
+    pub rows: Vec<Vec<Option<String>>>,
+    /// More rows than are shown.
+    pub more: bool,
+}
+
+impl FollowedRows {
+    /// The rows as `column  value` lines: `cut` as the pop-over shows
+    /// them, else whole.
+    pub fn text(&self, cut: bool) -> String {
+        if self.rows.is_empty() {
+            return t!("follow.no_row").to_string();
+        }
+        let rows: Vec<&[Option<String>]> = self.rows.iter().take(MAX_ROWS).map(Vec::as_slice).collect();
+        let mut text = rows_text(&self.columns, &rows, cut);
+        if self.more {
+            let _ = write!(text, "\n{}", t!("follow.and_more"));
+        }
+        text
+    }
+}
+
 /// What `f` found to look up.
 pub(in crate::app) struct Followed {
     /// The referenced table, and the key and value: `customers · id = 1`.
@@ -69,26 +94,14 @@ impl App {
             self.notes.results_note = None;
         }
         self.set_status(String::new(), false);
-        let name_w = outcome.columns.iter().map(|c| c.chars().count()).max().unwrap_or(0).min(30);
-        let mut text = String::new();
-        if outcome.rows.is_empty() {
-            text.push_str(t!("follow.no_row"));
-        }
-        for (i, row) in outcome.rows.iter().take(MAX_ROWS).enumerate() {
-            if outcome.rows.len() > 1 {
-                let _ = writeln!(text, "{}— {} —", if i > 0 { "\n" } else { "" }, t!("follow.row", n = i + 1));
-            }
-            for (name, cell) in outcome.columns.iter().zip(row) {
-                let value = cell.as_deref().map_or_else(|| NULL_TEXT.to_string(), pretty_value);
-                let value = value.replace('\n', &format!("\n{:name_w$}  ", ""));
-                let _ = writeln!(text, "{name:<name_w$}  {value}");
-            }
-        }
-        if outcome.rows.len() > MAX_ROWS {
-            let _ = write!(text, "\n{}", t!("follow.and_more"));
-        }
+        // Only those shown are kept (and copied).
+        let more = outcome.rows.len() > MAX_ROWS;
+        let rows =
+            FollowedRows { more, columns: outcome.columns, rows: outcome.rows.into_iter().take(MAX_ROWS).collect() };
+        let text = rows.text(true);
         self.popups.cell_view = Some(CellView {
             follow: Some((found.tab_name, found.sql)),
+            followed: Some(rows),
             ..CellView::new(format!("→ {}", found.title), text)
         });
     }

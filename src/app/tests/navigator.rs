@@ -259,6 +259,7 @@ fn a_definition_lists_the_foreign_keys() {
         data_type: "integer".into(),
         nullable: false,
         primary_key: name == "id",
+        generated: None,
     };
     let orders = SchemaTable {
         info: crate::db::TableInfo {
@@ -416,8 +417,13 @@ fn definition_app() -> (App, tempfile::TempDir) {
         partition_of: None,
         materialized: false,
     };
-    let column =
-        crate::db::ColumnInfo { name: "id".into(), data_type: "integer".into(), nullable: false, primary_key: true };
+    let column = crate::db::ColumnInfo {
+        name: "id".into(),
+        data_type: "integer".into(),
+        nullable: false,
+        primary_key: true,
+        generated: None,
+    };
     let mut orders = SchemaTable::new(info("orders"), vec![column]);
     orders.expanded = true;
     orders.details = Some(crate::db::TableDetails::default());

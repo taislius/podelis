@@ -293,11 +293,35 @@ impl App {
                     () if asked_lost => (Some(t!("info.back")), false),
                     () => (Some(t!("info.check_ok")), true),
                 };
+                // A run that failed for the link (no answer): its error's
+                // answered now, gone from the results, saying how to run it.
+                let link_error = self.tab.clear_link_errors();
+                // The other tabs on this connection too (none if this tab
+                // has none: tabs without one share nothing).
+                let conn = self.tabs.get(self.active_tab).and_then(|t| t.conn);
+                for (i, meta) in self.tabs.iter().enumerate() {
+                    if i != self.active_tab
+                        && conn.is_some()
+                        && meta.conn == conn
+                        && let Some(Some(tab)) = self.parked.get_mut(i)
+                    {
+                        tab.clear_link_errors();
+                    }
+                }
+                let then = link_error.then(|| {
+                    let key = self.keymap.short_label(crate::config::keys::Action::Run);
+                    t!("info.run_again", key = key)
+                });
+                let run_again = |m: &str| then.as_ref().map_or_else(|| m.to_string(), |then| format!("{m} · {then}"));
                 if let Some(message) = message {
                     if log {
                         self.log(message.to_string(), false);
                     }
-                    self.connection_check_status(message.to_string(), false, true);
+                    let said = run_again(message);
+                    self.connection_check_status(said, false, true);
+                } else if link_error {
+                    let said = run_again(t!("info.back"));
+                    self.connection_check_status(said, false, true);
                 }
             }
             // The session's held: said, not taken for lost.

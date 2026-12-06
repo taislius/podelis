@@ -136,6 +136,25 @@ fn cell_view_popup() {
     assert_snapshot!(render(&mut app, 70, 16));
 }
 
+/// A text window's measures are kept between frames, and taken anew for
+/// another text.
+#[test]
+fn a_text_windows_measures_are_kept_until_its_text_changes() {
+    let (mut app, _dir) = query_app();
+    app.popups.cell_view = Some(CellView::new("big".into(), "word ".repeat(2000)));
+    render(&mut app, 120, 40);
+    let measured = app.popups.cell_view.as_ref().unwrap().measured.expect("measured");
+    assert!(measured.wrapped.is_some_and(|(_, lines)| lines > 50), "{measured:?}");
+    render(&mut app, 120, 40);
+    assert_eq!(app.popups.cell_view.as_ref().unwrap().measured, Some(measured));
+    let view = app.popups.cell_view.as_mut().unwrap();
+    view.set_text("short".into());
+    assert!(view.measured.is_none());
+    render(&mut app, 120, 40);
+    let measured = app.popups.cell_view.as_ref().unwrap().measured.expect("measured");
+    assert_eq!((measured.lines, measured.wrapped.map(|(_, l)| l)), (1, Some(1)));
+}
+
 #[test]
 fn a_followed_rows_popover_says_it_opens_in_a_tab() {
     let (mut app, _dir) = query_app();
@@ -195,6 +214,17 @@ fn kept_results_and_the_statement_above_a_result() {
     app.tab.run_error = Some("relation \"users\" does not exist".into());
     let screen = render(&mut app, 140, 22);
     assert!(screen.contains("The query failed:") && screen.contains("relation \"users\" does not exist"), "{screen}");
+    assert!(screen.contains("Fix it in the editor"), "{screen}");
+    // One whose link dropped (a new session open) has nothing to fix in
+    // the SQL; one whose server doesn't answer, the network to check.
+    app.tab.run_error = Some("connection lost; reconnected (any open transaction was lost): …".into());
+    app.tab.run_error_cause = crate::app::ErrorCause::Reconnected;
+    let screen = render(&mut app, 140, 22);
+    assert!(screen.contains("The connection dropped, and a new session is open:"), "{screen}");
+    assert!(screen.contains("Nothing to fix in the SQL") && !screen.contains("Fix it in the editor"), "{screen}");
+    app.tab.run_error_cause = crate::app::ErrorCause::Link;
+    let screen = render(&mut app, 140, 22);
+    assert!(screen.contains("The server doesn't answer:") && screen.contains("Check the network"), "{screen}");
 }
 
 #[test]
@@ -264,4 +294,61 @@ fn a_scripts_result_set_shows_the_statement_that_made_it() {
     app.show_results_for_tests(QueryOutcome { statements: 4, ..set(3, "c") });
     let shown = header(&mut app);
     assert!(shown.contains("select 1 as a") && shown.contains("l: 1–3"), "{shown}");
+}
+
+/// MESSAGES: several selected by keys (Shift+↑/↓) or the mouse (a drag,
+/// Shift+click), drawn as one, and `y` copies them, each with its time.
+#[test]
+fn several_messages_are_selected_by_keys_or_mouse_and_copied() {
+    use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+    let (mut app, _dir) = query_app();
+    app.notes.log.clear();
+    for i in 1..=5 {
+        let text = format!("message {i}");
+        app.notes.log.push(crate::app::Message { time: format!("10:0{i}"), text, is_error: i == 4, at: None });
+    }
+    app.tab.result_tab = crate::app::ResultTab::Messages;
+    app.focus = Focus::Results;
+    let _ = render(&mut app, 110, 30);
+    // Shift+click with nothing selected: from the newest.
+    {
+        let area = app.hits.messages;
+        let row = area.y + u16::try_from(2 - app.hits.messages_offset).unwrap();
+        let click = |kind| MouseEvent { kind, column: area.x + 4, row, modifiers: KeyModifiers::SHIFT };
+        app.handle_mouse(click(MouseEventKind::Down(MouseButton::Left)));
+        app.handle_mouse(click(MouseEventKind::Up(MouseButton::Left)));
+        assert_eq!(app.selected_messages(), Some(2..=4));
+        app.handle_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+    }
+    // ↑ selects the newest, Shift+↑ twice the two before it too.
+    app.handle_key(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE));
+    app.handle_key(KeyEvent::new(KeyCode::Up, KeyModifiers::SHIFT));
+    app.handle_key(KeyEvent::new(KeyCode::Up, KeyModifiers::SHIFT));
+    assert_eq!(app.selected_messages(), Some(2..=4));
+    app.handle_key(KeyEvent::new(KeyCode::Char('y'), KeyModifiers::NONE));
+    let copied = app.take_clipboard().unwrap();
+    assert_eq!(copied.lines().count(), 3, "{copied}");
+    assert!(copied.lines().next().unwrap().ends_with("message 3") && copied.ends_with("message 5"), "{copied}");
+    // An arrow alone: one again.
+    app.handle_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
+    assert_eq!(app.selected_messages(), None);
+
+    // A drag from the first to the third.
+    let _ = render(&mut app, 110, 30);
+    let area = app.hits.messages;
+    let offset = app.hits.messages_offset;
+    let row = |i: usize| area.y + u16::try_from(i - offset).unwrap();
+    let mouse = |kind, y, modifiers| MouseEvent { kind, column: area.x + 4, row: y, modifiers };
+    app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), row(0), KeyModifiers::NONE));
+    app.handle_mouse(mouse(MouseEventKind::Drag(MouseButton::Left), row(2), KeyModifiers::NONE));
+    app.handle_mouse(mouse(MouseEventKind::Up(MouseButton::Left), row(2), KeyModifiers::NONE));
+    assert_eq!(app.selected_messages(), Some(0..=2));
+    // Shift+click further: from where it started.
+    app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), row(4), KeyModifiers::SHIFT));
+    app.handle_mouse(mouse(MouseEventKind::Up(MouseButton::Left), row(4), KeyModifiers::SHIFT));
+    assert_eq!(app.selected_messages(), Some(0..=4));
+    let screen = render(&mut app, 110, 30);
+    assert!(screen.contains("message 1") && screen.contains("message 5"), "{screen}");
+    app.handle_key(KeyEvent::new(KeyCode::Char('y'), KeyModifiers::NONE));
+    assert_eq!(app.take_clipboard().unwrap().lines().count(), 5);
 }

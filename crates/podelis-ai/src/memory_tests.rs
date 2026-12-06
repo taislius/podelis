@@ -17,7 +17,13 @@ fn shop() -> Ontology {
         };
         let columns = columns
             .iter()
-            .map(|c| ColumnInfo { name: (*c).into(), data_type: "text".into(), nullable: true, primary_key: false })
+            .map(|c| ColumnInfo {
+                name: (*c).into(),
+                data_type: "text".into(),
+                nullable: true,
+                primary_key: false,
+                generated: None,
+            })
             .collect();
         (info, columns)
     };

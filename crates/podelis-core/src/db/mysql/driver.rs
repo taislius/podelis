@@ -36,9 +36,12 @@ pub(in crate::db) fn error_facts(cause: &(dyn std::error::Error + 'static)) -> O
 }
 
 /// "… at line N", and "near 'rest of the statement' at line N": the
-/// quoted text is what follows the error, which pins down the column.
+/// quoted text is what follows the error, which pins down the column. With
+/// no line, the name the server didn't know (`Unknown column 'x' in 'where
+/// clause'`, `Table 'shop.x' doesn't exist`, `FUNCTION shop.f does not
+/// exist`): its first place in the statement.
 fn position(msg: &str) -> Option<ErrorPos> {
-    let at = msg.rfind(" at line ")?;
+    let Some(at) = msg.rfind(" at line ") else { return unknown_name(msg).map(ErrorPos::Token) };
     let digits: String = msg[at + " at line ".len()..].chars().take_while(char::is_ascii_digit).collect();
     let line = digits.parse().ok()?;
     match msg[..at].find("near '") {
@@ -50,6 +53,23 @@ fn position(msg: &str) -> Option<ErrorPos> {
     }
 }
 
+/// The name in an unknown column's, table's or function's message, as
+/// written (`b.id`: `error_range` tries it whole, then its last part).
+fn unknown_name(msg: &str) -> Option<String> {
+    let quoted = |prefix: &str| {
+        let rest = msg.strip_prefix(prefix)?;
+        Some(rest[..rest.find('\'')?].to_string())
+    };
+    let name = quoted("Unknown column '")
+        .or_else(|| quoted("Table '").filter(|_| msg.contains("' doesn't exist")))
+        .or_else(|| {
+            let rest = msg.strip_prefix("FUNCTION ").or_else(|| msg.strip_prefix("PROCEDURE "))?;
+            Some(rest[..rest.find(" does not exist")?].to_string())
+        })?;
+    let name = name.replace('`', "");
+    (!name.is_empty()).then_some(name)
+}
+
 /// The notices the server sent since they were last taken: none here.
 pub(in crate::db) fn take_notices(_c: &mut super::DriverConnection) -> Vec<String> {
     Vec::new()
@@ -59,4 +79,22 @@ pub(in crate::db) fn take_notices(_c: &mut super::DriverConnection) -> Vec<Strin
 /// [`crate::db::settle_after_cancel`].
 pub(in crate::db) async fn settle(c: &mut super::DriverConnection) {
     crate::db::settle_after_cancel(&mut **c).await;
+}
+
+#[cfg(test)]
+mod position_tests {
+    use super::*;
+
+    /// A name the server didn't know is where its error is.
+    #[test]
+    fn an_unknown_name_is_where_the_error_is() {
+        let at = |m: &str| position(m);
+        assert_eq!(at("Unknown column 'field_items_id' in 'where clause'"), Some(ErrorPos::Token("field_items_id".into())));
+        assert_eq!(at("Unknown column 'o.totl' in 'field list'"), Some(ErrorPos::Token("o.totl".into())));
+        assert_eq!(at("Table 'shop.ordrs' doesn't exist"), Some(ErrorPos::Token("shop.ordrs".into())));
+        assert_eq!(at("FUNCTION shop.nope does not exist"), Some(ErrorPos::Token("shop.nope".into())));
+        assert_eq!(at("Access denied for user 'a'@'%'"), None);
+        let near = "You have an error in your SQL syntax; check the manual near 'WHERE x' at line 2";
+        assert_eq!(at(near), Some(ErrorPos::Near { line: 2, text: "WHERE x".into() }));
+    }
 }

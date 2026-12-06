@@ -153,6 +153,89 @@ pub(in crate::app) fn pretty_value(value: &str) -> String {
     value.to_string()
 }
 
+/// The most of one value a window shows (a cell's `Enter`, a row's `x`, a
+/// followed key's `f`): wrapping and measuring more on every frame would
+/// hold up the screen. A longer value is cut there, saying so; copying and
+/// exporting take it whole.
+pub(in crate::app) const VALUE_SHOWN: usize = 64 * 1024;
+
+/// The most of a row's values (`x`, `f`) a window shows together: many
+/// columns of long values would be as much as one huge value.
+pub(in crate::app) const ROW_SHOWN: usize = 4 * VALUE_SHOWN;
+
+/// What a value still gets once a row's room is used up: its start.
+const VALUE_GLIMPSE: usize = 256;
+
+/// A value as a window shows it: [`pretty_value`]'s, cut past
+/// [`VALUE_SHOWN`] with a line saying how long it is.
+pub(in crate::app) fn shown_value(value: &str) -> String {
+    shown_within(value, VALUE_SHOWN)
+}
+
+/// A value shown in at most `room` bytes: laid out if that fits (else as
+/// it is), cut if the value itself doesn't, saying how long it is (what
+/// `y` copies).
+fn shown_within(value: &str, room: usize) -> String {
+    if value.len() <= room {
+        let pretty = pretty_value(value);
+        return if pretty.len() <= room { pretty } else { value.to_string() };
+    }
+    let end = boundary_within(value, room);
+    format!("{}\n\n… {}", &value[..end], cut_note(end, value.len()))
+}
+
+/// The last char boundary in `text` at or before `at`.
+fn boundary_within(text: &str, at: usize) -> usize {
+    let mut end = at.min(text.len());
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    end
+}
+
+/// What a cut value says: how much of how much is shown.
+fn cut_note(shown: usize, whole: usize) -> String {
+    let (shown, whole) = (crate::db::human_bytes(shown as u64), crate::db::human_bytes(whole as u64));
+    t!("cell_view.cut", shown = shown, whole = whole)
+}
+
+/// Rows as `column  value` lines (each row under a heading when there's
+/// more than one), a value's further lines lined up with its first. `cut`:
+/// as a window shows them, each value as [`shown_value`] does and all of
+/// them within [`ROW_SHOWN`]; else whole, as `y` copies them.
+pub(in crate::app) fn rows_text(columns: &[String], rows: &[&[Option<String>]], cut: bool) -> String {
+    let name_w = columns.iter().map(|c| c.chars().count()).max().unwrap_or(0).min(30);
+    let mut text = String::new();
+    for (i, row) in rows.iter().enumerate() {
+        if rows.len() > 1 {
+            let _ = writeln!(text, "{}— {} —", if i > 0 { "\n" } else { "" }, t!("follow.row", n = i + 1));
+        }
+        let pad = format!("\n{:name_w$}  ", "");
+        for (name, cell) in columns.iter().zip(row.iter()) {
+            let value = match cell.as_deref() {
+                None => NULL_TEXT.to_string(),
+                Some(v) if cut => {
+                    let room = VALUE_SHOWN.min(ROW_SHOWN.saturating_sub(text.len())).max(VALUE_GLIMPSE);
+                    // The room is for the value as shown, its lines lined
+                    // up: many short lines grow by their indent.
+                    let indented = shown_within(v, room).replace('\n', &pad);
+                    if indented.len() <= room {
+                        indented
+                    } else {
+                        let end = boundary_within(&indented, room);
+                        let kept = &indented[..end];
+                        let of_value = end.saturating_sub(kept.matches('\n').count() * (pad.len() - 1));
+                        format!("{kept}{pad}{pad}… {}", cut_note(of_value, v.len()))
+                    }
+                }
+                Some(v) => pretty_value(v).replace('\n', &pad),
+            };
+            let _ = writeln!(text, "{name:<name_w$}  {value}");
+        }
+    }
+    text
+}
+
 pub(in crate::app) fn one_line(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
 }

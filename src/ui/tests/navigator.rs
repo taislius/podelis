@@ -70,8 +70,13 @@ fn hidden_schema_pane_cannot_keep_focus() {
 #[test]
 fn navigator_pages_reveals_expanded_columns_and_sorts() {
     let (mut app, _dir) = query_app();
-    let col =
-        |i: usize| ColumnInfo { name: format!("c{i}"), data_type: "int".into(), nullable: true, primary_key: false };
+    let col = |i: usize| ColumnInfo {
+        name: format!("c{i}"),
+        data_type: "int".into(),
+        nullable: true,
+        primary_key: false,
+        generated: None,
+    };
     let tables = (0..40)
         .map(|i| SchemaTable {
             info: TableInfo {

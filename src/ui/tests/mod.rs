@@ -93,6 +93,7 @@ pub(crate) fn query_app() -> (App, tempfile::TempDir) {
         data_type: ty.into(),
         nullable: !pk,
         primary_key: pk,
+        generated: None,
     };
     let table = |name: &str, rows: Option<i64>, is_view: bool, expanded: bool, columns: Vec<ColumnInfo>| SchemaTable {
         info: TableInfo {

@@ -127,6 +127,7 @@ mod tests {
                 data_type: "int4".into(),
                 nullable: false,
                 primary_key: true,
+                generated: None,
             }],
             details: None,
         };

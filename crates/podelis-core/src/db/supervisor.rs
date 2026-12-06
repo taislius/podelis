@@ -1068,11 +1068,13 @@ mod tests {
     }
 
     /// Giving the session up stops a stream still reading on it, and the
-    /// next run opens a new session.
+    /// next run opens a new session: not sent on it where the old one
+    /// held something (a temporary table here), now gone.
     #[cfg(feature = "sqlite")]
     #[tokio::test]
     async fn giving_the_session_up_stops_its_stream() {
         let (db, _dir) = file_db().await;
+        db.run("CREATE TEMP TABLE held (x int)", 1).await.unwrap();
         let (_, rows) = db.run_streaming(MANY_ROWS, 10).await.unwrap();
         let _rows = rows.expect("more to read");
         let after = db.clone();
@@ -1219,12 +1221,14 @@ mod tests {
     }
 
     /// A time limit counts from the statement, not from reopening a
-    /// session given up on: that run says it wasn't sent (not a time-out),
+    /// session given up on (one that held something): that run says it
+    /// wasn't sent (not a time-out),
     /// and the next runs within its limit on the new session.
     #[cfg(feature = "sqlite")]
     #[tokio::test]
     async fn a_time_limit_doesnt_count_the_reopen() {
         let (db, _dir) = file_db().await;
+        db.run("CREATE TEMP TABLE held (x int)", 1).await.unwrap();
         db.abandon_session();
         let limit = Some(Duration::from_secs(5));
         match db.run_within("SELECT 7", 1, limit).await {
@@ -1260,12 +1264,14 @@ mod tests {
     }
 
     /// A session a check reopened (nothing running) isn't one a run lands
-    /// on unsaid: the next isn't sent, saying so; once the app's said the
-    /// reconnect, runs go on.
+    /// on unsaid, where the old one held something: the next isn't sent,
+    /// saying so; once the app's said the reconnect, runs go on. One that
+    /// held nothing is as good: the run goes on there at once.
     #[cfg(feature = "sqlite")]
     #[tokio::test]
     async fn a_checks_reconnect_isnt_landed_on_unsaid() {
         let (db, _dir) = file_db().await;
+        db.run("CREATE TEMP TABLE held (x int)", 1).await.unwrap();
         db.abandon_session();
         db.check_now().await.unwrap();
         assert_eq!(db.health().borrow().reconnects, 1, "reopened by the check");
@@ -1273,10 +1279,88 @@ mod tests {
         assert!(crate::db::is_reconnected(&err), "{err:#}");
         db.run("SELECT 1", 1).await.expect("said by that run: the next goes on");
         // Said by the app instead: no run's refused.
+        db.run("CREATE TEMP TABLE held (x int)", 1).await.unwrap();
         db.abandon_session();
         db.check_now().await.unwrap();
         db.reconnect_told(db.health().borrow().reconnects);
         db.run("SELECT 1", 1).await.expect("the app said it");
+        db.abandon_session();
+        db.check_now().await.unwrap();
+        db.run("SELECT 1", 1).await.expect("it held nothing");
+    }
+
+    /// Two reconnects before the next run: what the first lost is kept
+    /// with the second's, so the run's still refused, naming it.
+    #[cfg(feature = "sqlite")]
+    #[tokio::test]
+    async fn what_an_unsaid_reconnect_lost_stays_through_the_next() {
+        let (db, _dir) = file_db().await;
+        db.run("CREATE TEMP TABLE held (x int)", 1).await.unwrap();
+        for _ in 0..2 {
+            db.abandon_session();
+            db.check_now().await.unwrap();
+        }
+        let health = db.health().borrow().clone();
+        assert_eq!(health.reconnects, 2);
+        assert_eq!(health.lost, ["temporary tables"]);
+        let err = db.run("SELECT 1", 1).await.expect_err("what was lost is said first");
+        assert!(crate::db::is_reconnected(&err), "{err:#}");
+        db.run("SELECT 1", 1).await.expect("then it runs");
+    }
+
+    /// A session given up on while a run was under way: what that run did
+    /// (a BEGIN, a write) is gone with it and wasn't kept, so the next run
+    /// isn't sent as if nothing was lost (a COMMIT of nothing).
+    #[cfg(feature = "sqlite")]
+    #[tokio::test]
+    async fn a_run_given_up_part_way_counts_as_lost() {
+        let (db, _dir) = file_db().await;
+        let slow = "CREATE TABLE big AS WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n \
+                    WHERE i < 5000000) SELECT i FROM n";
+        let running = db.clone();
+        let run = tokio::spawn(async move { running.run(slow, 1).await });
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        db.abandon_session();
+        // (Its caller hears; the query itself isn't waited for.)
+        let _ = tokio::time::timeout(Duration::from_secs(2), run).await;
+        let err = db.run("SELECT 1", 1).await.expect_err("not sent as if nothing was lost");
+        assert!(crate::db::is_reconnected(&err), "{err:#}");
+        assert!(
+            db.health().borrow().lost.iter().any(|l| l.contains("unfinished run")),
+            "{:?}",
+            db.health().borrow().lost
+        );
+        db.run("SELECT 1", 1).await.expect("then it runs");
+    }
+
+    /// A plain read given up on part-way lost nothing with its session:
+    /// the next run goes on.
+    #[cfg(feature = "sqlite")]
+    #[tokio::test]
+    async fn a_read_given_up_part_way_loses_nothing() {
+        let (db, _dir) = file_db().await;
+        let slow = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 5000000) \
+                    SELECT count(*) FROM n";
+        let running = db.clone();
+        let run = tokio::spawn(async move { running.run(slow, 1).await });
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        db.abandon_session();
+        let _ = tokio::time::timeout(Duration::from_secs(2), run).await;
+        let o = db.run("SELECT 7", 1).await.expect("nothing was lost");
+        assert_eq!(crate::db::tests::cells(&o), vec![vec![Some("7")]]);
+    }
+
+    /// Given up on while a finished SELECT's rows are still being read:
+    /// it ran, nothing of it is unknown, and the next run goes on.
+    #[cfg(feature = "sqlite")]
+    #[tokio::test]
+    async fn rows_left_unread_arent_an_unfinished_run() {
+        let (db, _dir) = file_db().await;
+        let (_, rows) = db.run_streaming(MANY_ROWS, 10).await.unwrap();
+        let _rows = rows.expect("more to read");
+        db.abandon_session();
+        let o = db.run("SELECT 7", 1).await.expect("nothing was lost");
+        assert_eq!(crate::db::tests::cells(&o), vec![vec![Some("7")]]);
     }
 
     /// A stream whose caller's gone before its turn sends nothing.

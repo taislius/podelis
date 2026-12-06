@@ -449,7 +449,7 @@ fn derived_tables(toks: &[Tok], tables: &[TableRef]) -> Vec<Derived> {
 }
 
 fn derived_column(name: String, data_type: &str) -> ColumnInfo {
-    ColumnInfo { name, data_type: data_type.to_string(), nullable: true, primary_key: false }
+    ColumnInfo { name, data_type: data_type.to_string(), nullable: true, primary_key: false, generated: None }
 }
 
 /// The output columns of a `SELECT …` body: aliases, plain column names,
@@ -557,7 +557,7 @@ mod tests {
     use super::*;
 
     fn col(name: &str, ty: &str) -> ColumnInfo {
-        ColumnInfo { name: name.into(), data_type: ty.into(), nullable: true, primary_key: false }
+        ColumnInfo { name: name.into(), data_type: ty.into(), nullable: true, primary_key: false, generated: None }
     }
 
     struct Fixture {

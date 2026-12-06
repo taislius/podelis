@@ -33,9 +33,16 @@ note = "the tried versions in CI's versions job; Aurora, TiDB, Redshift… named
 [[case]]
 id = "server.mariadb"
 what = "MariaDB: its version, ANALYZE <statement>, its classic EXPLAIN, CHECKs by table"
-mysql = "partial"
-tests = ["live_mysql", "live_mysql_details_have_check_constraints"]
-note = "the live tests run on MariaDB 11.4 in CI (experimental); ANALYZE not asserted"
+mysql = "tested"
+tests = ["live_mysql", "live_mysql_details_have_check_constraints", "live_server_support_mysql", "live_mariadb_plans_its_own_way"]
+note = "on MariaDB 11.4 in CI's versions job; live_mariadb_plans_its_own_way runs only there"
+
+[[case]]
+id = "server.balancer"
+what = "An address whose connections land on different servers (a load balancer, a cluster): a cancel and a check reach the session's own server, or say they couldn't"
+mysql = "tested"
+tests = ["live_mysql_behind_a_balancer_cancels_on_the_sessions_server"]
+note = "a round-robin HAProxy over two servers, PODELIS_TEST_MYSQL_LB_*; not in CI"
 
 [[case]]
 id = "server.proxysql"
@@ -243,10 +250,10 @@ mysql = "driver"
 
 [[case]]
 id = "run.prepared"
-what = "The user's own PREPARE / EXECUTE, server-side parameters"
-pg = "partial"
-mysql = "partial"
-note = "remembered as session state; parameters not bound by the app"
+what = "The user's own PREPARE / EXECUTE: the server binds its parameters (a prepared body's or a function's own `$1` isn't asked for), remembered as session state"
+pg = "tested"
+mysql = "tested"
+tests = ["live_the_users_prepared_statements_run", "live_a_prepared_statement_asks_for_no_parameters", "a_statements_own_placeholders_are_left_to_it"]
 
 [[case]]
 id = "run.notices"
@@ -309,10 +316,11 @@ tests = ["live_a_broken_stream_reopens_its_session_postgres", "live_a_broken_str
 
 [[case]]
 id = "results.huge_values"
-what = "Very large values (TOAST, LONGBLOB), a byte cap per cell"
-pg = "partial"
-mysql = "partial"
-note = "no cap per cell (hostile-servers.md)"
+what = "Very large values (TOAST, LONGBLOB, past MySQL's 16 MB packet) come whole, run and streamed; a window shows a value's first 64 kB, saying so, and copies it whole"
+pg = "tested"
+mysql = "tested"
+tests = ["live_huge_values_come_whole", "a_huge_cell_is_shown_cut_and_copied_whole", "a_huge_value_is_shown_cut_and_said_so"]
+note = "kept whole in memory: a result's byte budget is hostile-servers.md's plan"
 
 # ── Errors ───────────────────────────────────────────────────────────
 
@@ -321,7 +329,7 @@ id = "errors.position"
 what = "A statement's error with its SQLSTATE and position or line"
 pg = "tested"
 mysql = "tested"
-tests = ["live_postgres", "live_mysql_error_line_and_read_only"]
+tests = ["live_an_unknown_column_is_marked_where_it_is_mysql", "live_postgres", "live_mysql_error_line_and_read_only"]
 
 [[case]]
 id = "errors.words"
@@ -605,7 +613,16 @@ tests = ["live_a_temp_tables_read_is_planned_postgres", "live_postgres_ddl_of_pa
 id = "catalog.missing_kinds"
 what = "Extensions, roles, users, grants"
 pg = "no"
-mysql = "no"
+mysql = "tested"
+tests = ["live_mysql_lists_views_generated_columns_collations_and_users"]
+note = "MySQL: its accounts (where mysql.user may be read) with their grants; PostgreSQL's roles and extensions not listed yet"
+
+[[case]]
+id = "catalog.generated"
+what = "Generated columns marked virtual or stored; a database's collations (MySQL: those it uses, and what uses each)"
+pg = "tested"
+mysql = "tested"
+tests = ["live_postgres_marks_generated_columns", "live_mysql_lists_views_generated_columns_collations_and_users"]
 
 # ── Plans and activity ───────────────────────────────────────────────
 

@@ -290,7 +290,9 @@ fn the_write_modes_change_quietly_and_their_question_mark_explains_them() {
     assert!(app.notes.editor_note.is_none() && app.notes.status.is_empty(), "{screen}");
     assert_eq!((app.hits.tx_mode.y, app.panes.editor_height), (modes.y, height));
 
-    // The ? opens every mode's explanation, keeping the mode.
+    // The picker's key after them says how to open it from the keyboard;
+    // a click there opens every mode's explanation, keeping the mode.
+    assert!(screen.contains("^K x "), "{screen}");
     let screen = click(&mut app, help.x + 1, help.y);
     assert_eq!(app.popups.tx_picker, Some(TxMode::Manual));
     assert_eq!(app.connection.tx_mode, TxMode::Manual);
@@ -335,7 +337,7 @@ fn a_long_message_is_cut_beside_the_write_modes_and_opens_whole() {
     let screen = render(&mut app, 120, 30);
     // (The write mode said without its label: the message has the room.)
     let row = screen.lines().find(|l| l.contains("auto-commit")).unwrap_or_else(|| panic!("{screen}"));
-    assert!(row.contains("Refused because") && row.contains('…') && row.contains('?'), "{row}");
+    assert!(row.contains("Refused because") && row.contains('…') && row.contains("^K x"), "{row}");
     assert!(app.hits.tx_mode.width > 0 && !row.contains("the end"), "{row}");
 
     // A click opens it whole.

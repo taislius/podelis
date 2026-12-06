@@ -1,4 +1,5 @@
 use super::*;
+use crate::app::query_screen::results::view::{ROW_SHOWN, VALUE_SHOWN, pretty_value, rows_text, shown_value};
 
 #[test]
 fn visible_columns_scrolls_to_selection() {
@@ -225,6 +226,85 @@ fn pretty_value_formats_json_only() {
     assert_eq!(pretty_value("{\"a\":[1,2]}"), "{\n  \"a\": [\n    1,\n    2\n  ]\n}");
     assert_eq!(pretty_value("{not json"), "{not json");
     assert_eq!(pretty_value("plain"), "plain");
+}
+
+#[test]
+fn a_huge_value_is_shown_cut_and_said_so() {
+    let small = "{\"a\":1}";
+    assert_eq!(shown_value(small), pretty_value(small));
+    // A character across the cut isn't split; the size said is the value's.
+    let huge = format!("{}ž{}", "x".repeat(VALUE_SHOWN - 1), "y".repeat(VALUE_SHOWN));
+    let text = shown_value(&huge);
+    let (shown, said) = text.split_once("\n\n… ").unwrap();
+    assert_eq!(shown, "x".repeat(VALUE_SHOWN - 1));
+    assert_eq!(said, "cut here: 64.0 kB of 128.0 kB shown · y copies all of it");
+    // JSON that fits but whose layout wouldn't: shown as it is, whole.
+    let items = vec!["1"; VALUE_SHOWN / 4].join(",");
+    let json = format!("[{items}]");
+    assert_eq!(shown_value(&json), json);
+}
+
+/// A row's values share one window's room: each still shows its start.
+#[test]
+fn a_rows_long_values_share_the_window() {
+    let columns: Vec<String> = (0..20).map(|i| format!("c{i}")).collect();
+    let row: Vec<Option<String>> = (0..20).map(|_| Some("x".repeat(VALUE_SHOWN * 2))).collect();
+    let text = rows_text(&columns, &[row.as_slice()], true);
+    assert!(text.len() < ROW_SHOWN + VALUE_SHOWN, "{}", text.len());
+    assert!(text.lines().any(|l| l.starts_with("c19  xxx")), "every column");
+    let whole = rows_text(&columns, &[row.as_slice()], false);
+    assert!(whole.len() > 20 * VALUE_SHOWN * 2 && !whole.contains("y copies"));
+}
+
+/// A value of many short lines stays within the room once its lines are
+/// lined up under a long column name.
+#[test]
+fn a_values_many_lines_stay_within_the_room_indented() {
+    let columns = vec!["a_rather_long_column_name_here".to_string()];
+    let row = vec![Some("x\n".repeat(VALUE_SHOWN / 2 - 1))];
+    let text = rows_text(&columns, &[row.as_slice()], true);
+    assert!(text.len() < VALUE_SHOWN + 200, "{}", text.len());
+    assert!(text.contains("y copies"), "said to be cut");
+}
+
+/// A followed key's rows: cut as the pop-over shows them, whole as `y`
+/// copies them, with a heading each and "more" kept in both.
+#[test]
+fn followed_rows_are_shown_cut_and_copied_whole() {
+    use crate::app::query_screen::results::follow_fk::FollowedRows;
+    let big = Some("x".repeat(VALUE_SHOWN * 2));
+    let rows = FollowedRows { columns: vec!["note".into()], rows: vec![vec![big.clone()], vec![big]], more: true };
+    let (shown, whole) = (rows.text(true), rows.text(false));
+    assert!(shown.contains("y copies all of it") && shown.len() < 2 * VALUE_SHOWN + 400, "{}", shown.len());
+    assert!(!whole.contains("y copies") && whole.len() > 4 * VALUE_SHOWN);
+    for text in [&shown, &whole] {
+        assert!(text.starts_with("— row 1 —") && text.contains("— row 2 —"), "{}", &text[..40]);
+        assert!(text.ends_with(t!("follow.and_more")));
+    }
+    let none = FollowedRows { columns: vec!["note".into()], rows: Vec::new(), more: false };
+    assert_eq!(none.text(true), t!("follow.no_row"));
+}
+
+#[cfg(feature = "sqlite")]
+#[tokio::test]
+async fn a_huge_cell_is_shown_cut_and_copied_whole() {
+    let (mut app, _dir) = connected_app(ConnectionMode::Normal).await;
+    run_sql(&mut app, "select 1 as id, printf('%.*c', 3000000, 'x') as big").await;
+    app.focus = Focus::Results;
+    app.tab.grid.selected_col = 1;
+    app.handle_key(key(KeyCode::Enter));
+    let view = app.popups.cell_view.as_ref().unwrap();
+    assert!(view.text.len() < VALUE_SHOWN + 100 && view.text.ends_with("of 2.9 MB shown · y copies all of it"));
+    app.handle_key(key(KeyCode::Char('y')));
+    assert_eq!(app.take_clipboard().map(|c| c.len()), Some(3_000_000));
+    app.handle_key(key(KeyCode::Esc));
+    // The row's view cuts the value, and copies it whole.
+    app.handle_key(key(KeyCode::Char('x')));
+    let view = app.popups.cell_view.as_ref().unwrap();
+    assert!(view.text.starts_with("id   1\nbig  xxx") && view.text.len() < VALUE_SHOWN + 100);
+    app.handle_key(key(KeyCode::Char('y')));
+    let copied = app.take_clipboard().unwrap();
+    assert!(copied.len() > 3_000_000 && !copied.contains("y copies"));
 }
 
 #[cfg(feature = "sqlite")]
@@ -1814,4 +1894,59 @@ async fn the_export_forms_name_goes_with_its_export_only() {
     let shown = app.popups.export_form.as_ref().unwrap().name.text().to_string();
     assert!(std::path::Path::new(&shown).is_absolute(), "{shown}");
     assert_eq!(shown.matches("exports-rel").count(), 1, "{shown}");
+}
+
+/// While a query runs, the kept results can be looked at; its outcome
+/// lands in its own result, shown again when it comes.
+#[cfg(feature = "sqlite")]
+#[tokio::test]
+async fn kept_results_can_be_looked_at_while_a_query_runs() {
+    let (mut app, _dir) = connected_app(ConnectionMode::Normal).await;
+    run_sql(&mut app, "select 1 as a").await;
+    run_sql(&mut app, "select 2 as b").await;
+    app.focus = Focus::Editor;
+    app.tab.editor.set_text("select 3 as c");
+    app.handle_key(key(KeyCode::F(5)));
+    assert!(app.tab.run.executing);
+    app.focus = Focus::Results;
+    app.handle_key(key(KeyCode::Char(',')));
+    let shown = |app: &App| app.tab.grid.results.as_ref().map(|r| r.columns.clone());
+    assert_eq!(shown(&app), Some(vec!["b".to_string()]), "{}", app.notes.status);
+    app.handle_key(key(KeyCode::Char(',')));
+    assert_eq!(shown(&app), Some(vec!["a".to_string()]));
+    // A word about the run that isn't its outcome (a check's, the
+    // transaction's) leaves what's looked at.
+    let id = app.tab.run.id;
+    app.handle_db_event(DbEvent::run(id, crate::app::events::RunEvent::TxnSeen(None)));
+    assert_eq!(shown(&app), Some(vec!["a".to_string()]));
+    finish(&mut app).await;
+    assert_eq!(shown(&app), Some(vec!["c".to_string()]), "its own result, shown");
+    assert_eq!(app.tab.run_at, app.tab.runs.len() - 1);
+    // The ones looked at kept theirs.
+    app.handle_key(key(KeyCode::Char(',')));
+    assert_eq!(shown(&app), Some(vec!["b".to_string()]));
+}
+
+/// Several messages selected stay the same messages as the oldest go
+/// (past 200): both ends move with them.
+#[test]
+fn a_selection_of_messages_stays_as_old_ones_go() {
+    let (mut app, _dir) = test_app();
+    app.notes.log.clear();
+    for i in 0..200 {
+        app.log(format!("m{i}"), false);
+    }
+    app.notes.anchor = Some(150);
+    app.notes.selected = Some(152);
+    app.log("newer".into(), false);
+    app.log("newest".into(), false);
+    let range = app.selected_messages().unwrap();
+    let texts: Vec<&str> = app.notes.log[range].iter().map(|m| m.text.as_str()).collect();
+    assert_eq!(texts, ["m150", "m151", "m152"]);
+    // One that started at the oldest: its start goes with it, not onto
+    // the next.
+    app.notes.anchor = Some(0);
+    app.notes.selected = Some(3);
+    app.log("later".into(), false);
+    assert_eq!((app.notes.anchor, app.selected_messages()), (None, None));
 }

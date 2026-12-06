@@ -15,7 +15,11 @@ pub(in crate::db) async fn own_live_db(name: &str) -> Option<(Database, ConnectP
     let mut params = live_params()?;
     let server = Database::connect(params.clone()).await.expect("connect");
     // Fresh each time: a run before (one that failed) may have left it.
-    server.run(&format!("DROP DATABASE IF EXISTS {name}; CREATE DATABASE {name}"), 1).await.expect("create the test's database");
+    // In utf8mb4, as 8's default: 5.7's is latin1, which can't hold `ą`.
+    server
+        .run(&format!("DROP DATABASE IF EXISTS {name}; CREATE DATABASE {name} CHARACTER SET utf8mb4"), 1)
+        .await
+        .expect("create the test's database");
     server.close().await;
     params.database = name.to_string();
     Some((Database::connect(params.clone()).await.expect("connect"), params))
@@ -358,9 +362,17 @@ async fn live_reconnect_mysql() {
 #[tokio::test]
 async fn live_stopping_a_gone_session_is_done_mysql() {
     let Some(db) = live_db(Engine::MySql).await else { return };
+    let Some(other) = live_db(Engine::MySql).await else { return };
     let gone = i64::from(i32::MAX) - 7;
-    super::queries::cancel(&db, gone).await.unwrap();
+    // An id the server hasn't (a session gone): done.
+    super::queries::cancel(&db, crate::db::BackendId { id: gone, ..db.backend() }).await.unwrap();
     super::queries::stop_session(&db, gone, true).await.unwrap();
+    // The connection's own session, ended on the server: the KILL QUERY
+    // is sent and its "Unknown thread id" taken as done.
+    let own = db.backend();
+    other.run(&format!("KILL {}", own.id), 1).await.unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    super::queries::cancel(&db, own).await.unwrap();
 }
 
 #[tokio::test]
@@ -1135,4 +1147,91 @@ async fn live_transaction_state_after_an_error_behind_proxysql() {
     assert_eq!(db.transaction_state().await, Some(TxnState::Idle), "the server's word again");
     db.close().await;
     server.run("DROP DATABASE podelis_proxy_txn", 1).await.unwrap();
+}
+
+/// The navigator's MySQL objects beyond tables: a view, a generated
+/// column marked virtual or stored, the collations the database uses (a
+/// column's own among them, `d` saying what uses it), and the server's
+/// accounts with their grants.
+#[tokio::test]
+async fn live_mysql_lists_views_generated_columns_collations_and_users() {
+    let Some((db, _)) = own_live_db("podelis_objects").await else { return };
+    db.run(
+        "CREATE TABLE order_lines (id INT PRIMARY KEY, price INT, qty INT,
+                             total INT AS (price * qty) VIRTUAL, kept INT AS (price + 1) STORED,
+                             code VARCHAR(10) COLLATE latin1_bin);
+         CREATE VIEW dear AS SELECT id FROM order_lines WHERE price > 10;
+         DROP USER IF EXISTS 'podelis_reader'@'%', 'podelis_o''brien'@'%', 'podelis_bs\\\\'@'%';
+         CREATE USER 'podelis_reader'@'%' IDENTIFIED BY 'x';
+         CREATE USER 'podelis_o''brien'@'%' IDENTIFIED BY 'x';
+         CREATE USER 'podelis_bs\\\\'@'%' IDENTIFIED BY 'x';
+         GRANT SELECT ON podelis_objects.* TO 'podelis_reader'@'%'",
+        1,
+    )
+    .await
+    .unwrap();
+    let catalog = db.catalog(false).await.unwrap();
+    let view = catalog.iter().find(|(t, _)| t.name == "dear").expect("the view");
+    assert!(view.0.is_view);
+    let (_, columns) = catalog.iter().find(|(t, _)| t.name == "order_lines").expect("the table");
+    let generated = |name: &str| columns.iter().find(|c| c.name == name).and_then(|c| c.generated.clone());
+    assert_eq!(generated("total").as_deref(), Some("virtual"));
+    assert_eq!(generated("kept").as_deref(), Some("stored"));
+    assert_eq!(generated("price"), None);
+    assert!(columns.iter().find(|c| c.name == "id").is_some_and(|c| c.primary_key));
+
+    let objects = db.routines().await.unwrap();
+    let collation = objects.iter().find(|o| o.kind == "collation" && o.name == "latin1_bin").expect("the column's");
+    let said = db.routine_definition(collation).await.unwrap();
+    assert!(said.contains("character set latin1") && said.contains("order_lines.code"), "{said}");
+    let user = objects.iter().find(|o| o.kind == "user" && o.name == "podelis_reader@%").expect("the account");
+    assert_eq!(user.sql_name(Engine::MySql), "'podelis_reader'@'%'");
+    let grants = db.routine_definition(user).await.unwrap();
+    assert!(grants.contains("GRANT SELECT ON `podelis_objects`.*"), "{grants}");
+    // A quote in the name: quoted as SQL's strings are, whatever the mode.
+    let quoted = objects.iter().find(|o| o.kind == "user" && o.name == "podelis_o'brien@%").expect("the account");
+    assert_eq!(quoted.sql_name(Engine::MySql), "'podelis_o''brien'@'%'");
+    let grants = db.routine_definition(quoted).await.unwrap();
+    assert!(grants.contains("GRANT USAGE"), "{grants}");
+    // The database's own default (MariaDB 11.4's named in full,
+    // `utf8mb4_uca1400_ai_ci`).
+    let default = objects.iter().find(|o| o.kind == "collation" && o.name != "latin1_bin").expect("the default");
+    let said = db.routine_definition(default).await.unwrap();
+    assert!(said.contains("the default of the database podelis_objects"), "{said}");
+    // A backslash in it: quoted as the server's mode reads strings.
+    let slashed = objects.iter().find(|o| o.kind == "user" && o.name == "podelis_bs\\@%").expect("the account");
+    let grants = db.routine_definition(slashed).await.unwrap();
+    assert!(grants.contains("GRANT USAGE"), "{grants}");
+    db.run("DROP USER 'podelis_reader'@'%', 'podelis_o''brien'@'%', 'podelis_bs\\\\'@'%'", 1).await.unwrap();
+}
+
+/// Behind an address whose connections land on different servers (a load
+/// balancer, a cluster; `PODELIS_TEST_MYSQL_LB_PORT`, round-robin over
+/// two): the session's query is cancelled on its own server, and a check
+/// finds the session there, not "gone" because another server hasn't it.
+#[tokio::test]
+async fn live_mysql_behind_a_balancer_cancels_on_the_sessions_server() {
+    let Some(params) = server_params(Engine::MySql, "PODELIS_TEST_MYSQL_LB", "root") else { return };
+    let db = Database::connect(params).await.expect("connect");
+    let slow = db.clone();
+    let run = tokio::spawn(async move { slow.run("SELECT SLEEP(20)", 1).await });
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    for _ in 0..4 {
+        assert_eq!(db.own_session().await.unwrap(), Some(crate::db::activity::OwnSession::Busy));
+    }
+    let asked = std::time::Instant::now();
+    db.cancel().await.expect("the cancel reached the session's server");
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(5), run).await.expect("stopped at once");
+    assert!(asked.elapsed() < std::time::Duration::from_secs(5));
+    assert_eq!(db.run("SELECT 1", 1).await.unwrap().rows[0][0].as_deref(), Some("1"));
+    // The running-queries window: its list is the session's server's, and
+    // a query stopped from it is stopped there.
+    let slow = db.clone();
+    let run = tokio::spawn(async move { slow.run("SELECT SLEEP(20)", 1).await });
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    let own = db.activity().await.unwrap().into_iter().find(|a| a.own).expect("its own session listed");
+    let asked = std::time::Instant::now();
+    db.stop_session(own.id, false).await.expect("stopped on its server");
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(5), run).await.expect("stopped at once");
+    assert!(asked.elapsed() < std::time::Duration::from_secs(5));
 }

@@ -2,13 +2,13 @@
 source: src/ui/tests/editor.rs
 expression: "render(&mut app, 80, 20)"
 ---
-"   PODĖLIS v0.0.0     │  project  shop ▼  · connection  prod ▼                  "
+"   PODĖLIS v0.0.0     │  project:  shop  · connection:  prod                    "
 "┎ QUERY ──────┰────────────────────────────────────────────────────────────────┐"
 "┃ SQL Query 1 ┃ +                           F5 Run   F6 Statement   F7 Explain │"
 "│  1  select em                                                                │"
 "│            ┌──────────────────────────────┐                                  │"
 "│            │email        text · users     │                                  │"
-"│            │employee_id  integer · orders │     Transaction:  auto-commit  ? │"
+"│            │employee_id  integer · orders │  Transaction:  auto-commit  ^K x │"
 "└────────────│employees    table            │──────────────────────────────────┘"
 "┌ QUERY RESUL└──────────────────────────────┘──────────────────────────────────┐"
 "│ RESULT 3 rows │ MESSAGES │ QUERY PLAN │                     export ▾  menu ▾ │"

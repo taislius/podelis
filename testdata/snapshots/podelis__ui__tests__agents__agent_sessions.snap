@@ -2,11 +2,11 @@
 source: src/ui/tests/agents.rs
 expression: "render(&mut app, 120, 14)"
 ---
-"   PODĖLIS v0.0.0     │  project  shop ▼  · connection  prod ▼                                                          "
+"   PODĖLIS v0.0.0     │  project:  shop  · connection:  prod                                                            "
 "┌ NAVIGATOR ────── 3 objects ┐┎ QUERY ──────┰──────────────────────────────────────────────────────────────────────────┐"
 "│ /┌ AGENT ACTIVITY ────────────────────────────────────────────────────────────────────────────────────────────────┐n │"
 "│ ▼│ /    2 of 2 sessions                                                                                           │  │"
-"│ T│» 10-13 09:40  billing (claude-code 2.0.31)  /src/shop  shop  1 call                                            │? │"
+"│ T│» 10-13 09:40  billing (claude-code 2.0.31)  /src/shop  shop  1 call                                            │x │"
 "│  │! 10-13 09:18  claude-code 2.0.31  /src/shop  shop, prod  3 calls  1 refused · 1 dry run                        │──┘"
 "│  │                                                                                                                │──┐"
 "│  │                                                                                                                │▾ │"

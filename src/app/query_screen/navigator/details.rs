@@ -94,7 +94,7 @@ impl App {
         let Some((schema, name)) = view.create_table.clone() else { return };
         view.scroll = 0;
         if let Some(overview) = view.overview.take() {
-            view.text = overview;
+            view.set_text(overview);
             view.awaiting = None;
             return;
         }
@@ -120,11 +120,11 @@ impl App {
         let Some(view) = self.popups.cell_view.as_mut().filter(|v| v.awaiting == Some(id)) else { return };
         view.awaiting = None;
         if let Ok(Some(ddl)) = result {
-            view.text = ddl;
+            view.set_text(ddl);
             return;
         }
         if let Some(overview) = view.overview.take() {
-            view.text = overview;
+            view.set_text(overview);
         }
         // None: the server has no such table now (dropped, renamed).
         let e = result.err().unwrap_or_else(|| t!("schema.ddl_no_table").to_string());
@@ -180,7 +180,7 @@ impl App {
             SchemaNode::Table(t) => self.show_table_definition(t),
             SchemaNode::Routine(r) => {
                 if let Some(view) = &mut self.popups.cell_view {
-                    view.text = t!("navigator.loading_tables").to_string();
+                    view.set_text(t!("navigator.loading_tables").to_string());
                     view.scroll = 0;
                     // A function's: no CREATE TABLE to ask for, or to come.
                     (view.create_table, view.overview, view.awaiting) = (None, None, None);

@@ -41,19 +41,21 @@ pub(super) fn draw_app_bar(f: &mut Frame, app: &mut App, area: Rect) {
         if i > 0 {
             left.push(Span::styled(" / ", dim()));
         } else if named_project {
-            left.push(Span::styled(format!("{} ", t!("bar.project")), muted()));
+            left.push(Span::styled(format!("{}: ", t!("bar.project")), muted()));
         }
-        // The project is a switch: clicking it shows the projects.
+        // The project is a switch: clicking it shows the projects (on a
+        // shade of its own, as a button).
         if named_project && i == 0 {
             let x = area.x + Line::from(left.clone()).width() as u16;
-            let label = format!(" {crumb} ▼ ");
+            let label = format!(" {crumb} ");
             app.hits.project = clickable(area, x, &label);
             left.push(Span::styled(label, muted().bg(t.inset)));
             continue;
         }
         left.push(if i == last { Span::styled(crumb, bold(t.text)) } else { Span::styled(crumb, muted()) });
     }
-    // On the tabs, the tab's connection beside the project: a drop-down too.
+    // On the tabs, the tab's connection beside the project: a button too,
+    // its list of connections.
     app.hits.conn_menu = Rect::default();
     if app.screen == Screen::Query && named_project {
         let name = if app.tabs[app.active_tab].conn.is_some() {
@@ -61,9 +63,9 @@ pub(super) fn draw_app_bar(f: &mut Frame, app: &mut App, area: Rect) {
         } else {
             t!("bar.no_connection").to_string()
         };
-        left.push(Span::styled(format!(" · {} ", t!("bar.connection")), muted()));
+        left.push(Span::styled(format!(" · {}: ", t!("bar.connection")), muted()));
         let x = area.x + Line::from(left.clone()).width() as u16;
-        let label = format!(" {name} ▼ ");
+        let label = format!(" {name} ");
         app.hits.conn_menu = clickable(area, x, &label);
         left.push(Span::styled(label, muted().bg(t.inset)));
     }
@@ -162,6 +164,13 @@ fn connection_status(app: &App, room: usize) -> Vec<Span<'static>> {
                 None => t!("bar.checking").to_string(),
             };
             spans.push(Span::styled(format!(" · {next}"), muted()));
+            // Its key, from anywhere, where there's room (the paused words
+            // say it already; a message beside it comes first).
+            let used: usize = spans.iter().map(|s| s.content.chars().count()).sum();
+            if !paused && room >= used + 60 {
+                let key = app.keymap.short_label(Action::CheckConnection);
+                spans.push(Span::styled(format!(" · {key} {}", t!("bar.reconnect_now")), dim()));
+            }
         }
         ConnState::Degraded { .. } => spans.push(Span::styled(format!(" · {}", t!("bar.no_tables")), bold(t.warn))),
         ConnState::Ready { verified: false } => spans.push(Span::styled(format!(" · {}", t!("bar.checking")), muted())),

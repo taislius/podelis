@@ -95,7 +95,12 @@ impl Database {
         if own == SessionId::default() {
             return Ok(None);
         }
-        let sessions = on_driver!(self.0.engine, engine::queries::activity(self, false).await)?;
+        let sessions = match on_driver!(self.0.engine, engine::queries::activity(self, false).await) {
+            Ok(sessions) => sessions,
+            // No connection reached the session's server: it can't tell.
+            Err(e) if errors::is_other_server(&e) => return Ok(None),
+            Err(e) => return Err(e),
+        };
         Ok(Some(match sessions.iter().find(|a| a.id == own) {
             None => OwnSession::Gone,
             // PostgreSQL's idle (in transaction, too); MySQL's Sleep.

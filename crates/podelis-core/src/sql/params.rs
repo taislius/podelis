@@ -21,6 +21,17 @@ pub struct Param {
 /// inside strings, quoted names and comments don't count, nor do `::type`
 /// casts.
 pub fn find(text: &str, engine: Engine) -> Vec<Param> {
+    // A `BEGIN ATOMIC` body not closed (still being typed) would claim
+    // every placeholder after it: found again as if it had none.
+    match find_in(text, engine, true) {
+        (params, 0) => params,
+        _ => find_in(text, engine, false).0,
+    }
+}
+
+/// `find`, a routine's `BEGIN ATOMIC … END` body kept as one statement
+/// (`atomic`) or not; and how deep in one the text ends.
+fn find_in(text: &str, engine: Engine, atomic: bool) -> (Vec<Param>, usize) {
     let tokens = crate::language::tokenize(text, engine);
     let b = text.as_bytes();
     let mut params: Vec<Param> = Vec::new();
@@ -33,14 +44,51 @@ pub fn find(text: &str, engine: Engine) -> Vec<Param> {
     let mut questions = 0;
     // Parameters are SQL's: in another language (MongoDB's JSON,
     // `{"active":true}`) a `:` is something else.
-    let Some(dialect) = engine.dialect() else { return params };
+    let Some(dialect) = engine.dialect() else { return (params, 0) };
     let placeholders = dialect.placeholders();
     // The token right after `i`, if it touches it.
     let touching = |i: usize| tokens.get(i + 1).filter(|n| n.range.start == tokens[i].range.end);
     let is_name = |s: &str| s.bytes().next().is_some_and(|c| c.is_ascii_alphabetic() || c == b'_');
+    // The statement's first words, whose its placeholders are
+    // (`own_parameters`), and how deep in a `BEGIN ATOMIC … END` body (its
+    // `CASE … END`s too) a routine's statement is: its `;`s don't end it.
+    let mut lead: Vec<String> = Vec::new();
+    let mut own = Own::App;
+    let mut depth = 0usize;
+    let mut previous = String::new();
     for (i, tok) in tokens.iter().enumerate() {
         let word = &text[tok.range.clone()];
         match tok.kind {
+            TokenKind::Semicolon if depth == 0 => {
+                lead.clear();
+                own = Own::App;
+            }
+            TokenKind::Word => {
+                let lower = word.to_ascii_lowercase();
+                if own == Own::Routine && atomic {
+                    match lower.as_str() {
+                        "atomic" if previous == "begin" => depth += 1,
+                        "case" if depth > 0 => depth += 1,
+                        "end" if depth > 0 => depth -= 1,
+                        _ => {}
+                    }
+                }
+                if lead.len() < 4 {
+                    lead.push(lower.clone());
+                    own = own_parameters(&lead);
+                }
+                previous = lower;
+            }
+            TokenKind::Whitespace | TokenKind::Comment | TokenKind::Semicolon => {}
+            _ if lead.len() < 4 => lead.push(String::new()),
+            _ => {}
+        }
+        let dollar_number = word.len() > 1 && word.starts_with('$') && word[1..].bytes().all(|c| c.is_ascii_digit());
+        match tok.kind {
+            // A statement's own: the server binds them, not the app. A
+            // routine's are numbered (`$1`); a bare `?` in one is the app's.
+            TokenKind::Word if own != Own::App && dollar_number => {}
+            TokenKind::Punct if own == Own::Prepared && word == "?" => {}
             TokenKind::Punct if word == ":" => {
                 let Some(next) = tokens.get(i + 1) else { continue };
                 let first = b[next.range.start];
@@ -89,7 +137,32 @@ pub fn find(text: &str, engine: Engine) -> Vec<Param> {
             _ => {}
         }
     }
-    params
+    (params, depth)
+}
+
+/// Whose a statement's numbered placeholders are.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Own {
+    /// The app's to ask for and fill in.
+    App,
+    /// A `PREPARE name AS …`'s: `EXECUTE name(…)` gives them, `$1` and `?`.
+    Prepared,
+    /// A function's or a procedure's body written without quotes
+    /// (`RETURN $1 + 1`, `BEGIN ATOMIC … END`): its arguments, `$1`.
+    Routine,
+}
+
+/// Whose the placeholders are of a statement starting with `lead`
+/// (lowercased).
+fn own_parameters(lead: &[String]) -> Own {
+    let words: Vec<&str> = lead.iter().map(String::as_str).collect();
+    match words.as_slice() {
+        ["prepare", ..] => Own::Prepared,
+        ["create", "or", "replace", "function" | "procedure", ..] | ["create", "function" | "procedure", ..] => {
+            Own::Routine
+        }
+        _ => Own::App,
+    }
 }
 
 /// SQL for a typed value: `NULL` and numbers as they are, `=expr` as raw
@@ -209,6 +282,41 @@ mod tests {
         assert_eq!(names("select ?, ?", Engine::MySql), ["?1", "?2"]);
         assert_eq!(names("select '?', ?", Engine::Sqlite), ["?1"]);
         assert_eq!(names("select $1", Engine::MySql), Vec::<String>::new());
+    }
+
+    /// A prepared statement's or a function's own placeholders are the
+    /// server's to bind: not asked for, not filled in.
+    #[test]
+    fn a_statements_own_placeholders_are_left_to_it() {
+        let text = "PREPARE q(int) AS SELECT $1 + :n; EXECUTE q($1); \
+                    CREATE OR REPLACE FUNCTION f(int) RETURNS int LANGUAGE sql RETURN $1 + $2; select $2";
+        assert_eq!(names(text, Engine::Postgres), [":n", "$1", "$2"]);
+        let params = find(text, Engine::Postgres);
+        assert_eq!(params[1].ranges.len(), 1, "only EXECUTE's");
+        assert_eq!(params[2].ranges.len(), 1, "only the last select's");
+        assert_eq!(
+            names("create procedure p(int) language sql begin atomic select $1; end", Engine::Postgres),
+            Vec::<String>::new()
+        );
+        // MySQL's body is a string; a `?` of its own statement is the app's.
+        assert_eq!(names("PREPARE q FROM 'SELECT ?'; select ?", Engine::MySql), ["?1"]);
+        // A `BEGIN ATOMIC` body's `;`s (and its CASE's END) don't end the
+        // function: its `$1`s are all its own; the statement after it isn't.
+        let atomic = "create function f(int) returns int language sql begin atomic \
+                      select case when $1 > 0 then 1 end; select $1; end; select $1";
+        assert_eq!(find(atomic, Engine::Postgres).iter().map(|p| p.ranges.len()).collect::<Vec<_>>(), [1]);
+        // A bare `?` in a routine's body is the app's; a prepared
+        // statement's (DuckDB's) isn't.
+        assert_eq!(names("create function f() returns int return ?", Engine::MySql), ["?1"]);
+        #[cfg(feature = "duckdb")]
+        assert_eq!(names("prepare q as select ?; select ?", Engine::DuckDb), ["?1"]);
+        // One still being typed (no END yet) claims nothing after it.
+        let typing =
+            "create function f(int) returns int language sql begin atomic select $1;\nselect * from t where id = $2";
+        assert_eq!(names(typing, Engine::Postgres), ["$2"]);
+        // Only where a statement starts: a column named prepare isn't.
+        assert_eq!(names("select prepare from t where id = $1", Engine::Postgres), ["$1"]);
+        assert_eq!(names("create table t (id int); select $1", Engine::Postgres), ["$1"]);
     }
 
     /// Each engine finds the forms its dialect declares, and only those

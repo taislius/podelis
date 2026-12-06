@@ -125,7 +125,8 @@ impl App {
         let Some(row) = self.selected_row() else { return };
         let Some(cell) = row.get(self.tab.grid.selected_col) else { return };
         let title = results.columns[self.tab.grid.selected_col].clone();
-        let text = cell.as_deref().map_or_else(|| NULL_TEXT.to_string(), pretty_value);
+        // `y` copies the cell itself (`copy_cell`), whole.
+        let text = cell.as_deref().map_or_else(|| NULL_TEXT.to_string(), shown_value);
         self.popups.cell_view = Some(CellView::new(title, text));
     }
 
@@ -133,14 +134,8 @@ impl App {
     pub(in crate::app) fn open_record_view(&mut self) {
         let Some(results) = &self.tab.grid.results else { return };
         let Some(row) = self.selected_row() else { return };
-        let name_w = results.columns.iter().map(|c| c.chars().count()).max().unwrap_or(0).min(30);
-        let mut text = String::new();
-        for (name, cell) in results.columns.iter().zip(row) {
-            let value = cell.as_deref().map_or_else(|| NULL_TEXT.to_string(), pretty_value);
-            // Continuation lines of multi-line values line up with the first.
-            let value = value.replace('\n', &format!("\n{:w$}  ", "", w = name_w));
-            let _ = writeln!(text, "{name:<name_w$}  {value}");
-        }
+        // `y` copies it whole (`copy_record`), made then.
+        let text = rows_text(&results.columns, &[row.as_slice()], true);
         let at = self.tab.grid.table_state.selected().unwrap_or(0);
         let title = t!("record.title", n = at + 1, of = self.tab.grid.view.len());
         self.popups.cell_view = Some(CellView { record: true, ..CellView::new(title, text) });
@@ -156,6 +151,15 @@ impl App {
         self.tab.grid.table_state.select(Some(next));
         self.maybe_fetch_more();
         self.open_record_view();
+    }
+
+    /// `y` in the row view (`x`): the selected row's lines, its values
+    /// whole.
+    pub(in crate::app) fn copy_record(&mut self) {
+        let Some(results) = &self.tab.grid.results else { return };
+        let Some(row) = self.selected_row() else { return };
+        let text = rows_text(&results.columns, &[row.as_slice()], false);
+        self.copy_text(text, t!("copy.row"));
     }
 
     pub(in crate::app) fn copy_cell(&mut self) {

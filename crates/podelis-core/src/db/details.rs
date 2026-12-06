@@ -90,7 +90,8 @@ pub struct RoutineInfo {
     /// Name, with the argument types on Postgres (overloads differ by them).
     pub name: String,
     /// "function" or "procedure"; or another object kept with them:
-    /// "trigger", "sequence", "enum", "domain", "type" (composite), "event".
+    /// "trigger", "sequence", "enum", "domain", "type" (composite), "event",
+    /// "collation", "user" (a server's account).
     pub kind: String,
     /// How to look the definition up again (an oid on Postgres).
     pub(super) id: String,
@@ -109,14 +110,41 @@ impl RoutineInfo {
     /// (orders)`); anything else's quoted, with its schema.
     pub fn sql_name(&self, engine: Engine) -> String {
         match self.kind.as_str() {
-            "function" | "procedure" | "aggregate" => self.name.clone(),
+            // A collation, by name: not in a schema.
+            "function" | "procedure" | "aggregate" | "collation" => self.name.clone(),
             "trigger" => {
                 let name = self.name.rsplit_once(" (").map_or(self.name.as_str(), |(name, _)| name);
                 engine.quote_ident(name)
             }
+            // A server's account, `'app'@'%'` (its id is the user, the host
+            // and whether the server takes a backslash as an escape, apart),
+            // to copy: a quote in either doubled, a backslash too where the
+            // server reads it so.
+            "user" => {
+                let (user, host, escapes) = account_parts(&self.id);
+                account_sql(user, host, escapes)
+            }
             _ => format!("{}.{}", engine.quote_ident(&self.schema), engine.quote_ident(&self.name)),
         }
     }
+}
+
+/// An account's id as listed (the user, the host, and `e` or `n`: whether
+/// the server's strings take a backslash as an escape, apart by `\x1f`):
+/// its user, host, and that.
+pub(crate) fn account_parts(id: &str) -> (&str, &str, bool) {
+    let mut parts = id.split('\x1f');
+    (parts.next().unwrap_or_default(), parts.next().unwrap_or("%"), parts.next() != Some("n"))
+}
+
+/// An account as SQL writes it, `'user'@'host'`: a quote in either doubled,
+/// a backslash too where the server's strings take it as an escape.
+pub(crate) fn account_sql(user: &str, host: &str, escapes: bool) -> String {
+    let quoted = |s: &str| {
+        let s = if escapes { s.replace('\\', "\\\\") } else { s.to_string() };
+        format!("'{}'", s.replace('\'', "''"))
+    };
+    format!("{}@{}", quoted(user), quoted(host))
 }
 
 /// A comment the database keeps on a table or view (`column` is `None`)
@@ -302,5 +330,10 @@ mod routine_tests {
         assert_eq!(routine("function", "f(x integer)").sql_name(Engine::Postgres), "f(x integer)");
         assert_eq!(routine("trigger", "audit (orders)").sql_name(Engine::Postgres), "audit");
         assert_eq!(routine("sequence", "Tickets").sql_name(Engine::Postgres), "\"App\".\"Tickets\"");
+        let account = |id: &str| RoutineInfo { kind: "user".into(), id: id.into(), ..routine("user", "") };
+        assert_eq!(account("o'brien\x1f%\x1fe").sql_name(Engine::MySql), "'o''brien'@'%'");
+        // A backslash doubled only where the server takes it as an escape.
+        assert_eq!(account("a\\b\x1f%\x1fe").sql_name(Engine::MySql), "'a\\\\b'@'%'");
+        assert_eq!(account("a\\b\x1f%\x1fn").sql_name(Engine::MySql), "'a\\b'@'%'");
     }
 }

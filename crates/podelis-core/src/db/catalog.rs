@@ -1,6 +1,8 @@
 use super::*;
 
-/// (schema, table, column, type, nullable, "PRI" for primary key columns)
+/// (schema, table, column, type, nullable, marks): the marks are "PRI" for
+/// a primary key's column, and "virtual" or "stored" for a generated one's,
+/// apart by spaces.
 pub(super) type ColumnRow = (String, String, String, String, String, String);
 
 /// (schema, table, type, estimated rows, estimated bytes). A Postgres
@@ -17,11 +19,15 @@ impl Database {
         let mut by_table: std::collections::HashMap<(String, String), Vec<ColumnInfo>> =
             std::collections::HashMap::default();
         for (schema, table, name, data_type, nullable, key) in rows {
+            let mut marks = key.split_whitespace();
+            let primary_key = marks.clone().any(|m| m == "PRI");
+            let generated = marks.find(|m| matches!(*m, "virtual" | "stored")).map(str::to_string);
             by_table.entry((schema, table)).or_default().push(ColumnInfo {
-                primary_key: key == "PRI",
+                primary_key,
                 name,
                 data_type,
                 nullable: nullable == "YES",
+                generated,
             });
         }
         Ok(tables
@@ -72,6 +78,7 @@ impl Database {
                 data_type,
                 nullable: nullable == "YES",
                 primary_key: false,
+                generated: None,
             })
             .collect())
     }

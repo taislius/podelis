@@ -32,6 +32,8 @@ pub struct Panes {
     pub(in crate::app) drag_out: Option<(u16, u16, Instant)>,
     /// A drag selecting the plan's lines.
     pub plan_dragging: bool,
+    /// A drag over MESSAGES selecting messages.
+    pub messages_dragging: bool,
 }
 
 /// Below this width the navigator is hidden even when toggled on.

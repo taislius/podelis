@@ -283,16 +283,20 @@ fn draw_no_result(f: &mut Frame, app: &App, area: Rect) {
     } else if let Some(err) = &app.tab.run_error {
         // The link, not the SQL: nothing to fix in the editor (as the
         // error said when it came).
-        let link = app.tab.run_error_link;
-        let (said, then) = if link {
-            (t!("results.no_answer"), t!("results.no_answer_then"))
+        let (said, then) = if app.tab.run_error_cause == crate::app::ErrorCause::Link {
+            let key = app.keymap.label(crate::config::keys::Action::CheckConnection);
+            (t!("results.no_answer"), t!("results.no_answer_then", key = key, run = run))
+        } else if app.tab.run_error_cause == crate::app::ErrorCause::StoppedWaiting {
+            (t!("results.stopped_waiting"), t!("results.stopped_waiting_then", run = run))
+        } else if app.tab.run_error_cause == crate::app::ErrorCause::Reconnected {
+            (t!("results.reconnected"), t!("results.reconnected_then", run = run))
         } else {
             let then = if app.tab.error_marker.is_some() {
                 t!("results.failed_then_place")
             } else {
                 t!("results.failed_then")
             };
-            (t!("results.failed"), then)
+            (t!("results.failed"), then.to_string())
         };
         Paragraph::new(vec![
             Line::from(Span::styled(format!(" {said}"), bold(t.error))),
@@ -318,6 +322,7 @@ fn draw_messages(f: &mut Frame, app: &mut App, area: Rect) -> usize {
         return 0;
     }
     let selected = app.notes.selected;
+    let several = app.selected_messages();
     let lines: Vec<Line> = app
         .notes
         .log
@@ -328,7 +333,8 @@ fn draw_messages(f: &mut Frame, app: &mut App, area: Rect) -> usize {
                 Span::styled(format!(" {}  ", m.time), dim()),
                 Span::styled(one_line(&m.text), if m.is_error { fg(t.error) } else { fg(t.text) }),
             ]);
-            if selected == Some(i) { line.style(Style::default().bg(t.active)) } else { line }
+            let chosen = several.as_ref().map_or(selected == Some(i), |r| r.contains(&i));
+            if chosen { line.style(Style::default().bg(t.active)) } else { line }
         })
         .collect();
     // Newest at the bottom; scrolling moves up from there.
@@ -392,17 +398,18 @@ fn draw_plan_source(f: &mut Frame, app: &mut App, area: Rect) -> Rect {
 /// whether it's there.
 fn source_place(app: &App, source: &crate::app::PlanSource) -> (String, Style, bool) {
     let t = theme();
-    let lines = |first: usize| {
-        let last = first + source.sql.matches('\n').count();
+    let lines = |first: usize, last: usize| {
         if last > first {
             t!("results.lines_short", first = first + 1, last = last + 1)
         } else {
             t!("results.line_short", line = first + 1)
         }
     };
-    match source.find_in_editor(&app.tab.editor) {
-        Some((_, n)) => (lines(n), fg(t.accent).add_modifier(Modifier::UNDERLINED), true),
-        None => (t!("results.edited_since", place = lines(source.line)), fg(t.warn), false),
+    if let Some(found) = source.find_in_editor(&app.tab.editor) {
+        (lines(found.line, found.last_line), fg(t.accent).add_modifier(Modifier::UNDERLINED), true)
+    } else {
+        let was = lines(source.line, source.line + source.sql.matches('\n').count());
+        (t!("results.edited_since", place = was), fg(t.warn), false)
     }
 }
 

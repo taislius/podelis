@@ -407,6 +407,28 @@ async fn an_address_on_the_first_run_opens_a_default_project_that_keeps_the_tabs
     assert_eq!(app.tab.editor.text(), "select 'kept'");
 }
 
+/// Stopping waiting while an earlier result is looked at: the error goes
+/// on the running query's own result, not on the one browsed.
+#[cfg(feature = "sqlite")]
+#[tokio::test]
+async fn stopping_waiting_says_so_on_the_runs_own_result() {
+    let (mut app, _dir) = connected_file_app(ConnectionMode::Normal).await;
+    app.tab.editor.set_text("select 1");
+    app.open_run_for_tests(0..8);
+    app.tab.grid.results = Some(crate::db::QueryOutcome::default());
+    app.open_run_for_tests(0..8);
+    let running = app.tab.run_at;
+    app.tab.run.executing = true;
+    app.tab.run.task = Some(tokio::spawn(std::future::pending()));
+    app.show_run(running - 1);
+    app.stop_waiting();
+    assert_eq!(app.tab.run_at, running, "its own result shown again");
+    assert!(app.tab.run_error.as_ref().is_some_and(|e| e.contains("stopped waiting")));
+    assert_eq!(app.tab.run_error_cause, ErrorCause::StoppedWaiting);
+    app.show_run(running - 1);
+    assert!(app.tab.run_error.is_none() && app.tab.grid.results.is_some(), "the browsed one's untouched");
+}
+
 #[cfg(feature = "sqlite")]
 #[tokio::test]
 async fn a_cancel_the_server_cant_be_told_lets_esc_stop_waiting() {
@@ -443,10 +465,8 @@ async fn a_cancel_the_server_cant_be_told_lets_esc_stop_waiting() {
     assert!(!app.tab.run.executing && app.tab.run.task.is_none() && !app.tab.run.cancel_failed);
     assert!(app.tab.run_error.as_ref().is_some_and(|e| e.contains("stopped waiting")));
     assert!(app.connection.state.is_lost());
-    // The next run opens a new session and isn't sent on it (said so);
-    // run again, it is.
-    run_sql(&mut app, "select 7").await;
-    assert!(app.tab.run_error.as_ref().is_some_and(|e| e.contains("wasn't sent")), "{:?}", app.tab.run_error);
+    // The next run opens a new session and, the old one having held
+    // nothing (no setting, no transaction), is sent on it.
     run_sql(&mut app, "select 7").await;
     assert_eq!(app.tab.grid.results.as_ref().unwrap().rows, vec![vec![Some("7".to_string())]]);
     assert!(!app.connection.state.is_lost());
@@ -2102,11 +2122,11 @@ async fn an_sql_error_stays_one_when_the_connection_is_lost_later() {
     use crate::db::{Health, HealthState};
     let (mut app, _dir) = connected_app(ConnectionMode::Normal).await;
     run_sql(&mut app, "select * from no_such_table").await;
-    assert!(app.tab.run_error.is_some() && !app.tab.run_error_link);
+    assert!(app.tab.run_error.is_some() && app.tab.run_error_cause == ErrorCause::Sql);
     let id = app.connection.slots.active.unwrap();
     app.handle_db_event(DbEvent::conn(id, ConnEvent::Health(Health::of(HealthState::Lost("no answer".into())))));
     assert!(app.connection.state.is_lost());
-    assert!(!app.tab.run_error_link, "still the SQL's");
+    assert_eq!(app.tab.run_error_cause, ErrorCause::Sql, "still the SQL's");
 }
 
 /// `R` that brings a lost connection back says so once, whichever comes
@@ -2179,8 +2199,9 @@ async fn a_runs_own_reconnect_is_said_with_its_result() {
     assert_eq!(app.connection.reconnects_said, 0, "the run says it");
     assert_eq!(app.connection.reconnects_logged, 1, "in the connection log once");
     // The run fails (not sent on the new session, which the connection
-    // really opened): it says it, once.
+    // really opened, the old one's transaction gone): it says it, once.
     let db = app.connection.database.clone().unwrap();
+    db.run("BEGIN", 1).await.unwrap();
     db.abandon_session();
     assert!(crate::db::is_reconnected(&db.run("select 1", 1).await.unwrap_err()));
     app.tab.run.db = Some(db);
@@ -2291,4 +2312,68 @@ async fn a_result_after_a_lost_transaction_says_so() {
     app.on_query_done(outcome, None, None);
     assert!(app.notes.status.starts_with("the open transaction was lost"), "{}", app.notes.status);
     assert!(app.notes.status_is_error);
+}
+
+/// `R` answered: a run that failed for the link (no answer) has its error
+/// gone from the results, the check saying how to run it again; one the
+/// SQL failed keeps its own.
+#[test]
+fn a_check_that_answers_clears_the_links_error() {
+    let (mut app, _dir) = test_app();
+    app.tab.run_error = Some("the server doesn't answer".into());
+    app.tab.run_error_cause = ErrorCause::Link;
+    app.pinged(Ok((std::time::Duration::from_millis(3), false)));
+    assert!(app.tab.run_error.is_none() && app.tab.run_error_cause == ErrorCause::Sql);
+    assert!(said(&app).contains("The server is responding") && said(&app).contains("runs it again"), "{}", said(&app));
+    app.tab.run_error = Some("relation \"x\" does not exist".into());
+    app.pinged(Ok((std::time::Duration::from_millis(3), false)));
+    assert!(app.tab.run_error.is_some(), "the SQL's stays");
+    assert!(!said(&app).contains("runs it again"), "{}", said(&app));
+    // A kept result's, and another tab's on the connection, go too.
+    app.tab.editor.set_text("select 1");
+    app.open_run_for_tests(0..8);
+    app.tab.grid.results = Some(crate::db::QueryOutcome::default());
+    app.open_run_for_tests(0..8);
+    app.tab.run_error = Some("the server doesn't answer".into());
+    app.tab.run_error_cause = ErrorCause::Link;
+    // The failed one kept while the one before is looked at.
+    let failed = app.tab.run_at;
+    app.show_run(failed - 1);
+    app.new_tab(None, "", None);
+    app.tab.run_error = Some("the server doesn't answer".into());
+    app.tab.run_error_cause = ErrorCause::Link;
+    app.switch_tab(0);
+    // Tabs without a connection share nothing: the other's stays.
+    app.pinged(Ok((std::time::Duration::from_millis(3), false)));
+    app.switch_tab(1);
+    assert!(app.tab.run_error.is_some(), "not on this tab's connection");
+    app.switch_tab(0);
+    for meta in &mut app.tabs {
+        meta.conn = Some(crate::app::ConnId::from_test_id(1));
+    }
+    app.pinged(Ok((std::time::Duration::from_millis(3), false)));
+    app.switch_tab(1);
+    assert!(app.tab.run_error.is_none(), "the other tab's");
+    app.switch_tab(0);
+    app.show_run(failed);
+    assert!(app.tab.run_error.is_none(), "the kept result's");
+    // Stopped waiting: the query may still run there, whatever the check
+    // says now.
+    app.tab.run_error = Some("stopped waiting".into());
+    app.tab.run_error_cause = ErrorCause::StoppedWaiting;
+    app.pinged(Ok((std::time::Duration::from_millis(3), false)));
+    assert!(app.tab.run_error.is_some(), "the warning stays");
+}
+
+/// Alt+R checks (and reconnects) the connection from any pane, not only
+/// the results' `R`.
+#[cfg(feature = "sqlite")]
+#[tokio::test]
+async fn alt_r_checks_the_connection_from_the_editor() {
+    let (mut app, _dir) = connected_app(ConnectionMode::Normal).await;
+    app.focus = Focus::Editor;
+    app.tab.editor.set_text("select 1");
+    app.handle_key(KeyEvent::new(KeyCode::Char('r'), KeyModifiers::ALT));
+    assert!(app.connection.checking, "{}", said(&app));
+    assert_eq!(app.tab.editor.text(), "select 1", "nothing typed");
 }

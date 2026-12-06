@@ -87,12 +87,22 @@ pub(super) fn draw_cell_view(f: &mut Frame, app: &mut App, area: Rect) {
     // As big as the text needs, up to nearly the whole screen. Stepping
     // through tables or rows (←/→), one size for all, so it doesn't jump.
     let steps = view.browse || view.record;
-    let text_w = view.text.lines().map(|l| l.chars().count()).max().unwrap_or(0) as u16;
+    let of = (view.text.as_ptr() as usize, view.text.len());
+    let measured = match view.measured {
+        Some(m) if m.of == of => m,
+        _ => crate::app::Measured {
+            of,
+            width: view.text.lines().map(|l| l.chars().count()).max().unwrap_or(0),
+            lines: view.text.lines().count(),
+            wrapped: None,
+        },
+    };
+    let text_w = u16::try_from(measured.width).unwrap_or(u16::MAX);
     let wanted_w =
         if steps { 100 } else { text_w.max(view.title.chars().count() as u16 + 4).saturating_add(4).max(50) };
     let width = fit(wanted_w, 30, area.width.saturating_sub(8));
     // The text, its keys on a line of their own, and the frame.
-    let wanted_h = if steps { u16::MAX } else { (view.text.lines().count() as u16).saturating_add(3) };
+    let wanted_h = if steps { u16::MAX } else { u16::try_from(measured.lines).unwrap_or(u16::MAX).saturating_add(3) };
     let height = fit(wanted_h, 5, area.height.saturating_sub(4));
     // A definition from the navigator: right of it, keeping it in sight
     // (centred if there's no room there).
@@ -110,7 +120,11 @@ pub(super) fn draw_cell_view(f: &mut Frame, app: &mut App, area: Rect) {
         .constraints([Constraint::Min(0), Constraint::Length(1)])
         .areas(inner);
     let text = Paragraph::new(view.text.as_str()).wrap(Wrap { trim: false });
-    let lines = text.line_count(body.width);
+    let lines = match measured.wrapped {
+        Some((w, lines)) if w == body.width => lines,
+        _ => text.line_count(body.width),
+    };
+    view.measured = Some(crate::app::Measured { wrapped: Some((body.width, lines)), ..measured });
     view.max_scroll = u16::try_from(lines.saturating_sub(usize::from(body.height))).unwrap_or(u16::MAX);
     view.scroll = view.scroll.min(view.max_scroll);
     f.render_widget(text.scroll((view.scroll, 0)), body);

@@ -53,9 +53,8 @@ pub struct TabState {
     pub(in crate::app) runs_made: usize,
     /// Why the run shown has no result: its error…
     pub run_error: Option<String>,
-    /// …a link's (no answer, couldn't reconnect), not its SQL's: as the
-    /// error said when it came.
-    pub run_error_link: bool,
+    /// …and whose fault it is, as the error said when it came.
+    pub run_error_cause: ErrorCause,
     /// The parameters the shown result's query ran with, to run it again.
     pub(in crate::app) last_filled: Option<Filled>,
     /// Its query: running, or the last one's state. Each tab has its own,
@@ -63,6 +62,23 @@ pub struct TabState {
     pub run: Run,
     /// Vim's mode and what's typed of a command, in this tab.
     pub(in crate::app) vim: crate::app::query_screen::editor::vim::VimTab,
+}
+
+/// Whose fault a run's error is: what the results say to do about it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ErrorCause {
+    /// The statement's: fix it in the editor.
+    #[default]
+    Sql,
+    /// The link's (no answer, couldn't reconnect): check the network.
+    Link,
+    /// The link dropped and a new session is open: nothing to fix in the
+    /// SQL; whether it ran may not be known.
+    Reconnected,
+    /// Given up on without the server's word (Esc twice): the query may
+    /// still run there. A server answering again doesn't make that untrue,
+    /// so a connection check leaves it.
+    StoppedWaiting,
 }
 
 /// The statement a plan or a result was made for.
@@ -75,15 +91,12 @@ pub struct PlanSource {
     pub line: usize,
     pub at: chrono::DateTime<chrono::Local>,
     /// `find_in` for an editor version, drawn every frame.
-    found: std::cell::Cell<Option<(u64, Found)>>,
+    found: std::cell::Cell<Option<(u64, Option<Found>)>>,
     /// A script's statements, each a source of its own: split once.
     parts: std::cell::OnceCell<Vec<PlanSource>>,
     /// The engine it ran on, which says how it splits (`None`: unknown).
     engine: Option<Engine>,
 }
-
-/// Where a statement is in the text: a byte offset and a line.
-type Found = Option<(usize, usize)>;
 
 impl PlanSource {
     /// For `sql`, on editor line `line`, made now.
@@ -129,7 +142,7 @@ impl PlanSource {
     }
 
     /// `find_in` the editor's text, worked out again only once it changed.
-    pub fn find_in_editor(&self, editor: &TextEditor) -> Option<(usize, usize)> {
+    pub fn find_in_editor(&self, editor: &TextEditor) -> Option<Found> {
         if let Some((version, found)) = self.found.get()
             && version == editor.version()
         {
@@ -141,22 +154,109 @@ impl PlanSource {
     }
 
     /// Where the statement is in `text` now: the copy nearest the line it
-    /// was on (lines above it may have come or gone), as a byte offset and
-    /// line. `None` once it's been edited away.
-    pub fn find_in(&self, text: &str) -> Option<(usize, usize)> {
-        if self.sql.is_empty() {
+    /// was on (lines above it may have come or gone), laid out maybe
+    /// otherwise (its line breaks and indents). `None` once it's been
+    /// edited.
+    pub fn find_in(&self, text: &str) -> Option<Found> {
+        let sql = self.sql.trim();
+        let first = sql.split_whitespace().next()?;
+        let nearest = |at: &mut dyn Iterator<Item = (usize, usize)>| {
+            let mut line = 0;
+            let mut counted = 0;
+            at.map(|(start, len)| {
+                line += text[counted..start].matches('\n').count();
+                counted = start;
+                let end = start + len;
+                Found { start, end, line, last_line: line + text[start..end].matches('\n').count() }
+            })
+            .min_by_key(|f| f.line.abs_diff(self.line))
+        };
+        // As it was written, the quick way; else laid out otherwise, tried
+        // only where its first word is (a long script has its first
+        // character everywhere).
+        nearest(&mut text.match_indices(sql).map(|(start, _)| (start, sql.len()))).or_else(|| {
+            nearest(&mut text.match_indices(first).filter_map(|(start, _)| {
+                // A backslash escapes in a MySQL string, not in a
+                // standard one (PostgreSQL's 'C:\'): both tried.
+                let rest = &text[start..];
+                Some((start, laid_out_as(sql, rest, true).or_else(|| laid_out_as(sql, rest, false))?))
+            }))
+        })
+    }
+}
+
+/// How long `sql` is at the start of `text`, laid out maybe otherwise:
+/// the same characters, a run of whitespace (a line break, an indent)
+/// wherever it has one and nowhere else; inside quotes (a string, a quoted
+/// name) every character as it was, a backslash escaping the next one if
+/// `escapes`. `None` if it isn't there.
+fn laid_out_as(sql: &str, text: &str, escapes: bool) -> Option<usize> {
+    /// Where the statement's text is: in code, a quote (and right after a
+    /// backslash in one), or a comment.
+    #[derive(Clone, Copy, PartialEq)]
+    enum In {
+        Code,
+        Quote(char),
+        Escaped(char),
+        LineComment,
+        BlockComment,
+    }
+    let (mut want, mut have) = (sql.chars().peekable(), text.char_indices().peekable());
+    let mut at = In::Code;
+    let mut previous = ' ';
+    while let Some(c) = want.next() {
+        let next = want.peek().copied();
+        let was = at;
+        at = match at {
+            In::Code if matches!(c, '\'' | '"' | '`') => In::Quote(c),
+            In::Code if c == '-' && next == Some('-') => In::LineComment,
+            In::Code if c == '/' && next == Some('*') => In::BlockComment,
+            // A doubled quote leaves and comes back in.
+            In::Quote(q) if c == q => In::Code,
+            In::Quote(q) if escapes && c == '\\' => In::Escaped(q),
+            In::Escaped(q) => In::Quote(q),
+            In::LineComment if c == '\n' => In::Code,
+            In::BlockComment if previous == '*' && c == '/' => In::Code,
+            other => other,
+        };
+        previous = c;
+        // Spaces inside a quote are its own; elsewhere (comments too) any
+        // run of them may be laid out otherwise, but a line comment's end
+        // stays a line's end.
+        if c.is_whitespace() && !matches!(was, In::Quote(_) | In::Escaped(_)) {
+            let mut ends_comment = was == In::LineComment && c == '\n';
+            while let Some(w) = want.next_if(|w| w.is_whitespace() && !(at == In::LineComment && *w == '\n')) {
+                ends_comment |= at == In::LineComment && w == '\n';
+            }
+            let mut run = String::new();
+            // (In a line comment both stop at its end, the line break
+            // compared on its own next.)
+            while let Some((_, h)) = have.next_if(|(_, h)| h.is_whitespace() && !(at == In::LineComment && *h == '\n'))
+            {
+                run.push(h);
+            }
+            // Spaces ending a line comment may be gone (or come) with its
+            // line break.
+            let trailing =
+                at == In::LineComment && want.peek() == Some(&'\n') && have.peek().is_none_or(|(_, h)| *h == '\n');
+            if (run.is_empty() && !trailing) || (ends_comment && !run.contains('\n')) {
+                return None;
+            }
+        } else if have.next()?.1 != c {
             return None;
         }
-        let mut line = 0;
-        let mut counted = 0;
-        text.match_indices(self.sql.as_str())
-            .map(|(at, _)| {
-                line += text[counted..at].matches('\n').count();
-                counted = at;
-                (at, line)
-            })
-            .min_by_key(|&(_, l)| l.abs_diff(self.line))
     }
+    Some(have.peek().map_or(text.len(), |(i, _)| *i))
+}
+
+/// Where a result's statement is in the editor now (`PlanSource::find_in`):
+/// its bytes and its first and last lines (from 0).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Found {
+    pub start: usize,
+    pub end: usize,
+    pub line: usize,
+    pub last_line: usize,
 }
 
 fn swap_tab(app: &mut App, state: &mut TabState) {

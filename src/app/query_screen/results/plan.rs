@@ -151,12 +151,12 @@ impl App {
     /// it's still there; `what` names it, `again` says how to redo it.
     pub(in crate::app) fn go_to_source(&mut self, source: &PlanSource, what: &str, again: &str) {
         let text = self.tab.editor.text();
-        let Some((offset, line)) = source.find_in(&text) else {
+        let Some(found) = source.find_in(&text) else {
             return self.set_status(t!("plan.gone", what = what), true);
         };
         let ed = &mut self.tab.editor;
-        let start = ed.pos_of_offset(offset);
-        let end = ed.pos_of_offset(offset + source.sql.len());
+        let start = ed.pos_of_offset(found.start);
+        let end = ed.pos_of_offset(found.end);
         // The cursor at its start (so the view starts there), the rest selected.
         ed.set_cursor(start);
         ed.set_anchor(Some(end));
@@ -164,11 +164,10 @@ impl App {
         self.popups.completion = None;
         // Zoomed, the editor is what's shown now.
         self.focus = Focus::Editor;
-        let last = line + source.sql.matches('\n').count();
-        let lines = if last > line {
-            t!("results.lines", first = line + 1, last = last + 1)
+        let lines = if found.last_line > found.line {
+            t!("results.lines", first = found.line + 1, last = found.last_line + 1)
         } else {
-            t!("results.line", line = line + 1)
+            t!("results.line", line = found.line + 1)
         };
         self.set_status(format!("{what}, {lines} ({again})"), false);
     }
@@ -182,6 +181,9 @@ impl App {
             let lead = selected.len() - selected.trim_start().len();
             (a + lead, selected.trim().trim_end_matches(';').trim())
         } else {
+            if self.cursor_on_empty_line() {
+                return None;
+            }
             let s = crate::language::statement_at(&text, self.tab.editor.cursor_offset(), self.engine())?;
             (s.as_ptr() as usize - text.as_ptr() as usize, s)
         };

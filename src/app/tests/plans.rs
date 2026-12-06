@@ -69,11 +69,41 @@ fn a_plan_remembers_its_statement_and_time() {
 
 #[test]
 fn the_statement_to_explain_and_its_line() {
+    let at_of = |source: &PlanSource, text: &str| source.find_in(text).map(|f| (f.start, f.end, f.line, f.last_line));
     let (mut app, _dir) = test_app();
     app.tab.editor.set_text("select 1;\n\n  select *\n  from t;\nselect 3");
     app.tab.editor.set_cursor((3, 3));
     assert_eq!(app.statement_to_explain(), Some(("select *\n  from t".to_string(), 2)));
     let source = PlanSource::new("select 3".into(), false, 4);
-    assert_eq!(source.find_in("select 3\nx\nx\nx\nselect 3\nselect 3"), Some((15, 4)), "the copy nearest line 5");
-    assert_eq!(source.find_in("select 4"), None);
+    let at = |text: &str| source.find_in(text).map(|f| (f.start, f.end, f.line, f.last_line));
+    assert_eq!(at("select 3\nx\nx\nx\nselect 3\nselect 3"), Some((15, 23, 4, 4)), "the copy nearest line 5");
+    assert_eq!(at("select 4"), None);
+    // Laid out again (its line breaks and indents), it's still there; its
+    // words changed, or joined, it isn't.
+    let source = PlanSource::new("select *\n  from t\n where id = 1".into(), false, 2);
+    assert_eq!(at_of(&source, "-- x\nselect * from t where id = 1;"), Some((5, 33, 1, 1)));
+    assert_eq!(at_of(&source, "select *\nfrom   t\nwhere\n  id = 1"), Some((0, 32, 0, 3)));
+    assert_eq!(at_of(&source, "select * from t where id = 2"), None);
+    assert_eq!(at_of(&source, "select * from t where id=1"), None);
+    assert_eq!(at_of(&source, "select * fromt where id = 1"), None);
+    // Inside quotes, spaces are the string's own.
+    let quoted = PlanSource::new("select * from t where name = 'a  b'".into(), false, 0);
+    assert!(at_of(&quoted, "select *\nfrom t where name = 'a  b'").is_some());
+    assert_eq!(at_of(&quoted, "select * from t where name = 'a b'"), None);
+    // A quote in a comment, or one escaped in a string, isn't a string's
+    // start or end; a line comment's end stays a line's end.
+    let commented = PlanSource::new("select 1 -- don't\nfrom t".into(), false, 0);
+    assert!(at_of(&commented, "select 1  -- don't\n    from t").is_some());
+    assert_eq!(at_of(&commented, "select 1 -- don't from t"), None);
+    // Spaces before a comment's line break.
+    let spaced = PlanSource::new("select 1 -- note \nfrom t".into(), false, 0);
+    assert!(at_of(&spaced, "select 1 -- note \nfrom t").is_some());
+    assert!(at_of(&spaced, "select 1   -- note\n  from t").is_some());
+    let escaped = PlanSource::new("select 'it\\'s'  from t".into(), false, 0);
+    assert!(at_of(&escaped, "select 'it\\'s'\nfrom t").is_some());
+    // A standard string's backslash is its own (PostgreSQL's 'C:\'): the
+    // quote after it ends the string.
+    let path = PlanSource::new("select 'C:\\' as p,  'a  b' from t".into(), false, 0);
+    assert!(at_of(&path, "select 'C:\\' as p,\n  'a  b'\nfrom t").is_some());
+    assert_eq!(at_of(&path, "select 'C:\\' as p, 'a b' from t"), None);
 }

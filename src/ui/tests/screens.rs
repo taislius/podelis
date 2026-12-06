@@ -240,12 +240,12 @@ fn the_connection_form_says_its_keys_and_unsaved_changes() {
 /// window after them), or the project's connections for this tab (with its
 /// databases and the connections window after them), hanging under it.
 #[test]
-fn the_top_bar_has_the_project_and_the_connection_as_drop_downs() {
+fn the_top_bar_has_the_project_and_the_connection_as_buttons() {
     use crate::app::commands::Command;
     let (mut app, _dir) = query_app();
     let screen = render(&mut app, 120, 24);
     let top = screen.lines().next().unwrap();
-    assert!(top.contains("project") && top.contains("connection") && top.matches('▼').count() == 2, "{top}");
+    assert!(top.contains("project:  shop ") && top.contains("connection:  prod ") && !top.contains('▼'), "{top}");
     let conn = app.hits.conn_menu;
     assert!(conn.width > 0);
     // A click on it, as the mouse does.

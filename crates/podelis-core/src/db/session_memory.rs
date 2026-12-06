@@ -17,6 +17,9 @@ pub struct SessionMemory {
     pub temporary_tables: bool,
     /// Statements were prepared.
     pub prepared: bool,
+    /// A run was under way when the session was given up: what it did (a
+    /// `BEGIN`, a `SET`, a write) isn't known, nor kept.
+    pub unfinished: bool,
 }
 
 /// One change to the session.
@@ -56,7 +59,7 @@ impl SessionMemory {
 
     #[cfg(test)]
     pub fn is_empty(&self) -> bool {
-        self.settings.is_empty() && !self.temporary_tables && !self.prepared
+        self.settings.is_empty() && !self.temporary_tables && !self.prepared && !self.unfinished
     }
 
     /// What the session had that a new one hasn't, as it's said.
@@ -67,6 +70,9 @@ impl SessionMemory {
         }
         if self.prepared {
             lost.push("prepared statements".to_string());
+        }
+        if self.unfinished {
+            lost.push("what the unfinished run did".to_string());
         }
         lost
     }

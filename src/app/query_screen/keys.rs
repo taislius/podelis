@@ -324,6 +324,8 @@ impl App {
                     "sequence" => t!("kind.sequence"),
                     "event" => t!("kind.event"),
                     "enum" | "domain" | "type" => t!("kind.type"),
+                    "collation" => t!("kind.collation"),
+                    "user" => t!("kind.user"),
                     _ => t!("kind.routine"),
                 };
                 (routine.sql_name(engine), kind)

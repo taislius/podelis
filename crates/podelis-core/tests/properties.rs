@@ -155,7 +155,7 @@ proptest! {
 
     #[test]
     fn completion_never_panics(text in sqlish(), engine in engine(), at in 0usize..400) {
-        let columns = vec![ColumnInfo { name: "id".into(), data_type: "int".into(), nullable: false, primary_key: true }];
+        let columns = vec![ColumnInfo { name: "id".into(), data_type: "int".into(), nullable: false, primary_key: true, generated: None }];
         let tables = [TableRef { schema: "public", name: "users", columns: &columns }];
         let mut cursor = at.min(text.len());
         while !text.is_char_boundary(cursor) {

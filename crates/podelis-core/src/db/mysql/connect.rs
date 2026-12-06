@@ -38,7 +38,7 @@ pub(in crate::db) async fn connect(params: &ConnectParams, host: &str, port: u16
     }
     let read_only = params.read_only;
     let pool = MySqlPoolOptions::new()
-        .max_connections(3)
+        .max_connections(POOL_SIZE)
         .acquire_timeout(CONNECT_TIMEOUT)
         // Not kept idle long: a link that died while one waited in the pool
         // (a VPN, a laptop's sleep, a NAT's timeout) would hold up a `d` or a
@@ -118,13 +118,198 @@ fn unreachable(opts: &MySqlConnectOptions, why: &str) -> anyhow::Error {
 /// address: its query is stopped by ending the session instead.
 pub(in crate::db) async fn backend_id(c: &mut PoolConnection<MySql>) -> Result<crate::db::BackendId> {
     if let Some(id) = proxysql_session_id(c).await {
-        return Ok(crate::db::BackendId { id, ended_to_cancel: true });
+        return Ok(crate::db::BackendId { id, ended_to_cancel: true, server: None });
+    }
+    // Its server too, where the server says (a MySQL-wire one may not),
+    // asked twice: a proxy that sends each statement to a server of its
+    // choosing (a read/write split: MaxScale's, Vitess) can answer from
+    // another each time, and then no server is the session's to match.
+    // Without one, a cancel goes over any connection, as before.
+    let read = async |c: &mut PoolConnection<MySql>| sqlx::query_as::<_, (u64, String)>(SERVER_AND_ID).fetch_one(&mut **c).await;
+    if let Ok((id, server)) = read(c).await {
+        let again = read(c).await.ok().map(|(_, s)| s);
+        let server = (again.as_deref() == Some(server.as_str())).then(|| server_mark(&server));
+        return Ok(crate::db::BackendId { id: id as i64, ended_to_cancel: false, server });
     }
     let id: u64 = sqlx::query_scalar("SELECT CONNECTION_ID()")
         .fetch_one(&mut **c)
         .await
         .context("failed to read connection id")?;
     Ok((id as i64).into())
+}
+
+/// The session's id, and what names its server (`server_mark`).
+const SERVER_AND_ID: &str =
+    "SELECT CONNECTION_ID(), CAST(CONCAT_WS('/', @@server_id, @@hostname, @@port) AS CHAR)";
+
+/// What names a server, as a number to compare: its id, host name and
+/// port, which differ between the servers behind one address.
+pub(super) fn server_mark(named: &str) -> u64 {
+    use std::hash::{Hash as _, Hasher as _};
+    let mut hasher = std::hash::DefaultHasher::new();
+    named.hash(&mut hasher);
+    hasher.finish()
+}
+
+/// A connection that reaches `server` (a session's, `BackendId::server`,
+/// read with its id): the pool's, else (connections to the address land
+/// on different servers: a load balancer, a cluster) one of its own, tried
+/// a few times within `CONNECT_TIMEOUT` in all. `None` if none did. A
+/// server that isn't known: the pool's.
+pub(super) async fn on_server(db: &Database, server: Option<u64>) -> Result<Option<SameServer>> {
+    let Pool::MySql(p) = &db.0.pool else { unreachable!("engine matches pool") };
+    let mut pooled = p.acquire().await?;
+    let Some(want) = server else { return Ok(Some(SameServer::Pooled(pooled))) };
+    // What the tries met: another server (the address spreads them), or
+    // only failures (the link's, said as such: not a load balancer's).
+    let mut other = false;
+    let mut failed: Option<anyhow::Error> = None;
+    let mut seen = |reached: Result<u64>| match reached {
+        Ok(mark) if mark == want => true,
+        Ok(_) => {
+            other = true;
+            false
+        }
+        Err(e) => {
+            failed = Some(e);
+            false
+        }
+    };
+    // One that can't say, half dead after a dropped link, is let go; and
+    // the pool's others and the one kept, idle as long, are passed by for
+    // new connections (each would hold the ask up as long).
+    let asked = server_of(&mut pooled).await;
+    let dead = asked.is_err();
+    if seen(asked) {
+        return Ok(Some(SameServer::Pooled(pooled)));
+    }
+    if dead {
+        drop(pooled.detach());
+    } else {
+        // The pool's others (it keeps them a while, so the next check finds
+        // the one on that server again without a new login), each held
+        // while the next is tried; then the one kept.
+        let mut held = vec![pooled];
+        let mut dead = false;
+        loop {
+            // An idle one, else a new one while the pool has room (the
+            // session's is one of its connections): not waited for long.
+            let mut next = match p.try_acquire() {
+                Some(next) => next,
+                None if p.size() < POOL_SIZE => match tokio::time::timeout(ASK_WITHIN, p.acquire()).await {
+                    Ok(Ok(next)) => next,
+                    _ => break,
+                },
+                None => break,
+            };
+            let asked = server_of(&mut next).await;
+            if asked.is_err() {
+                dead = true;
+            }
+            if seen(asked) {
+                return Ok(Some(SameServer::Pooled(next)));
+            }
+            if dead {
+                drop(next.detach());
+                break;
+            }
+            held.push(next);
+        }
+        drop(held);
+        // The one found last time, kept: if not idle too long (a link
+        // dropped meanwhile would hold the ask up), and still on that
+        // server.
+        let kept = db.0.kept.lock().ok().and_then(|mut k| k.take()).and_then(|k| k.downcast::<Kept>().ok());
+        if let Some(kept) = kept.filter(|_| !dead) {
+            let Kept { server, mut conn, since } = *kept;
+            if server == want && since.elapsed() < POOL_IDLE && seen(server_of(&mut conn).await) {
+                return Ok(Some(SameServer::Own(conn)));
+            }
+        }
+    }
+    tracing::debug!("mysql: no pool connection reached the session's server");
+    let options = p.connect_options();
+    let deadline = tokio::time::Instant::now() + CONNECT_TIMEOUT;
+    use sqlx::Connection as _;
+    for _ in 0..OTHER_SERVER_TRIES {
+        // One that fails (a server restarting, full) is skipped: the next
+        // may reach the one wanted.
+        let own = tokio::time::timeout_at(deadline, sqlx::MySqlConnection::connect_with(&options)).await;
+        let mut own = match own {
+            Ok(Ok(own)) => own,
+            Ok(Err(e)) => {
+                seen(Err(e.into()));
+                continue;
+            }
+            Err(_) => break,
+        };
+        if seen(server_of(&mut own).await) {
+            return Ok(Some(SameServer::Own(own)));
+        }
+        let _ = own.close().await;
+    }
+    match (other, failed) {
+        // Another server answered: the address spreads its connections.
+        (true, _) => Ok(None),
+        (false, Some(e)) => Err(e.context("couldn't reach the session's server")),
+        (false, None) => Err(crate::db::unreachable_at(&crate::db::address_text(options.get_host(), options.get_port()), "no answer")),
+    }
+}
+
+/// How long one connection's asked which server it's on: a live one
+/// answers a trivial query well within it, even far away.
+const ASK_WITHIN: Duration = Duration::from_secs(1);
+
+/// The pool's connections: the session's, and room for a cancel or a check
+/// beside it (each idle one is one more to find dead after a dropped link).
+const POOL_SIZE: u32 = 3;
+
+/// How many connections of its own are tried for a session's server.
+const OTHER_SERVER_TRIES: usize = 8;
+
+/// Which server `c` is on, asked within `ASK_WITHIN`.
+async fn server_of(c: &mut sqlx::MySqlConnection) -> Result<u64> {
+    let asked = tokio::time::timeout(ASK_WITHIN, sqlx::query_as::<_, (u64, String)>(SERVER_AND_ID).fetch_one(&mut *c));
+    let (_, server) = asked.await.map_err(|_| anyhow::anyhow!("no answer in {} s", ASK_WITHIN.as_secs()))??;
+    Ok(server_mark(&server))
+}
+
+/// A connection of its own on a session's server, kept beside the pool.
+struct Kept {
+    server: u64,
+    conn: sqlx::MySqlConnection,
+    /// When it was kept.
+    since: std::time::Instant,
+}
+
+/// A connection on the session's server (`on_server`).
+pub(super) enum SameServer {
+    Pooled(PoolConnection<MySql>),
+    Own(sqlx::MySqlConnection),
+}
+
+impl SameServer {
+    pub(super) fn conn(&mut self) -> &mut sqlx::MySqlConnection {
+        match self {
+            SameServer::Pooled(c) => c,
+            SameServer::Own(c) => c,
+        }
+    }
+
+    /// Done with it: the pool's back in the pool; one of its own kept
+    /// beside it for the next time (`server`'s), the one kept before closed.
+    pub(super) async fn done(self, db: &Database, server: Option<u64>) {
+        use sqlx::Connection as _;
+        let SameServer::Own(conn) = self else { return };
+        let Some(server) = server else {
+            let _ = conn.close().await;
+            return;
+        };
+        let before = db.0.kept.lock().ok().and_then(|mut k| k.replace(Box::new(Kept { server, conn, since: std::time::Instant::now() })));
+        if let Some(before) = before.and_then(|b| b.downcast::<Kept>().ok()) {
+            let _ = before.conn.close().await;
+        }
+    }
 }
 
 /// ProxySQL's id for this session, if it's ProxySQL that answers: it says

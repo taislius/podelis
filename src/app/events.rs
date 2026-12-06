@@ -246,15 +246,23 @@ impl App {
     }
 
     fn apply_run_event(&mut self, event: RunEvent) {
+        // What lands in the result (its outcome, its rows): in its own,
+        // shown again; a check's or a cancel's word leaves what's shown.
+        if matches!(event, RunEvent::QueryDone(..) | RunEvent::QueryFailed { .. } | RunEvent::MoreRows { .. }) {
+            self.show_running_result();
+        }
+        if matches!(event, RunEvent::QueryDone(..) | RunEvent::QueryFailed { .. }) {
+            self.tab.run.slot = None;
+        }
         match event {
             RunEvent::QueryDone(outcome, txn, stream) => {
                 self.on_query_done(outcome, txn, stream);
                 self.run_queued_plan();
             }
-            RunEvent::QueryFailed { message, position, txn, missing_feature, link } => {
+            RunEvent::QueryFailed { message, position, txn, missing_feature, cause } => {
                 self.tab.run.missing_feature = missing_feature;
                 self.on_query_failed(&message, position, txn);
-                self.tab.run_error_link = link && self.tab.run_error.is_some();
+                self.tab.run_error_cause = if self.tab.run_error.is_some() { cause } else { ErrorCause::Sql };
                 self.drop_queued_plan();
             }
             RunEvent::MoreRows { page, shown } => self.append_rows(page, shown),
@@ -1002,8 +1010,9 @@ pub(super) enum RunEvent {
         position: Option<ErrorPos>,
         txn: Option<TxnState>,
         missing_feature: bool,
-        /// The link's fault (no answer, couldn't reconnect), not the SQL's.
-        link: bool,
+        /// Whose fault: the link's (no answer, couldn't reconnect), a
+        /// reconnect's, or the SQL's.
+        cause: ErrorCause,
     },
     CancelFailed {
         message: String,
@@ -1202,7 +1211,7 @@ mod event_identity_tests {
                 position: None,
                 txn: None,
                 missing_feature: false,
-                link: false,
+                cause: crate::app::ErrorCause::Sql,
             },
         );
 

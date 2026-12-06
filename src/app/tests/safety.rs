@@ -275,7 +275,8 @@ async fn f7_on_mysql_is_the_classic_table_whatever_explain_format_says() {
     run_sql(&mut app, "create temporary table rp (x int); insert into rp values (1)").await;
     let db = app.connection.database.clone().unwrap();
     let version: Vec<u32> = db.version().split(|c: char| !c.is_ascii_digit()).take(3).flat_map(str::parse).collect();
-    if version >= vec![8, 0, 32] {
+    // MySQL's (MariaDB's numbers are its own, and it has no such setting).
+    if version >= vec![8, 0, 32] && !db.version().contains("MariaDB") {
         db.run("set session explain_format = tree", 1).await.expect("the setting exists from 8.0.32");
     }
     for statement in ["select x from rp where x = 1", "update rp set x = 2"] {

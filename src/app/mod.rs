@@ -33,7 +33,7 @@ pub use query_screen::overlay::Overlay;
 pub use query_screen::params::ParamForm;
 pub use query_screen::results::grid::ResultGrid;
 pub use query_screen::sandbox::Sandbox;
-pub use query_screen::tabs::{PlanSource, TabState};
+pub use query_screen::tabs::{ErrorCause, PlanSource, TabState};
 pub use query_screen::tabs::{TabMeta, TabPrompt, TabPromptKind};
 // For the UI's tests, which draw a review or a sandbox of their own.
 #[cfg(test)]
@@ -70,13 +70,13 @@ pub use manager::connections::{ConnectField, ConnectForm, SAVE_KEY, TEST_KEY, ct
 pub use query_screen::navigator::details::{SchemaNode, SchemaPanel, SchemaSection, SchemaSort, SchemaTable};
 pub use query_screen::results::view::CellEdit;
 pub use query_screen::results::view::{NULL_TEXT, display_prefix, format_elapsed, visible_columns};
-use query_screen::results::view::{column_widths, compute_view, one_line, pretty_value, widen_columns};
+use query_screen::results::view::{column_widths, compute_view, one_line, rows_text, shown_value, widen_columns};
 pub use query_screen::review::TxMode;
 pub use query_screen::{Dest, Format, Run, RunPurpose};
 pub use session::ConnState;
 #[cfg(test)]
 pub use session::Splash;
-pub use windows::cell::CellView;
+pub use windows::cell::{CellView, Measured};
 
 /// What has the keys. Projects, Connections and Connect are the three
 /// panes of one screen for managing projects and connections.
@@ -719,8 +719,10 @@ impl App {
         self.notes.log.push(Message { time, text, is_error, at: None });
         if self.notes.log.len() > 200 {
             self.notes.log.remove(0);
-            // The selected one stays selected (or goes with the oldest).
+            // The selected ones stay selected (or go with the oldest): both
+            // ends of several move with them.
             self.notes.selected = self.notes.selected.and_then(|i| i.checked_sub(1));
+            self.notes.anchor = self.notes.anchor.and_then(|i| i.checked_sub(1));
         }
     }
 

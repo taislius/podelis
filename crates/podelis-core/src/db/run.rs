@@ -59,7 +59,12 @@ async fn serve_stream(
 ) -> Option<(anyhow::Error, oneshot::Sender<Result<FirstPage>>)> {
     let mut columns = None;
     let mut rows = Vec::new();
-    let done = match read_page(db, &mut stream, page, &mut columns, &mut rows).await {
+    // On its way (its caller says so, for one that may change something)
+    // until its first rows come: then it's been run, what's left is
+    // reading them.
+    let first = read_page(db, &mut stream, page, &mut columns, &mut rows).await;
+    db.0.in_flight.store(false, Ordering::SeqCst);
+    let done = match first {
         Ok(done) => done,
         Err(e) => return Some((e, first_tx)),
     };
@@ -262,13 +267,8 @@ impl Database {
         // A session given up on: a new one, and this isn't sent.
         let db = self.clone();
         // Nor on a new session a check opened that nobody was told of.
-        let renewed = self
-            .with_session(move |session| {
-                Box::pin(
-                    async move { Ok::<_, anyhow::Error>(db.renew_if_stale(session).await? | db.reconnect_untold()) },
-                )
-            })
-            .await??;
+        let renewed =
+            self.with_session(move |session| Box::pin(async move { db.renewed_with_loss(session).await })).await??;
         if renewed {
             return Err(not_sent());
         }
@@ -313,6 +313,8 @@ impl Database {
                         // Podėlis's own statements' notices aren't this run's.
                         drop(engine::driver::take_notices(c));
                         let mut end = StreamEnd::default();
+                        // Only reads: nothing to lose if given up on.
+                        db.0.in_flight.store(db.may_change(&sql_owned), Ordering::SeqCst);
                         let rows = engine::driver::fetch(c, sql_owned);
                         let failed = serve_stream(rows, page, first_tx, req_rx, &broke, &db, &mut end).await;
                         // The cancelled query's error isn't the next run's.
@@ -431,7 +433,7 @@ impl Database {
         // A session given up on: a new one, and this isn't sent. Nor on one
         // a check opened that nobody was told of yet.
         self.0.supervisor.set_sent();
-        if self.renew_if_stale(session).await? | self.reconnect_untold() {
+        if self.renewed_with_loss(session).await? {
             return Err(not_sent());
         }
         self.clear_interrupt();
@@ -447,6 +449,9 @@ impl Database {
         // What Podėlis's own statements on the session left (a catalog read,
         // a check) isn't this run's to show.
         drop(session.take_notices());
+        // On its way, until its answer's in (a session given up on meanwhile
+        // has lost what it did: `abandon_session`). Only reads: nothing.
+        self.0.in_flight.store(self.may_change(&sent), Ordering::SeqCst);
         let result = match copy_out {
             // (Only PostgreSQL's: `typed_copy` says no elsewhere.)
             #[cfg(feature = "postgres")]
@@ -456,6 +461,7 @@ impl Database {
             }
             _ => session.run_counted(&sent, row_limit, &mut ran).await,
         };
+        self.0.in_flight.store(false, Ordering::SeqCst);
         // The run's notices go with its outcome; a failed run's wait for the
         // app (`take_notices`).
         let mut notices = session.take_notices();
@@ -635,7 +641,26 @@ impl Database {
             Ok(()) => {
                 // Nothing of the old session's is run again: what it had is
                 // said, as gone, and forgotten.
-                let lost = self.0.memory.lock().map(|mut m| std::mem::take(&mut *m).lost()).unwrap_or_default();
+                let mut lost = self.0.memory.lock().map(|mut m| std::mem::take(&mut *m).lost()).unwrap_or_default();
+                // (A run cut off on the old one never said its answer came.)
+                self.0.in_flight.store(false, Ordering::SeqCst);
+                if self.in_transaction() {
+                    lost.push("the open transaction".to_string());
+                }
+                // An earlier reconnect nobody's been told of yet: what it
+                // lost is still to say (and still a reason not to send a
+                // run unasked, `renewed_with_loss`).
+                let told = self.0.told_reconnects.load(Ordering::SeqCst);
+                let health = self.health().borrow().clone();
+                if told < health.reconnects {
+                    let mut all = health.lost;
+                    for l in lost {
+                        if !all.contains(&l) {
+                            all.push(l);
+                        }
+                    }
+                    lost = all;
+                }
                 // Said before anything else is waited for: work stopped part
                 // way after this still leaves the new session said (its
                 // transaction gone with the old).
@@ -844,7 +869,7 @@ impl Database {
         let run = self.with_session(move |session| {
             Box::pin(async move {
                 db.0.supervisor.set_sent();
-                if db.renew_if_stale(session).await? | db.reconnect_untold() {
+                if db.renewed_with_loss(session).await? {
                     return Err(not_sent());
                 }
                 let _ = started.send(());
@@ -1016,8 +1041,37 @@ impl Database {
     pub fn abandon_session(&self) {
         if !self.0.owns_data {
             self.0.stale.store(true, Ordering::SeqCst);
+            // A run under way: what it did is gone with the session, and a
+            // run after mustn't be sent as if nothing was (a COMMIT of a
+            // transaction it began).
+            if self.0.in_flight.load(Ordering::SeqCst)
+                && let Ok(mut memory) = self.0.memory.lock()
+            {
+                memory.unfinished = true;
+            }
         }
         self.0.supervisor.stop_work();
+    }
+
+    /// Whether `sql` may change anything if it ran: not only reads (a
+    /// plain `SELECT` given up on lost nothing with its session).
+    fn may_change(&self, sql: &str) -> bool {
+        crate::language::split_statements(sql, self.0.engine).into_iter().any(|statement| {
+            crate::language::statements::analyze(&crate::sql::parse::parse(statement, self.0.engine))
+                .iter()
+                .any(|s| s.kind != crate::language::statements::Kind::Read)
+        })
+    }
+
+    /// A session given up on (or a new one nobody was told of yet) is
+    /// replaced first: true if the run mustn't be sent on the new one, the
+    /// old having held something now gone (a setting, a temporary table, a
+    /// prepared statement, a lock, the open transaction), which the user's
+    /// to know before it runs. One that held nothing is as good as the old:
+    /// the run goes on there (the reconnect is said as ever).
+    async fn renewed_with_loss(&self, session: &mut Session) -> Result<bool> {
+        let renewed = self.renew_if_stale(session).await? | self.reconnect_untold();
+        Ok(renewed && !self.health().borrow().lost.is_empty())
     }
 
     /// A session given up on, replaced by a new one: true if it was. Its
@@ -1069,7 +1123,7 @@ impl Database {
                 }
                 return Err(e);
             }
-            on_driver!(db.0.engine, engine::queries::cancel(&db, backend.id).await)
+            on_driver!(db.0.engine, engine::queries::cancel(&db, backend).await)
         }
     }
 
@@ -1085,6 +1139,8 @@ impl Database {
         // Hand the session connection back first: the pool's close() waits
         // for every checked-out connection.
         self.close_session().await;
+        // A connection kept beside the pool goes with it.
+        drop(self.0.kept.lock().ok().and_then(|mut k| k.take()));
         on_pool!(&self.0.pool, |p| engine::driver::close(p).await);
         self.report_closed();
     }

@@ -64,6 +64,26 @@ impl std::fmt::Display for Reconnected {
     }
 }
 
+/// Marks an error meaning no connection reached the server the session is
+/// on: the address's connections land on different servers (a load
+/// balancer, a cluster). A cancel couldn't be sent; a check can't tell.
+#[derive(Debug)]
+pub struct OtherServer;
+
+impl std::fmt::Display for OtherServer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(
+            "connections to this address land on different servers (a load balancer or a cluster), and none of \
+             those tried reached the one running this session",
+        )
+    }
+}
+
+/// Whether no connection reached the session's server (`OtherServer`).
+pub fn is_other_server(err: &anyhow::Error) -> bool {
+    err.downcast_ref::<OtherServer>().is_some()
+}
+
 /// Marks an error meaning the server didn't answer (a dead link, a VPN
 /// that dropped): nothing was run, and the connection looks down.
 #[derive(Debug)]

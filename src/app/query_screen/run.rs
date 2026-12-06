@@ -29,10 +29,7 @@ impl App {
         if self.tab.editor.selection().is_some() {
             return self.execute_all();
         }
-        // On an empty line: none, not the nearest one (which may not be the
-        // one meant).
-        let (row, _) = self.tab.editor.cursor();
-        if self.tab.editor.lines().get(row).is_some_and(|l| l.trim().is_empty()) {
+        if self.cursor_on_empty_line() {
             return self.set_status(t!("editor.no_statement").to_string(), true);
         }
         let text = self.tab.editor.text();
@@ -43,6 +40,13 @@ impl App {
             }
             None => self.set_status(t!("editor.no_statement").to_string(), true),
         }
+    }
+
+    /// The cursor is on an empty line: the statement at it is none, not
+    /// the nearest one (which may not be the one meant).
+    pub(in crate::app) fn cursor_on_empty_line(&self) -> bool {
+        let (row, _) = self.tab.editor.cursor();
+        self.tab.editor.lines().get(row).is_some_and(|l| l.trim().is_empty())
     }
 
     /// Checks what `sql` would do against the connection's mode, asking for
@@ -465,6 +469,8 @@ impl App {
         self.tab.run.cancelling = true;
         self.tab.run.queued_plan = None;
         let why = if ended { t!("run.session_ended_to_cancel") } else { t!("run.cancelled_unsent") };
+        // On the run's own result, not on one browsed meanwhile.
+        self.show_running_result();
         self.on_query_failed(why, None, None);
         // What the run sent before it was given up isn't taken for this.
         self.tab.run.id = self.next_run_id();
@@ -482,13 +488,14 @@ impl App {
         if let Some(db) = self.tab.run.db.as_ref().or(self.connection.database.as_ref()) {
             db.abandon_session();
         }
+        self.show_running_result();
         self.on_query_failed(
             "stopped waiting: the server doesn't answer, so it couldn't be told to cancel (the query may still \
              run there); the next run reconnects",
             None,
             None,
         );
-        self.tab.run_error_link = self.tab.run_error.is_some();
+        self.tab.run_error_cause = ErrorCause::StoppedWaiting;
     }
 
     /// Disconnects, always asking first while connected (`d` is also the
@@ -533,6 +540,10 @@ pub struct Run {
     pub(in crate::app) next: NextRun,
     /// A query (or check, or comparison) is running.
     pub executing: bool,
+    /// The kept result the running query fills (its id, the result's
+    /// place), noted when another is shown meanwhile: its outcome goes
+    /// there, shown again.
+    pub(in crate::app) slot: Option<(RunId, usize)>,
     /// Which run the events in flight are for.
     pub(in crate::app) id: RunId,
     /// When the running query (or check, or comparison) started.

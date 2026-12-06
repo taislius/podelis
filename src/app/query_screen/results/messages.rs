@@ -1,6 +1,7 @@
-//! The MESSAGES tab as a list: ↑/↓ select a message, `Enter` shows all
-//! of it, `y` (or Ctrl+C) copies it and `Y` copies them all. A click
-//! selects one too, a double click opens it.
+//! The MESSAGES tab as a list: ↑/↓ select a message (Shift+↑/↓ several),
+//! `Enter` shows all of it, `y` (or Ctrl+C) copies what's selected and `Y`
+//! copies them all. A click selects one too (Shift+click, or a drag,
+//! several), a double click opens it.
 
 use crate::app::*;
 
@@ -25,6 +26,9 @@ pub struct Notes {
     /// The message selected in MESSAGES (`messages.rs`), and whether the
     /// next drawing scrolls it into view.
     pub selected: Option<usize>,
+    /// Where a selection of several messages started (Shift+↑/↓, a drag):
+    /// it runs from here to `selected`.
+    pub anchor: Option<usize>,
     pub reveal: bool,
     /// What following a foreign key said it waits for ("Looking up…"),
     /// cleared from the results pane when the row comes.
@@ -65,6 +69,7 @@ impl App {
         // From the newest, where the list starts.
         let at = self.notes.selected.unwrap_or(n);
         use crate::app::key_table::{Move, movement};
+        let shift = key.modifiers.contains(KeyModifiers::SHIFT);
         let select = match (key.code, movement(key)) {
             (_, Some(Move::Up)) => at.saturating_sub(1),
             (_, Some(Move::Down)) => (at + 1).min(n - 1),
@@ -74,13 +79,24 @@ impl App {
             (_, Some(Move::End)) => n - 1,
             (KeyCode::Esc, _) if self.notes.selected.is_some() => {
                 self.notes.selected = None;
+                self.notes.anchor = None;
                 return true;
             }
             _ => return false,
         };
+        // Shift extends from where the selection started; else one again.
+        self.notes.anchor = if shift { self.notes.anchor.or(Some(at.min(n - 1))) } else { None };
         self.notes.selected = Some(select);
         self.notes.reveal = true;
         true
+    }
+
+    /// The messages selected, first to last, where there are several.
+    pub fn selected_messages(&self) -> Option<std::ops::RangeInclusive<usize>> {
+        let (a, b) = (self.notes.anchor?, self.notes.selected?);
+        let last = self.notes.log.len().checked_sub(1)?;
+        let range = a.min(b).min(last)..=a.max(b).min(last);
+        (range.start() < range.end()).then_some(range)
     }
 
     /// The selected message (else the newest), whole.
@@ -96,6 +112,11 @@ impl App {
     }
 
     pub(in crate::app) fn copy_message(&mut self) {
+        if let Some(range) = self.selected_messages() {
+            let n = range.end() - range.start() + 1;
+            let lines: Vec<String> = self.notes.log[range].iter().map(|m| format!("{}  {}", m.time, m.text)).collect();
+            return self.copy_text(lines.join("\n"), &tn!("copy.messages", n));
+        }
         let Some(m) = self.chosen_message() else { return };
         let text = m.text.clone();
         self.copy_text(text, t!("copy.message"));
@@ -129,15 +150,35 @@ impl App {
             Some(CellView { copies_text: Some(t!("messages.copied")), ..CellView::new(title, text) });
     }
 
-    /// A click on MESSAGES line `y`: selects its message; twice opens it.
-    pub(in crate::app) fn click_message(&mut self, y: u16, double: bool) {
+    /// A click on MESSAGES line `y`: selects its message (Shift: from the
+    /// one selected to it), a drag on from it; twice opens it.
+    pub(in crate::app) fn click_message(&mut self, y: u16, double: bool, shift: bool) {
         let i = self.hits.messages_offset + usize::from(y - self.hits.messages.y);
         if i >= self.notes.log.len() {
             return;
         }
+        // Shift with nothing selected: from the newest, where the list
+        // starts (as ↑ does).
+        let newest = self.notes.log.len() - 1;
+        self.notes.anchor = if shift { self.notes.anchor.or(self.notes.selected).or(Some(newest)) } else { Some(i) };
         self.notes.selected = Some(i);
+        self.panes.messages_dragging = !double;
         if double {
             self.open_message();
         }
+    }
+
+    /// Dragging over MESSAGES: the selection runs from where it started to
+    /// the message under the pointer (past the top or bottom edge, the
+    /// first or last shown).
+    pub(in crate::app) fn drag_messages(&mut self, y: u16) {
+        let area = self.hits.messages;
+        let n = self.notes.log.len();
+        if n == 0 || area.height == 0 {
+            return;
+        }
+        let y = y.clamp(area.y, area.bottom() - 1);
+        let i = (self.hits.messages_offset + usize::from(y - area.y)).min(n - 1);
+        self.notes.selected = Some(i);
     }
 }

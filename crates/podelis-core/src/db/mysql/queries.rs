@@ -68,7 +68,11 @@ pub(in crate::db) async fn column_rows(db: &Database, system: bool) -> Result<Ve
     Ok({
         let query = move || sqlx::query_as(
             "SELECT CAST(table_schema AS CHAR), CAST(table_name AS CHAR), CAST(column_name AS CHAR),
-                            CAST(column_type AS CHAR), CAST(is_nullable AS CHAR), CAST(column_key AS CHAR)
+                            CAST(column_type AS CHAR), CAST(is_nullable AS CHAR),
+                            CAST(CONCAT(column_key, CASE
+                                WHEN extra LIKE '%VIRTUAL GENERATED%' OR extra = 'VIRTUAL' THEN ' virtual'
+                                WHEN extra LIKE '%STORED GENERATED%' OR extra LIKE '%PERSISTENT%' THEN ' stored'
+                                ELSE '' END) AS CHAR)
                      FROM information_schema.columns
                      WHERE table_schema = DATABASE()
                         OR (? AND table_schema IN ('information_schema', 'performance_schema', 'mysql', 'sys'))
@@ -138,16 +142,34 @@ const EVENTS: &str = "SELECT CAST(event_schema AS CHAR), CAST(event_name AS CHAR
      FROM information_schema.events
      WHERE event_schema = DATABASE()";
 
+/// The collations the database uses: its default, its tables' and its
+/// columns' (the server has hundreds; these are the ones that matter here).
+const COLLATIONS: &str = "SELECT DATABASE(), CAST(c AS CHAR), 'collation', CAST(c AS CHAR)
+     FROM (SELECT default_collation_name AS c FROM information_schema.schemata WHERE schema_name = DATABASE()
+           UNION SELECT table_collation FROM information_schema.tables
+                 WHERE table_schema = DATABASE() AND table_collation IS NOT NULL
+           UNION SELECT collation_name FROM information_schema.columns
+                 WHERE table_schema = DATABASE() AND collation_name IS NOT NULL) used";
+
+/// The server's accounts, `user@host`, where this user may read them; the
+/// id is the user, the host, and whether the server's strings take a
+/// backslash as an escape (`e`, else `n`), apart (`RoutineInfo::sql_name`
+/// quotes them so).
+const USERS: &str = "SELECT '', CAST(CONCAT(user, '@', host) AS CHAR), 'user',
+            CAST(CONCAT(user, CHAR(31), host, CHAR(31),
+                        IF(@@sql_mode LIKE '%NO_BACKSLASH_ESCAPES%', 'n', 'e')) AS CHAR)
+     FROM mysql.user";
+
 pub(in crate::db) async fn routine_rows(db: &Database) -> Result<Vec<(String, String, String, String)>> {
     let Pool::MySql(p) = &db.0.pool else { unreachable!("engine matches pool") };
     // Each kind by itself: one a server or a user can't read (events
-    // without the EVENT privilege, a server without them) leaves only that
-    // kind out. DATABASE() must reflect a `USE`, as in `tables`.
+    // without the EVENT privilege, a server without them, the accounts
+    // without reading `mysql.user`) leaves only that kind out. DATABASE() must reflect a `USE`, as in `tables`.
     let mut rows: Vec<(String, String, String, String)> = {
         let query = move || sqlx::query_as(ROUTINES);
         fetch_all_on_session!(db, p, query)
     };
-    for (kind, sql) in [("triggers", TRIGGERS), ("events", EVENTS)] {
+    for (kind, sql) in [("triggers", TRIGGERS), ("events", EVENTS), ("collations", COLLATIONS), ("users", USERS)] {
         let query = move || sqlx::query_as(sql);
         let more: Result<Vec<(String, String, String, String)>> = async { Ok(fetch_all_on_session!(db, p, query)) }.await;
         match more {
@@ -161,6 +183,11 @@ pub(in crate::db) async fn routine_rows(db: &Database) -> Result<Vec<(String, St
 
 pub(in crate::db) async fn routine_definition(db: &Database, routine: &RoutineInfo) -> Result<String> {
     let Pool::MySql(p) = &db.0.pool else { unreachable!("engine matches pool") };
+    match routine.kind.as_str() {
+        "user" => return grants(p, &routine.id).await,
+        "collation" => return collation(db, p, &routine.id).await,
+        _ => {}
+    }
     {
         // Which column of SHOW CREATE … holds the statement.
         let (kind, column) = match routine.kind.as_str() {
@@ -181,6 +208,95 @@ pub(in crate::db) async fn routine_definition(db: &Database, routine: &RoutineIn
             .or_else(|_| row.try_get::<Option<Vec<u8>>, _>(column).map(|b| b.map(|b| String::from_utf8_lossy(&b).into())))?;
         def.context("The server didn't show the definition (missing privilege?)")
     }
+}
+
+/// An account's grants (`SHOW GRANTS`), one statement each. `account` is
+/// as listed: the user and the host apart (`USERS`). Quoted as the
+/// connection's `sql_mode` reads strings: a backslash escapes unless
+/// `NO_BACKSLASH_ESCAPES`; both on one connection, so it can't change between.
+async fn grants(p: &sqlx::MySqlPool, account: &str) -> Result<String> {
+    let mut c = p.acquire().await?;
+    let mode: String = sqlx::query_scalar("SELECT CAST(@@sql_mode AS CHAR)").fetch_one(&mut *c).await?;
+    let escapes = !mode.split(',').any(|m| m.eq_ignore_ascii_case("NO_BACKSLASH_ESCAPES"));
+    // (Quoted by this connection's mode, asked just now, not the listing's.)
+    let (user, host, _) = crate::db::details::account_parts(account);
+    let sql = format!("SHOW GRANTS FOR {}", crate::db::details::account_sql(user, host, escapes));
+    let rows = sqlx::query(AssertSqlSafe(sql)).fetch_all(&mut *c).await?;
+    let grants: Vec<String> = rows
+        .iter()
+        .filter_map(|row| {
+            row.try_get::<String, _>(0)
+                .or_else(|_| row.try_get::<Vec<u8>, _>(0).map(|b| String::from_utf8_lossy(&b).into_owned()))
+                .ok()
+        })
+        .map(|grant| format!("{grant};"))
+        .collect();
+    Ok(grants.join("\n"))
+}
+
+/// A collation: its character set and what in the database uses it (the
+/// database's default, tables, columns apart from their table's).
+async fn collation(db: &Database, p: &sqlx::MySqlPool, name: &str) -> Result<String> {
+    use std::fmt::Write as _;
+    let found: Option<(String, String)> = sqlx::query_as(
+        "SELECT CAST(character_set_name AS CHAR), CAST(is_default AS CHAR)
+         FROM information_schema.collations WHERE collation_name = ?",
+    )
+    .bind(name)
+    .fetch_optional(p)
+    .await?;
+    // MariaDB 10.10+ names a table's collation in full (`utf8mb4_uca1400_ai_ci`),
+    // which only its applicability table lists, with the character set.
+    let found = match found {
+        Some(found) => Some(found),
+        None => sqlx::query_as(
+            "SELECT CAST(character_set_name AS CHAR), CAST(is_default AS CHAR)
+             FROM information_schema.collation_character_set_applicability WHERE full_collation_name = ?",
+        )
+        .bind(name)
+        .fetch_optional(p)
+        .await
+        .ok()
+        .flatten(),
+    };
+    let (charset, is_default) = found.with_context(|| format!("the server doesn't list the collation {name}"))?;
+    let used: Vec<(String, String)> = {
+        let name = name.to_string();
+        let query = move || {
+            sqlx::query_as(
+                "SELECT 'database', CAST(DATABASE() AS CHAR) FROM information_schema.schemata
+                 WHERE schema_name = DATABASE() AND default_collation_name = ?
+                 UNION ALL
+                 SELECT 'table', CAST(table_name AS CHAR) FROM information_schema.tables
+                 WHERE table_schema = DATABASE() AND table_collation = ?
+                 UNION ALL
+                 SELECT 'column', CAST(CONCAT(c.table_name, '.', c.column_name) AS CHAR)
+                 FROM information_schema.columns c
+                 JOIN information_schema.tables t ON t.table_schema = c.table_schema AND t.table_name = c.table_name
+                 WHERE c.table_schema = DATABASE() AND c.collation_name = ?
+                   AND NOT (t.table_collation <=> c.collation_name)",
+            )
+            .bind(name.clone())
+            .bind(name.clone())
+            .bind(name.clone())
+        };
+        fetch_all_on_session!(db, p, query)
+    };
+    let of = |kind: &str| used.iter().filter(|(k, _)| k == kind).map(|(_, n)| n.as_str()).collect::<Vec<_>>();
+    let mut text = format!(
+        "-- {name}: character set {charset}{}",
+        if is_default.eq_ignore_ascii_case("yes") { " (its default)" } else { "" }
+    );
+    if let Some(database) = of("database").first() {
+        let _ = write!(text, "\n-- the default of the database {database}");
+    }
+    for (kind, label) in [("table", "tables"), ("column", "columns apart from their table's")] {
+        let names = of(kind);
+        if !names.is_empty() {
+            let _ = write!(text, "\n-- {label}: {}", names.join(", "));
+        }
+    }
+    Ok(text)
 }
 
 /// The foreign keys of the current database (the session's, after a USE).
@@ -323,9 +439,13 @@ pub(in crate::db) async fn table_details(db: &Database, schema: &str, table: &st
 /// need another meanwhile, and each connection left idle is one more to
 /// find dead after a dropped link).
 pub(in crate::db) async fn activity(db: &Database, locks: bool) -> Result<Vec<Activity>> {
-    let Pool::MySql(p) = &db.0.pool else { unreachable!("engine matches pool") };
-    let mut c = p.acquire().await?;
-    {
+    // The session's server's list: another's (behind a load balancer)
+    // wouldn't have it, and would seem to say it's gone.
+    let Some(mut same) = super::connect::on_server(db, db.backend().server).await? else {
+        return Err(anyhow::anyhow!("so its sessions can't be listed").context(crate::db::errors::OtherServer));
+    };
+    let listed = async {
+        let c = same.conn();
         let rows: Vec<MySqlActivityRow> = sqlx::query_as(
             "SELECT CAST(id AS CHAR), CAST(user AS CHAR), CAST(coalesce(db, '') AS CHAR),
                             CAST(host AS CHAR), CAST(command AS CHAR), CAST(time AS SIGNED),
@@ -340,7 +460,7 @@ pub(in crate::db) async fn activity(db: &Database, locks: bool) -> Result<Vec<Ac
         let busy = rows.iter().any(|r| r.4 != "Sleep");
         let mut waits: std::collections::HashMap<_, std::collections::BTreeSet<_>> = std::collections::HashMap::new();
         if locks && busy {
-            for (waiting, holding) in lock_waits(&mut c, db.version()).await {
+            for (waiting, holding) in lock_waits(c, db.version()).await {
                 waits.entry(waiting).or_default().insert(holding);
             }
         }
@@ -362,8 +482,11 @@ pub(in crate::db) async fn activity(db: &Database, locks: bool) -> Result<Vec<Ac
                     own: false,
                 })
             })
-            .collect())
+            .collect::<Vec<_>>())
     }
+    .await;
+    same.done(db, db.backend().server).await;
+    listed
 }
 
 /// The row lock waits of `InnoDB`, MySQL 8's way (`performance_schema`).
@@ -594,17 +717,27 @@ fn session_gone(e: &sqlx::Error) -> bool {
         .is_some_and(|m| m.number() == 1094)
 }
 
-/// `KILL` (or `KILL QUERY`) `id`, done if the session is gone already.
-async fn kill(db: &Database, sql: String) -> Result<()> {
-    let Pool::MySql(p) = &db.0.pool else { unreachable!("engine matches pool") };
-    match sqlx::raw_sql(AssertSqlSafe(sql)).execute(p).await {
+/// `KILL` (or `KILL QUERY`) `id`, done if the session is gone already,
+/// sent on `server` (`on_server`): a connection to the address may reach
+/// another (a load balancer's), which could have a session of that id and
+/// stop it.
+async fn kill(db: &Database, sql: String, server: Option<u64>) -> Result<()> {
+    let Some(mut c) = super::connect::on_server(db, server).await? else {
+        return Err(anyhow::anyhow!("so it wasn't stopped").context(crate::db::errors::OtherServer));
+    };
+    let done = sqlx::raw_sql(AssertSqlSafe(sql)).execute(c.conn()).await;
+    c.done(db, server).await;
+    match done {
         Err(e) if !session_gone(&e) => Err(e.into()),
         _ => Ok(()),
     }
 }
 
+/// A session from the running-queries window, listed by the connection's
+/// own session's server (`activity`): stopped there.
 pub(in crate::db) async fn stop_session(db: &Database, id: i64, terminate: bool) -> Result<()> {
-    kill(db, if terminate { format!("KILL {id}") } else { format!("KILL QUERY {id}") }).await
+    let sql = if terminate { format!("KILL {id}") } else { format!("KILL QUERY {id}") };
+    kill(db, sql, db.backend().server).await
 }
 
 /// The session-info query and the name of each column it returns.
@@ -666,8 +799,13 @@ pub(in crate::db) async fn databases(db: &Database) -> Result<Option<Vec<String>
 /// Cancels connection `id`'s running query.
 /// (A session gone already has nothing running: done, not "Unknown thread
 /// id".)
-pub(in crate::db) async fn cancel(db: &Database, id: i64) -> Result<()> {
-    kill(db, format!("KILL QUERY {id}")).await
+/// The session's query (`backend`, as read when the cancel was asked), on
+/// its server: still the one to stop if a session was opened anew since,
+/// as the old one's connection is set aside, not closed on the server, and
+/// its query may still run there. (Sent on that server, a new session's
+/// of the same id elsewhere isn't touched.)
+pub(in crate::db) async fn cancel(db: &Database, backend: crate::db::BackendId) -> Result<()> {
+    kill(db, format!("KILL QUERY {}", backend.id), backend.server).await
 }
 
 /// Its plans are made on the session (as the user's statements run).

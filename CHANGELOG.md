@@ -15,6 +15,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- MySQL's navigator lists the collations the database uses (its default, its tables' and columns'), `d` saying the character set and what uses each, and the server's accounts (`user@host`, where `mysql.user` may be read), `d` showing their grants. A generated column says `virtual` or `stored` after its type, on PostgreSQL too.
+- MESSAGES: several messages are selected with Shift+↑/↓, a drag, or Shift+click; `y` copies them, each with its time.
+- An earlier result can be looked at while a query runs (`,` `.` or a click on its number); the query's own result is shown again when it comes.
 - The running-queries window shows who a MySQL session waits for, as it did on PostgreSQL: a row another transaction changed (InnoDB's lock waits) and, on MySQL 8, a table an `ALTER TABLE` waits to have to itself.
 - The server's load (`Ctrl+K s l`) lists the statements that took longest over all their runs, with how many runs, the time each took on average and the rows: from `pg_stat_statements` where it's installed, and MySQL's statement digests (`performance_schema`, on by default, though not on MariaDB). Where they aren't kept, it says why.
 - PostgreSQL: aggregates and range types are listed in the navigator with the functions and types, `d` showing each as a `CREATE AGGREGATE` or `CREATE TYPE … AS RANGE`. A test now checks every kind of object the server's catalog has, so one a new version adds fails it until the navigator knows it.
@@ -33,6 +36,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- Alt+R checks the connection now and reconnects a lost one from any pane (as `R` does in the results, and `Ctrl+K s c`); the status bar says so while it's lost, and the messages that said "R in the results" name it; a query given up on (Esc twice) keeps saying it may still run on the server after a check finds the server answering.
+- The top bar says `project: shop · connection: prod`, without the ▼ marks (a click still opens each list).
+- The editor's footer shows the transaction-mode picker's key (`^K x`) after the modes instead of a `?`, which looked like a key and did nothing when pressed.
 - Quieter chrome: tables in the navigator are marked with a dim `+` when closed and `−` when open instead of ▶/▼ (views keep ◇), and the Run button no longer has a ▶.
 - `d` on a table (or one of its columns or indexes) shows its overview as before; `c` there shows it as the server writes it, and `c` again goes back. On MySQL that's `SHOW CREATE TABLE`; on PostgreSQL a `CREATE TABLE` written from the server's own functions, every name qualified, with identity columns (their sequence's options), generated and default columns, collations, every constraint whole (a foreign key with ON DELETE, ON UPDATE, DEFERRABLE; 18's named, NO INHERIT and NOT VALID NOT NULLs), the access method, storage parameters and tablespace, then the indexes and triggers no constraint made, replica identity, row-level security and its policies, and comments (on the table, its columns, constraints, indexes and triggers). A partition is written `PARTITION OF` its parent, a child `INHERITS`, a typed table `OF` its type, a foreign table with its server and options, a temporary table `TEMPORARY` (`pg_temp.` after). The server gives up on it after 5 s behind a lock; if it fails, the overview stays and why is said.
 - Foreign keys carry their ON DELETE and ON UPDATE everywhere: the navigator, agents, schema compare (a changed rule is one change). On MySQL, RESTRICT is its NO ACTION, so it isn't said on every key.
@@ -76,6 +82,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- MySQL behind an address whose connections land on different servers (a load balancer, a cluster): a cancel was sent over a connection that could reach another server, which didn't take it (or stopped a session of the same number there), and the check of a long query's session said "the server no longer has this session" while it ran. Both now reach the session's own server, trying a few connections, or say they couldn't.
+- A run after the session was replaced (the link dropped while idle) is sent on the new session when the old one held nothing (no setting, temporary table, prepared statement, lock or open transaction): F6 after a long idle runs, rather than saying it wasn't sent. One that held something is still refused first, naming what's gone (now the open transaction too, and what a statement given up on part-way did, unless it only read).
+- A run that failed because the connection dropped (a new session opened) said "Fix it in the editor"; it says there's nothing to fix in the SQL. `R` that finds the server answering clears a "doesn't answer" error from the results and says F5 runs it again.
+- MySQL: an unknown column, table or function is marked where it is in the statement, not at its first word.
+- F7 and Shift+F7 on an empty line plan nothing, as F6 runs nothing there.
+- The line above a result finds its statement after it's been laid out again (line breaks, indents), not only moved, and selects all of it.
+- MySQL: a row whose first value was 16 MB or longer (a `LONGTEXT`, a `LONGBLOB`, where the server allows packets that large: MySQL 8.4's default is 64 MB) ended the result there, with no error and no rows from it on. A fix in our copy of the driver.
+- PostgreSQL: `PREPARE q(int) AS SELECT $1 + 1` and a function with an unquoted body (`RETURN $1 + 1`, `BEGIN ATOMIC … END`) asked for `$1` as a parameter to fill in, and filled it in, so the prepared statement ignored what `EXECUTE` gave it. A statement's own placeholders are left to the server now.
+- A cell's whole value (`Enter`), a row (`x`) and a followed key's row (`f`) show at most the first 64 kB of a value (a row's values 256 kB in all), saying how long it is: a value of megabytes held up the screen on every frame. `y` copies it whole, and exports are whole as before.
 - A Unix socket that isn't there (or its folder), one nothing answers on (a server that stopped), or one this user may not open is said in words, naming the socket, when connecting, reopening the session and in the connection test: it was the driver's "error communicating with database: No such file or directory", twice, and a socket left by a stopped server took 10 s to fail. Not being allowed in isn't taken for a server that's away (nothing retries it). PostgreSQL takes the socket file itself (`/var/run/postgresql/.s.PGSQL.5432`) as well as its folder: the file failed with "Not a directory".
 - A large result whose loading failed part-way (PostgreSQL: a division by zero on row 5,000) now shows its transaction as failed, as a statement's error does.
 - A new run right after a large result was left part-read (a query still running, cancelled when the next one started) failed with the cancelled query's error: PostgreSQL's "canceling statement due to user request", MySQL's "Query execution was interrupted". The leftover is read before the next run now.

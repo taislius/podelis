@@ -15,7 +15,13 @@ fn schema() -> Schema {
         };
         let cols = cols
             .iter()
-            .map(|c| ColumnInfo { name: (*c).into(), data_type: "int".into(), nullable: true, primary_key: *c == "id" })
+            .map(|c| ColumnInfo {
+                name: (*c).into(),
+                data_type: "int".into(),
+                nullable: true,
+                primary_key: *c == "id",
+                generated: None,
+            })
             .collect();
         (info, cols)
     };

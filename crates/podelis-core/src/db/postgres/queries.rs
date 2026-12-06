@@ -47,7 +47,18 @@ pub(in crate::db) async fn column_rows(db: &Database, system: bool) -> Result<Ve
                                     THEN '(' || c.numeric_precision || ',' || c.numeric_scale || ')'
                                 ELSE '' END,
                             c.is_nullable::text,
-                            CASE WHEN pk.column_name IS NULL THEN '' ELSE 'PRI' END,
+                            CASE WHEN pk.column_name IS NULL THEN '' ELSE 'PRI' END
+                            -- A generated column's kind: 18's may be virtual.
+                            -- (Looked up only for a generated one; never NULL,
+                            -- which would fail the whole list.)
+                            || CASE WHEN c.is_generated = 'ALWAYS' THEN
+                                   -- (`attgenerated` read by name: it's 12's, and a
+                                   -- column named outright fails 10 and 11's parse.)
+                                   COALESCE((SELECT CASE to_jsonb(a) ->> 'attgenerated' WHEN 'v' THEN ' virtual' ELSE ' stored' END
+                                             FROM pg_attribute a
+                                             WHERE a.attrelid = to_regclass(format('%I.%I', c.table_schema, c.table_name))
+                                               AND a.attname = c.column_name), ' stored')
+                               ELSE '' END,
                             c.ordinal_position::int
                      FROM information_schema.columns c
                      LEFT JOIN (
@@ -669,7 +680,8 @@ pub(in crate::db) async fn tls_info(db: &Database) -> Option<String> {
 }
 
 /// Cancels backend `id`'s running query.
-pub(in crate::db) async fn cancel(db: &Database, id: i64) -> Result<()> {
+pub(in crate::db) async fn cancel(db: &Database, backend: crate::db::BackendId) -> Result<()> {
+    let id = backend.id;
     let Pool::Postgres(p) = &db.0.pool else { unreachable!("engine matches pool") };
     sqlx::query(CANCEL_BACKEND).bind(id as i32).execute(p).await?;
     Ok(())

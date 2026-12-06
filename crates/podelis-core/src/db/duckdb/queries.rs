@@ -291,7 +291,7 @@ pub(in crate::db) async fn estimated_rows(db: &Database, scans: Vec<Scan>) -> Ve
 }
 
 /// Interrupts the session's running query.
-pub(in crate::db) async fn cancel(db: &Database, _id: i64) -> Result<()> {
+pub(in crate::db) async fn cancel(db: &Database, _backend: crate::db::BackendId) -> Result<()> {
     let Pool::DuckDb(p) = &db.0.pool else { unreachable!("engine matches pool") };
     p.interrupt();
     Ok(())

@@ -2,7 +2,7 @@
 source: src/ui/tests/editor.rs
 expression: screen
 ---
-"   PODĖLIS v0.0.0     │  project  shop ▼  · connection  prod ▼                                      "
+"   PODĖLIS v0.0.0     │  project:  shop  · connection:  prod                                        "
 "┌ NAVIGATOR ────── 3 objects ┐┌ QUERY ──────┰─────────────┰────────────────────────────────────────┐"
 "│ / filt┌ CTRL+K ──────────────────────────────────────────────────────────────────────────┐xplain │"
 "│ ▼ (def│ THEN PRESS                                                                       │       │"
@@ -16,7 +16,7 @@ expression: screen
 "│  ◇ act│ TABS          g  tabs…   t  rename tab   l  library   [  Previous tab            │       │"
 "│       │               ]  Next tab                                                        │       │"
 "│       │ VIEW          n  navigator   z  zoom   Space  messages…                          │       │"
-"│       │ APP           m  this pane's menu   ,  settings   ?  every key                   │mit  ? │"
+"│       │ APP           m  this pane's menu   ,  settings   ?  every key                   │  ^K x │"
 "│       │                                                                                  │───────┘"
 "│       │ TABS  Ctrl+W closes this one                                                     │───────┐"
 "│       │ 1 Query 1                                2 Query 2 (this one)                    │menu ▾ │"

@@ -387,12 +387,26 @@ pub(in crate::db) async fn live_reconnect(db: &Database, other: &Database, pid_s
     assert_eq!(db.health().borrow().state, HealthState::Closed);
 }
 
-/// `sql` after a reconnect: not run again on the new session (said so),
-/// then run by hand on it.
+/// `sql` after a reconnect: sent on the new session if the old one held
+/// nothing; else not (said so), then run by hand on it.
 pub(in crate::db) async fn rerun(db: &Database, sql: &str, limit: usize) -> QueryOutcome {
-    let err = db.run(sql, limit).await.expect_err("not run again on a new session");
-    assert!(crate::db::is_reconnected(&err), "{err:#}");
-    db.run(sql, limit).await.expect("run again by hand, on the new session")
+    match db.run(sql, limit).await {
+        // The old session held nothing: sent on the new one at once.
+        Ok(outcome) => {
+            let health = db.health().borrow().clone();
+            assert!(health.reconnects > 0 && health.lost.is_empty(), "{health:?}");
+            outcome
+        }
+        // The link broke while it ran (whether it ran isn't known); or the
+        // old session held something, now gone: not sent, for the user to
+        // know.
+        Err(err) => {
+            assert!(crate::db::is_reconnected(&err), "{err:#}");
+            let not_sent = crate::db::error_message(&err).contains("wasn't sent");
+            assert!(!not_sent || !db.health().borrow().lost.is_empty(), "refused only for what's lost: {err:#}");
+            db.run(sql, limit).await.expect("run again by hand, on the new session")
+        }
+    }
 }
 
 /// A stream queued behind other work whose caller is gone before its turn
@@ -953,9 +967,9 @@ async fn a_session_given_up_on_is_opened_again() {
     assert!(db.run("select * from w", 10).await.is_err(), "not created");
     let err = db.run("select * from only_here", 10).await.unwrap_err();
     assert!(crate::db::error_message(&err).contains("no such table"), "{err:#}");
-    // A read the same: not sent either.
+    // One that held nothing: the run goes on, on a new session.
     db.abandon_session();
-    assert!(crate::db::is_reconnected(&db.run("select 1", 10).await.unwrap_err()));
+    assert_eq!(cells(&db.run("select 1", 10).await.unwrap()), vec![vec![Some("1")]]);
     db.run("select 1", 10).await.unwrap();
 }
 
@@ -1489,6 +1503,87 @@ async fn live_lock_waits_name_the_blocker() {
     }
 }
 
+/// The user's own prepared statement, its parameters bound by the server
+/// (`EXECUTE`), runs as written, and is remembered as the session's: a
+/// reconnect says it's gone.
+#[tokio::test]
+async fn live_the_users_prepared_statements_run() {
+    for engine in [Engine::Postgres, Engine::MySql] {
+        let Some(db) = live_db(engine).await else { continue };
+        let script = if engine == Engine::MySql {
+            "PREPARE podelis_q FROM 'SELECT ? + 1 AS n'; SET @a = 41; EXECUTE podelis_q USING @a"
+        } else {
+            "PREPARE podelis_q(int) AS SELECT $1 + 1 AS n; EXECUTE podelis_q(41)"
+        };
+        let got = db.run(script, 10).await.unwrap();
+        assert_eq!(got.rows[0][0].as_deref(), Some("42"), "{engine:?}");
+        assert!(db.remembered().contains(&"prepared statements".to_string()), "{engine:?}: {:?}", db.remembered());
+        // Run again on its own, it's still there.
+        let again = if engine == Engine::MySql { "EXECUTE podelis_q USING @a" } else { "EXECUTE podelis_q(1)" };
+        let want = if engine == Engine::MySql { "42" } else { "2" };
+        assert_eq!(db.run(again, 10).await.unwrap().rows[0][0].as_deref(), Some(want), "{engine:?}");
+        if engine == Engine::Postgres {
+            db.run("DEALLOCATE ALL", 1).await.unwrap();
+            assert!(!db.remembered().contains(&"prepared statements".to_string()));
+        }
+    }
+}
+
+/// Values far past a packet (MySQL's 16 MB ones, joined) or toasted come
+/// whole, text and bytes, run and streamed alike: a cell isn't cut (what a
+/// window shows of one is the app's).
+#[tokio::test]
+async fn live_huge_values_come_whole() {
+    for engine in [Engine::Postgres, Engine::MySql] {
+        let Some(mut db) = live_db(engine).await else { continue };
+        let mysql = engine == Engine::MySql;
+        let len: usize = 20 << 20;
+        // MySQL makes no longer value than its max_allowed_packet (4 MB on
+        // 5.7, 16 MB on MariaDB, 64 MB on 8.4): raised for the test where
+        // it's less (a new session takes it), and put back after.
+        let mut put_back = None;
+        if mysql {
+            let most: usize = db.run("SELECT @@GLOBAL.max_allowed_packet", 1).await.unwrap().rows[0][0]
+                .clone()
+                .unwrap()
+                .parse()
+                .unwrap();
+            if most < 2 * len {
+                db.run(&format!("SET GLOBAL max_allowed_packet = {}", 2 * len), 1)
+                    .await
+                    .expect("a test server whose packets can be made large enough: past 16 MB is what's tested");
+                put_back = Some(most);
+                db.close().await;
+                db = live_db(engine).await.expect("connect again");
+            }
+        }
+        let (text, bytes) = if mysql {
+            (format!("SELECT REPEAT('x', {len}) AS t"), "SELECT UNHEX(REPEAT('ab', 1 << 20)) AS b")
+        } else {
+            (format!("SELECT repeat('x', {len}) AS t"), "SELECT decode(repeat('ab', 1 << 20), 'hex') AS b")
+        };
+        let got = db.run(&text, 10).await.unwrap();
+        assert_eq!(got.rows[0][0].as_ref().map(String::len), Some(len), "{engine:?}");
+        let (got, _) = db.run_streaming(&text, 10).await.unwrap();
+        assert_eq!(got.rows[0][0].as_ref().map(String::len), Some(len), "{engine:?} streamed");
+        // A megabyte of bytes, as hex: twice as long, and a prefix.
+        let got = db.run(bytes, 10).await.unwrap();
+        let hex = got.rows[0][0].clone().unwrap();
+        assert!(hex.len() >= 2 << 20 && hex.len() <= (2 << 20) + 2, "{engine:?}: {}", hex.len());
+        assert!(hex.to_ascii_lowercase().ends_with("abab"), "{engine:?}: {}", &hex[..10]);
+        // Two such rows, the stream let go after the first: the rest is
+        // skipped, and the session goes on.
+        let two = format!("{text} UNION ALL {}", text.replace("'x'", "'y'"));
+        let (got, stream) = db.run_streaming(&two, 1).await.unwrap();
+        assert_eq!(got.rows.len(), 1, "{engine:?}");
+        drop(stream);
+        assert_eq!(db.run("SELECT 1", 1).await.unwrap().rows[0][0].as_deref(), Some("1"), "{engine:?}");
+        if let Some(most) = put_back {
+            db.run(&format!("SET GLOBAL max_allowed_packet = {most}"), 1).await.unwrap();
+        }
+    }
+}
+
 /// The statements that took longest are read where the server keeps them
 /// (MySQL's `performance_schema`, on by default; `pg_stat_statements`
 /// preloaded and installed), with a statement just run among them; where
@@ -1727,8 +1822,8 @@ async fn cuttable_relay(port: u16) -> (u16, impl Fn()) {
 }
 
 /// A TLS session whose link was cut while it idled: the check before the
-/// next run finds it gone, a new TLS session opens, and the run isn't sent
-/// on the old one; what's said is in words (no TLS library's).
+/// next run finds it gone, a new TLS session opens, and the run goes on
+/// there (the old one held nothing), said as a reconnect.
 #[cfg(all(test, any(feature = "postgres", feature = "mysql")))]
 async fn live_tls_after_idle(engine: Engine, port_var: &str, (user, password): (&str, &str)) {
     let Some((_, port)) = tls_server(port_var) else { return };
@@ -1753,12 +1848,8 @@ async fn live_tls_after_idle(engine: Engine, port_var: &str, (user, password): (
     tokio::time::sleep(Duration::from_millis(200)).await;
     // As the app does before a run: the session asked first.
     db.answers_within(Duration::from_secs(3)).await.expect("a new session in its place");
-    let err = db.run("SELECT 2", 1).await.expect_err("not sent on a session nobody was told of");
-    let said = crate::db::error_message(&err);
-    assert!(crate::db::is_reconnected(&err) && said.contains("wasn't sent"), "{engine:?}: {said}");
-    says_no_library_words(&format!("{err:#}"));
-    let after = db.run("SELECT 3", 1).await.unwrap_or_else(|e| panic!("{engine:?}: a new session: {e:#} ({said})"));
-    assert_eq!(cells(&after), vec![vec![Some("3")]]);
+    let after = db.run("SELECT 2", 1).await.unwrap_or_else(|e| panic!("{engine:?}: on the new session: {e:#}"));
+    assert_eq!(cells(&after), vec![vec![Some("2")]]);
     assert!(db.tls_info().await.unwrap_or_default().contains("TLS"), "{engine:?}: TLS again");
     assert_eq!(db.health().borrow().reconnects, 1, "{engine:?}: said as a reconnect");
 }
@@ -1861,6 +1952,51 @@ async fn live_explain_analyze_postgres() {
 #[tokio::test]
 async fn live_explain_analyze_mysql() {
     live_explain_analyze(Engine::MySql, &["actual", "r_rows"]).await;
+}
+
+/// MariaDB's own plans, where the test server is MariaDB: the classic
+/// `EXPLAIN` table for a plan, and `ANALYZE <statement>` for one that runs
+/// it, its rows read (`r_rows`) next to the estimates, made notes of.
+#[cfg(feature = "mysql")]
+#[tokio::test]
+async fn live_mariadb_plans_its_own_way() {
+    let Some((db, _)) = own_live_db(Engine::MySql, "podelis_mariadb_plans").await else { return };
+    if !crate::db::mysql::server::Server::of(db.version()).is_mariadb() {
+        return;
+    }
+    db.run("DROP TABLE IF EXISTS pm; CREATE TABLE pm (id INT PRIMARY KEY, n INT); INSERT INTO pm VALUES (1, 1), (2, 2), (3, 3)", 1)
+        .await
+        .unwrap();
+    let dialect = Engine::MySql.dialect().unwrap();
+    let stmt = "SELECT * FROM pm WHERE n > 1";
+    let table_plan = |sql: String| {
+        let db = &db;
+        async move {
+            let o = db.run(&sql, 1000).await.unwrap_or_else(|e| panic!("{sql}: {e:#}"));
+            dialect.format_plan(&o.columns, &o.rows).unwrap_or_else(|| panic!("a plan from {o:?}"))
+        }
+    };
+    let explain = dialect.explain(stmt, db.version());
+    assert_eq!(explain, format!("EXPLAIN {stmt}"));
+    let plan = table_plan(explain).await;
+    let lines: Vec<&str> = plan.text.lines().collect();
+    assert!(
+        lines[0].starts_with("id") && lines[0].contains("select_type") && !lines[0].contains("r_rows"),
+        "{}",
+        plan.text
+    );
+    assert!(lines.iter().skip(2).any(|l| l.contains("pm") && l.contains("ALL")), "{}", plan.text);
+
+    let analyze = dialect.explain_analyze(stmt, db.version()).expect("MariaDB analyzes");
+    assert_eq!(analyze, format!("ANALYZE {stmt}"));
+    let plan = table_plan(analyze).await;
+    let lines: Vec<&str> = plan.text.lines().collect();
+    let r_rows = lines[0].find("r_rows").unwrap_or_else(|| panic!("{}", plan.text));
+    // The rows it read: all three, the filter keeping two.
+    assert!(lines[2][r_rows..].trim_start().starts_with('3'), "{}", plan.text);
+    // A run, not a plan: the session goes on, the rows unchanged.
+    assert_eq!(db.run("SELECT COUNT(*) FROM pm", 1).await.unwrap().rows[0][0].as_deref(), Some("3"));
+    db.run("DROP TABLE pm", 1).await.unwrap();
 }
 
 /// What a newer server has, said for an older one, both ways on whatever

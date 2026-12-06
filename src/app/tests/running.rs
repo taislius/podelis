@@ -366,8 +366,8 @@ async fn the_query_timeout_for_every_connection() {
     finish(&mut app).await;
 }
 
-/// F6 on an empty line runs nothing (not the nearest statement), and says
-/// so; on a statement's line it runs that one.
+/// F6 (or F7, Shift+F7) on an empty line runs nothing (not the nearest
+/// statement), and says so; on a statement's line it runs that one.
 #[cfg(feature = "sqlite")]
 #[tokio::test]
 async fn f6_on_an_empty_line_runs_nothing() {
@@ -378,7 +378,45 @@ async fn f6_on_an_empty_line_runs_nothing() {
     app.handle_key(key(KeyCode::F(6)));
     assert!(!app.tab.run.executing);
     assert!(said(&app).contains("No statement"), "{}", said(&app));
+    // F7 and Shift+F7 likewise: no plan of the nearest statement.
+    for f7 in [key(KeyCode::F(7)), KeyEvent::new(KeyCode::F(7), KeyModifiers::SHIFT)] {
+        app.notes.status.clear();
+        app.handle_key(f7);
+        assert!(!app.tab.run.executing && app.tab.run.plan_request.is_none());
+        assert!(said(&app).contains("No statement"), "{}", said(&app));
+    }
     app.tab.editor.set_cursor((2, 0));
     app.handle_key(key(KeyCode::F(6)));
     assert!(app.tab.run.executing, "on its line, it runs");
+}
+
+/// A prepared statement's own placeholders (`$1` in PostgreSQL's body)
+/// are the server's: the run asks for none, and `EXECUTE` gives them.
+#[tokio::test]
+async fn live_a_prepared_statement_asks_for_no_parameters() {
+    for engine in [Engine::Postgres, Engine::MySql] {
+        let Some((mut app, _dir)) = live_app(engine, "podelis_prepared").await else { continue };
+        let script = if engine == Engine::MySql {
+            "PREPARE podelis_q FROM 'SELECT ? * 2 AS n';\nSET @a = 21;\nEXECUTE podelis_q USING @a;"
+        } else {
+            "PREPARE podelis_q(int) AS SELECT $1 * 2 AS n;\nEXECUTE podelis_q(21);"
+        };
+        run_sql(&mut app, script).await;
+        assert!(app.popups.param_form.is_none(), "{engine:?}");
+        let results = app.tab.grid.results.as_ref().expect("a result");
+        assert_eq!(results.rows[0][0].as_deref(), Some("42"), "{engine:?}: {}", app.notes.status);
+    }
+}
+
+/// MySQL's unknown column (or table) is marked where it is in the
+/// statement, not at its start: its message has no line.
+#[tokio::test]
+async fn live_an_unknown_column_is_marked_where_it_is_mysql() {
+    let Some((mut app, _dir)) = live_app(Engine::MySql, "podelis_unknown_name").await else { return };
+    run_sql(&mut app, "CREATE TABLE field_items (id INT)").await;
+    run_sql(&mut app, "SELECT *\nFROM field_items\nWHERE field_items_id = 16118792;").await;
+    assert!(app.tab.run_error.as_deref().is_some_and(|e| e.contains("Unknown column")), "{:?}", app.tab.run_error);
+    assert_eq!(app.tab.error_marker, Some(((2, 6), (2, 20))), "{:?}", app.tab.error_marker);
+    run_sql(&mut app, "SELECT id FROM field_itemz").await;
+    assert_eq!(app.tab.error_marker, Some(((0, 15), (0, 26))), "{:?}", app.tab.error_marker);
 }

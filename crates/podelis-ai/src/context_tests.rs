@@ -13,7 +13,13 @@ fn table(name: &str, rows: i64, columns: &[(&str, &str, bool)]) -> (TableInfo, V
     };
     let cols = columns
         .iter()
-        .map(|(n, t, pk)| ColumnInfo { name: (*n).into(), data_type: (*t).into(), nullable: !pk, primary_key: *pk })
+        .map(|(n, t, pk)| ColumnInfo {
+            name: (*n).into(),
+            data_type: (*t).into(),
+            nullable: !pk,
+            primary_key: *pk,
+            generated: None,
+        })
         .collect();
     (info, cols)
 }

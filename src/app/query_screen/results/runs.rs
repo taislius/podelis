@@ -36,7 +36,7 @@ struct Parked {
     last_query_infos: Vec<StatementInfo>,
     filled: Option<Filled>,
     error: Option<String>,
-    error_link: bool,
+    error_cause: ErrorCause,
 }
 
 impl KeptRun {
@@ -58,7 +58,7 @@ impl TabState {
         std::mem::swap(&mut self.last_query_infos, &mut p.last_query_infos);
         std::mem::swap(&mut self.last_filled, &mut p.filled);
         std::mem::swap(&mut self.run_error, &mut p.error);
-        std::mem::swap(&mut self.run_error_link, &mut p.error_link);
+        std::mem::swap(&mut self.run_error_cause, &mut p.error_cause);
     }
 
     /// The oldest unpinned result, if one more would be past [`KEEP`]
@@ -69,6 +69,25 @@ impl TabState {
         let (count, rows) = unpinned.fold((0, 0), |(n, rows), r| (n + 1, rows + r.rows()));
         let count = count + usize::from(!newest.pinned);
         older.iter().position(|r| !r.pinned).filter(|_| count >= KEEP || rows > KEEP_ROWS)
+    }
+
+    /// Its results' errors that were the link's (no answer), the one shown
+    /// and those kept: gone, now that the server answers. True if the one
+    /// shown had one.
+    pub(in crate::app) fn clear_link_errors(&mut self) -> bool {
+        let shown = self.run_error.is_some() && self.run_error_cause == ErrorCause::Link;
+        if shown {
+            self.run_error = None;
+            self.run_error_cause = ErrorCause::Sql;
+        }
+        for run in &mut self.runs {
+            let p = &mut run.parked;
+            if p.error.is_some() && p.error_cause == ErrorCause::Link {
+                p.error = None;
+                p.error_cause = ErrorCause::Sql;
+            }
+        }
+        shown
     }
 
     /// The run shown, if any has been.
@@ -90,7 +109,7 @@ impl TabState {
         self.last_query_infos.clear();
         self.last_filled = None;
         self.run_error = None;
-        self.run_error_link = false;
+        self.run_error_cause = ErrorCause::Sql;
         if self.runs.last().is_some_and(|r| !r.pinned && r.parked.grid.results.is_none()) {
             self.runs.pop();
         }
@@ -127,12 +146,18 @@ impl App {
         if i == self.tab.run_at || i >= self.tab.runs.len() {
             return;
         }
-        // Its outcome goes to the result shown.
-        if self.running_here() {
-            return self.set_status(t!("runs.wait").into(), true);
-        }
+        // The running query's outcome goes to its own result, shown again
+        // when it comes (`show_running_result`).
+        // A watch stops (its repeats would fill the result left).
         self.stop_watch(&format!(": {}", t!("runs.another")));
-        self.close_stream();
+        if self.running_here() {
+            let id = self.tab.run.id;
+            if self.tab.run.slot.is_none_or(|(of, _)| of != id) {
+                self.tab.run.slot = Some((id, self.tab.run_at));
+            }
+        } else {
+            self.close_stream();
+        }
         self.close_cell_popups();
         self.set_result_tab(ResultTab::Rows);
         self.tab.swap_shown();
@@ -144,6 +169,24 @@ impl App {
             let _ = write!(status, ": {}", one_line(&source.sql));
         }
         self.set_status(status, false);
+    }
+
+    /// The result the running query fills, shown again before its outcome
+    /// lands (another was shown meanwhile).
+    pub(in crate::app) fn show_running_result(&mut self) {
+        let Some((id, at)) = self.tab.run.slot else { return };
+        if id != self.tab.run.id || at >= self.tab.runs.len() {
+            self.tab.run.slot = None;
+            return;
+        }
+        if at != self.tab.run_at {
+            self.unswap_plan_grid();
+            self.close_cell_popups();
+            self.set_result_tab(ResultTab::Rows);
+            self.tab.swap_shown();
+            self.tab.run_at = at;
+            self.tab.swap_shown();
+        }
     }
 
     /// `,` / `.`: the result before or after the one shown.

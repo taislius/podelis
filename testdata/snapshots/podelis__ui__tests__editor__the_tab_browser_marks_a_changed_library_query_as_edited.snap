@@ -2,7 +2,7 @@
 source: src/ui/tests/editor.rs
 expression: screen
 ---
-"   PODĖLIS v0.0.0     │  project  shop ▼  · connection  prod ▼                                      "
+"   PODĖLIS v0.0.0     │  project:  shop  · connection:  prod                                        "
 "┌ NAVIGATOR ────── 3 objects ┐┎ QUERY ──────┰──────────────────────────────────────────────────────┐"
 "│ / filter b┌ TABS · CONNECTIONS · RUNNING QUERIES ────────────────────────────────────┐F7 Explain │"
 "│ ▼ (default│ › █                                                                      │           │"
@@ -12,7 +12,7 @@ expression: screen
 "│      ◇ id       integer PK ││                                                                    │"
 "│      ◇ email          text ││                                                                    │"
 "│      ◇ note           text ││                                                                    │"
-"│ VIEWS                    1 ││                                       Transaction:  auto-commit  ? │"
+"│ VIEWS                    1 ││                                    Transaction:  auto-commit  ^K x │"
 "│  ◇ active_users       view │└────────────────────────────────────────────────────────────────────┘"
 "│                            │┌ QUERY RESULT ──────────────────────────────────────────────────────┐"
 "│                            ││ RESULT 3 rows │ MESSAGES │ QUERY PLAN │           export ▾  menu ▾ │"

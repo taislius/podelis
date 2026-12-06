@@ -81,11 +81,17 @@ pub(in crate::db) struct BackendId {
     /// of the same user that has the same number there. The session's own
     /// ProxySQL stops its query when the session ends.
     pub(in crate::db) ended_to_cancel: bool,
+    /// Which server it's on, where its engine can tell (a hash of what
+    /// names the server): behind an address whose connections land on
+    /// different servers (a load balancer, a cluster), a cancel or a check
+    /// over another connection must reach this one, not another that may
+    /// have a session of the same id.
+    pub(in crate::db) server: Option<u64>,
 }
 
 impl From<i64> for BackendId {
     fn from(id: i64) -> Self {
-        BackendId { id, ended_to_cancel: false }
+        BackendId { id, ended_to_cancel: false, server: None }
     }
 }
 
@@ -162,6 +168,14 @@ struct Inner {
     /// The hosted service it's on, if one (`services`): its own schemas are
     /// system ones.
     service: Option<&'static dyn services::Service>,
+    /// A connection its engine keeps beside the pool (MySQL's on the
+    /// session's server, where the address spreads connections over
+    /// several: found once, not again for every check).
+    kept: std::sync::Mutex<Option<Box<dyn std::any::Any + Send>>>,
+    /// The user's statement, one that may change something (not only
+    /// reads), is on its way and its answer not in yet: given up on now,
+    /// what it did isn't known (`abandon_session`).
+    in_flight: AtomicBool,
 }
 
 /// Transaction state of the session connection.
@@ -292,6 +306,10 @@ pub struct ColumnInfo {
     pub data_type: String,
     pub nullable: bool,
     pub primary_key: bool,
+    /// A generated column, how its value is kept: "virtual" (worked out
+    /// when read) or "stored".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generated: Option<String>,
 }
 
 /// Why a connection to a server failed, in a user's words.
@@ -505,6 +523,8 @@ impl Database {
             server_session_checked: std::sync::Mutex::new(None),
             address,
             service,
+            kept: std::sync::Mutex::new(None),
+            in_flight: AtomicBool::new(false),
         })))
     }
 

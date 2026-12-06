@@ -205,6 +205,10 @@ fn schema_item(panel: &SchemaPanel, node: SchemaNode, width: usize, show_schema:
             let table = &panel.tables[i];
             let col = &table.columns[c];
             let mut right = col.data_type.to_lowercase();
+            if let Some(kept) = &col.generated {
+                right.push(' ');
+                right.push_str(kept);
+            }
             if col.primary_key {
                 right.push_str(" PK");
             }

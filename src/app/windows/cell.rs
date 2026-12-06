@@ -58,6 +58,24 @@ pub struct CellView {
     /// A row a foreign key points to (`f`): `e` opens its lookup (the
     /// tab's name, the SQL) in a tab of its own.
     pub follow: Option<(String, String)>,
+    /// The rows a followed key found (`follow`): `y` copies them whole,
+    /// where the text may cut a value.
+    pub followed: Option<crate::app::query_screen::results::follow_fk::FollowedRows>,
+    /// The text's measures as last drawn, so a long one isn't measured
+    /// again every frame. Text set anew (`set_text`) is measured anew.
+    pub measured: Option<Measured>,
+}
+
+/// A text window's measures, for the text they were taken of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Measured {
+    /// The text measured: where it is and how long.
+    pub of: (usize, usize),
+    /// Its widest line, in characters, and its lines.
+    pub width: usize,
+    pub lines: usize,
+    /// Its lines wrapped to a width: (width, lines).
+    pub wrapped: Option<(u16, usize)>,
 }
 
 impl CellView {
@@ -75,7 +93,15 @@ impl CellView {
             awaiting: None,
             copies_text: None,
             follow: None,
+            followed: None,
+            measured: None,
         }
+    }
+
+    /// Another text in the same window: measured anew.
+    pub fn set_text(&mut self, text: String) {
+        self.text = text;
+        self.measured = None;
     }
 
     /// A navigator definition (`d`), browsable with ←/→.
@@ -124,7 +150,7 @@ impl App {
                 self.open_followed(tab, &sql);
             }
             CellKey::Copy if view.follow.is_some() => {
-                let text = view.text.clone();
+                let text = view.followed.as_ref().map_or_else(|| view.text.clone(), |rows| rows.text(false));
                 self.copy_text(text, t!("copy.row"));
             }
             CellKey::Open if view.sql.is_some() => {
@@ -138,10 +164,7 @@ impl App {
                 let text = view.text.clone();
                 self.copy_text(text, t!("copy.definition"));
             }
-            CellKey::Copy if view.record => {
-                let text = view.text.clone();
-                self.copy_text(text, t!("copy.row"));
-            }
+            CellKey::Copy if view.record => self.copy_record(),
             CellKey::Copy if view.copies_text.is_some() => {
                 let (text, said) = (view.text.clone(), view.copies_text.unwrap_or_default());
                 self.copy_text(text, said);

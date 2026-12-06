@@ -269,7 +269,7 @@ const ACTIONS: &[(Action, &str, &[&str])] = &[
     (Action::SelectWord, "select_word", &["Alt+W"]),
     (Action::Heartbeat, "heartbeat", &["Ctrl+K s h"]),
     (Action::ServerLoad, "server_load", &["Ctrl+K s l"]),
-    (Action::CheckConnection, "check_connection", &["Ctrl+K s c"]),
+    (Action::CheckConnection, "check_connection", &["Alt+R", "Ctrl+K s c"]),
     (Action::Projects, "projects", &["Ctrl+K p"]),
     (Action::TxMode, "transaction_mode", &["Ctrl+K x"]),
     (Action::Messages, "messages", &["Ctrl+K Space"]),

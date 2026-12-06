@@ -104,8 +104,14 @@ pub(super) async fn check_guarded_read(
 fn failed(e: &anyhow::Error, engine: crate::db::Engine, txn: Option<TxnState>) -> RunEvent {
     let message = crate::db::error_message(e);
     let position = crate::db::error_position(e).or_else(|| engine.backend().position_in_message(&message));
-    let link = crate::db::is_link_failure(e);
-    RunEvent::QueryFailed { message, position, txn, missing_feature: crate::db::missing_feature(e), link }
+    let cause = if crate::db::is_link_failure(e) {
+        ErrorCause::Link
+    } else if crate::db::is_reconnected(e) {
+        ErrorCause::Reconnected
+    } else {
+        ErrorCause::Sql
+    };
+    RunEvent::QueryFailed { message, position, txn, missing_feature: crate::db::missing_feature(e), cause }
 }
 
 async fn after_error(db: &Database, err: &anyhow::Error) -> Option<TxnState> {

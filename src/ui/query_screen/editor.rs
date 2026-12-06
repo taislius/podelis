@@ -690,13 +690,15 @@ fn draw_controls(f: &mut Frame, app: &mut App, area: Rect) {
     {
         app.hits.syntax_hint = l;
     }
-    // Clicking the write modes cycles them; the `?` at their end explains them.
+    // Clicking the write modes cycles them; the picker's key at their end
+    // opens it, explaining them.
     if app.connection.txn == TxnState::Idle {
         app.hits.tx_mode = r;
-        if app.connection.mode != ConnectionMode::ReadOnly && r.width >= TX_HELP_WIDTH {
+        let help_w = tx_help_width(app);
+        if app.connection.mode != ConnectionMode::ReadOnly && r.width >= help_w {
             let [modes, help] = Layout::default()
                 .direction(Direction::Horizontal)
-                .constraints([Constraint::Min(0), Constraint::Length(TX_HELP_WIDTH)])
+                .constraints([Constraint::Min(0), Constraint::Length(help_w)])
                 .areas(r);
             app.hits.tx_mode = modes;
             app.hits.tx_help = help;
@@ -731,8 +733,16 @@ fn with_statements<T>(app: &App, ask: impl FnOnce(&crate::language::Statements, 
     })
 }
 
-/// The `?` after the modes and the room around it, to click.
-const TX_HELP_WIDTH: u16 = 3;
+/// What follows the modes: the key of the picker that explains them
+/// (`Ctrl+K x`), a click there opening it too.
+fn tx_help(app: &App) -> String {
+    format!(" {}", app.keymap.short_label(Action::TxMode))
+}
+
+/// The picker's key and the room around it, to click.
+fn tx_help_width(app: &App) -> u16 {
+    tx_help(app).chars().count() as u16 + 1
+}
 
 /// The footer's right: the transaction modes to pick from, or, while a
 /// transaction is open, what to do about it (the status bar shows the
@@ -773,7 +783,7 @@ fn tx_status(app: &App, width: u16, saying: bool) -> Vec<Span<'static>> {
                     spans.push(Span::styled(format!("  {} ", mode.short()), dim()));
                 }
             }
-            spans.push(Span::styled(" ?", muted()));
+            spans.push(Span::styled(tx_help(app), muted()));
             spans
         }
     };

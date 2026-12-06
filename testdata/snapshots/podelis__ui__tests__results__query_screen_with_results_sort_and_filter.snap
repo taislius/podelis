@@ -2,13 +2,13 @@
 source: src/ui/tests/results.rs
 expression: "render(&mut app, 90, 20)"
 ---
-"   PODĖLIS v0.0.0     │  project  shop ▼  · connection  prod ▼                            "
+"   PODĖLIS v0.0.0     │  project:  shop  · connection:  prod                              "
 "┌ NAVIGATOR ────── 3 objects ┐┎ QUERY ──────┰────────────────────────────────────────────┐"
 "│ / filter by name…          │┃ SQL Query 1 ┃ +                    F5 Run   F6 Statement │"
 "│ ▼ (default database)       ││  1  select id, email, note                               │"
 "│ TABLES                   2 ││  2  from users                                           │"
 "│  + orders           942.0k ││  3  where id < 4;                                        │"
-"│  − users             24.8k ││ SERVER line 2  relation "users" does n…   auto-commit  ? │"
+"│  − users             24.8k ││ SERVER line 2  relation "users" doe…   auto-commit  ^K x │"
 "│      ◇ id       integer PK │└──────────────────────────────────────────────────────────┘"
 "│      ◇ email          text │┌ QUERY RESULT ────────────────────────────────────────────┐"
 "│      ◇ note           text ││ RESULT 3 rows │ MESSAGES │ QUERY PLAN │     filter: cleo │"

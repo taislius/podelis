@@ -46,6 +46,15 @@ impl App {
                 self.popups.completion = None;
                 self.click_plan(y, ev.modifiers.contains(KeyModifiers::SHIFT));
             }
+            // MESSAGES: one selected (Shift: several), dragged on.
+            MouseEventKind::Down(MouseButton::Left)
+                if inside(self.hits.messages, x, y) && self.tab.result_tab == ResultTab::Messages =>
+            {
+                let double = self.double_click(x, y);
+                self.focus = Focus::Results;
+                self.popups.completion = None;
+                self.click_message(y, double, ev.modifiers.contains(KeyModifiers::SHIFT));
+            }
             MouseEventKind::Down(MouseButton::Left) => {
                 let double = self.double_click(x, y);
                 self.click(x, y, double);
@@ -54,10 +63,12 @@ impl App {
                 self.middle_click_tab(x);
             }
             MouseEventKind::Drag(MouseButton::Left) if self.panes.plan_dragging => self.drag_plan(y),
+            MouseEventKind::Drag(MouseButton::Left) if self.panes.messages_dragging => self.drag_messages(y),
             MouseEventKind::Drag(MouseButton::Left) if self.panes.dragging => self.drag_editor(x, y),
             MouseEventKind::Up(MouseButton::Left) => {
                 self.panes.dragging = false;
                 self.panes.plan_dragging = false;
+                self.panes.messages_dragging = false;
             }
             // Right-click: select what's under the pointer, then its menu.
             MouseEventKind::Down(MouseButton::Right) => {

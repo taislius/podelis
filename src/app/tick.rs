@@ -103,7 +103,7 @@ impl App {
         let said = match seen {
             SessionSeen::Said(Some(crate::db::OwnSession::Gone)) => t!("run.session_gone").to_string(),
             SessionSeen::Said(Some(crate::db::OwnSession::Idle(secs))) if secs >= SESSION_IDLE_LOST => {
-                t!("run.session_idle", s = secs)
+                t!("run.session_idle", s = secs, key = self.keymap.label(crate::config::keys::Action::CheckConnection))
             }
             SessionSeen::Said(_) => return,
             // The server answered, with an error (sessions it won't list,

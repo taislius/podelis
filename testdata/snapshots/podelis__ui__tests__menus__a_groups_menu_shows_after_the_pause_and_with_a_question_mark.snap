@@ -2,7 +2,7 @@
 source: src/ui/tests/menus.rs
 expression: screen
 ---
-"   PODĖLIS v0.0.0     │  project  shop ▼  · connection  prod ▼                            "
+"   PODĖLIS v0.0.0     │  project:  shop  · connection:  prod                              "
 "┌ NAVIGATOR ────── 3 objects ┐┎ QUERY ──────┰────────────────────────────────────────────┐"
 "│ /┌ CTRL+K S ────────────────────────────────────────────────────────────────────────┐t │"
 "│ ▼│ THEN PRESS                                                                       │  │"
@@ -12,7 +12,7 @@ expression: screen
 "│  │ ⌫ back · m this pane's menu · Esc closes                                         │  │"
 "│  └──────────────────────────────────────────────────────────────────────────────────┘  │"
 "│      ◇ note           text ││                                                          │"
-"│ VIEWS                    1 ││                             Transaction:  auto-commit  ? │"
+"│ VIEWS                    1 ││                          Transaction:  auto-commit  ^K x │"
 "│  ◇ active_users       view │└──────────────────────────────────────────────────────────┘"
 "│                            │┌ QUERY RESULT ────────────────────────────────────────────┐"
 "│                            ││ RESULT 3 rows │ MESSAGES │ QUERY PLAN │                  │"

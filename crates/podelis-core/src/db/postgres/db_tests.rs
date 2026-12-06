@@ -1256,3 +1256,22 @@ async fn live_postgres_a_refused_permission_is_said() {
     refused.close().await;
     db.run("DROP ROLE podelis_noperm; DROP FUNCTION refused_fn(); DROP TABLE refused_kept", 1).await.unwrap();
 }
+
+/// A generated column is marked in the catalog, with how it's kept
+/// (PostgreSQL 18's may be virtual).
+#[tokio::test]
+async fn live_postgres_marks_generated_columns() {
+    let Some((db, _)) = own_live_db("podelis_generated").await else { return };
+    db.run(
+        "DROP TABLE IF EXISTS priced; CREATE TABLE priced (id int PRIMARY KEY, price int, kept int GENERATED ALWAYS AS (price + 1) STORED)",
+        1,
+    )
+    .await
+    .unwrap();
+    let catalog = db.catalog(false).await.unwrap();
+    let (_, columns) = catalog.iter().find(|(t, _)| t.name == "priced").expect("the table");
+    let generated = |name: &str| columns.iter().find(|c| c.name == name).and_then(|c| c.generated.clone());
+    assert_eq!(generated("kept").as_deref(), Some("stored"));
+    assert_eq!(generated("price"), None);
+    assert!(columns.iter().find(|c| c.name == "id").is_some_and(|c| c.primary_key));
+}

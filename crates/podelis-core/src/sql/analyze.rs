@@ -232,23 +232,13 @@ pub fn error_range(sent: &str, position: &ErrorPos) -> Option<(usize, usize)> {
             let start = line_col_offset(sent, *n, 1)?;
             Some((start, sent[start..].find('\n').unwrap_or(sent.len() - start)))
         }
-        ErrorPos::Token(token) if !token.is_empty() => {
-            let lower = sent.to_lowercase();
-            let needle = token.to_lowercase();
-            let boundary = |i: usize| {
-                !lower[..i].chars().next_back().is_some_and(crate::language::is_word_char)
-                    && !lower[i + needle.len()..].chars().next().is_some_and(crate::language::is_word_char)
-            };
-            // Lowercasing can change byte lengths for non-ASCII text; then
-            // only offsets that exist in both are safe.
-            let start = lower
-                .match_indices(&needle)
-                .map(|(i, _)| i)
-                .find(|&i| boundary(i))
-                .or_else(|| lower.find(&needle))
-                .filter(|&i| sent.len() == lower.len() && sent.is_char_boundary(i))?;
-            Some((start, needle.len()))
+        // A qualified name (`b.id`): where it's written so, else where its
+        // last part is (the statement may not qualify it).
+        ErrorPos::Token(token) if token.contains('.') && !token.ends_with('.') => {
+            let last = token.rsplit('.').next().unwrap_or_default();
+            token_range(sent, token).or_else(|| token_range(sent, last))
         }
+        ErrorPos::Token(token) if !token.is_empty() => token_range(sent, token),
         ErrorPos::Token(_) => None,
         ErrorPos::Near { line, text } => {
             let line_start = line_col_offset(sent, *line, 1)?;
@@ -263,6 +253,29 @@ pub fn error_range(sent: &str, position: &ErrorPos) -> Option<(usize, usize)> {
             }
         }
     }
+}
+
+/// The first whole-word place of `token` in `sent` (any case), and its
+/// length. A name only where it's a word of its own (an unknown column `id`
+/// isn't the one inside `paid`: the error may be a trigger's, its name
+/// nowhere in the statement); a symbol (`(`) anywhere.
+fn token_range(sent: &str, token: &str) -> Option<(usize, usize)> {
+    let lower = sent.to_lowercase();
+    let needle = token.to_lowercase();
+    let boundary = |i: usize| {
+        !lower[..i].chars().next_back().is_some_and(crate::language::is_word_char)
+            && !lower[i + needle.len()..].chars().next().is_some_and(crate::language::is_word_char)
+    };
+    let a_name = needle.chars().all(|c| crate::language::is_word_char(c) || c == '.');
+    // Lowercasing can change byte lengths for non-ASCII text; then only
+    // offsets that exist in both are safe.
+    let start = lower
+        .match_indices(&needle)
+        .map(|(i, _)| i)
+        .find(|&i| boundary(i))
+        .or_else(|| if a_name { None } else { lower.find(&needle) })
+        .filter(|&i| sent.len() == lower.len() && sent.is_char_boundary(i))?;
+    Some((start, needle.len()))
 }
 
 #[cfg(test)]
@@ -377,6 +390,13 @@ mod tests {
         // Whole-word match, case-insensitive: not the "fro" inside "from".
         assert_eq!(error_range("from x fro y", &ErrorPos::Token("FRO".into())), Some((7, 3)));
         assert_eq!(error_range("abc", &ErrorPos::Token("zzz".into())), None);
+        // A name inside another word isn't it.
+        assert_eq!(error_range("update orders set paid = 1", &ErrorPos::Token("id".into())), None);
+        assert_eq!(error_range("select f(x)", &ErrorPos::Token("(".into())), Some((8, 1)));
+        // A qualified name where it's written so; else its last part.
+        let join = "select id from a join b on a.x = b.x where b.id = 1";
+        assert_eq!(error_range(join, &ErrorPos::Token("b.id".into())), Some((43, 4)));
+        assert_eq!(error_range("select id from b", &ErrorPos::Token("b.id".into())), Some((7, 2)));
         assert_eq!(error_range("abc", &ErrorPos::Char(99)), None);
         // MySQL: the quoted text after the error, located on its line.
         let sql = "select host from user\nwher host = 'x'";

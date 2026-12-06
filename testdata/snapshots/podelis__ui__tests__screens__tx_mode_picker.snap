@@ -2,13 +2,13 @@
 source: src/ui/tests/screens.rs
 expression: screen
 ---
-"   PODĖLIS v0.0.0     │  project  shop ▼  · connection  prod ▼                            "
+"   PODĖLIS v0.0.0     │  project:  shop  · connection:  prod                              "
 "┌ NAVIGATOR ────── 3 objects ┐┎ QUERY ──────┰────────────────────────────────────────────┐"
 "│ / filter by name…          │┃ SQL Query 1 ┃ +                    F5 Run   F6 Statement │"
 "│ ▼ (default database)       ││  1  select id, email, note                               │"
 "│ TABLES                   2 ││  2  from users                                           │"
 "│  + orders           942.0k ││  3  where id < 4;                                        │"
-"│  − use┌ TRANSACTION MODE ──────────────────────────────────────────────────────┐mit  ? │"
+"│  − use┌ TRANSACTION MODE ──────────────────────────────────────────────────────┐  ^K x │"
 "│      ◇│ a  ● auto-commit    each statement is committed as it runs             │───────┘"
 "│      ◇│ m    manual commit  changes wait for COMMIT or ROLLBACK                │───────┐"
 "│      ◇│ r    rollback-only  statements run, then are always rolled back        │       │"

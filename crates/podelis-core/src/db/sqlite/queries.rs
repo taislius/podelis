@@ -299,7 +299,7 @@ pub(in crate::db) async fn estimated_rows(db: &Database, scans: Vec<Scan>) -> Ve
 }
 
 /// The connection's progress handler stops the query once it sees this.
-pub(in crate::db) async fn cancel(db: &Database, _id: i64) -> Result<()> {
+pub(in crate::db) async fn cancel(db: &Database, _backend: crate::db::BackendId) -> Result<()> {
     db.0.interrupt.store(true, Ordering::SeqCst);
     Ok(())
 }
