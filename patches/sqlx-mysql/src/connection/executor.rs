@@ -227,7 +227,11 @@ impl MySqlConnection {
                 loop {
                     let packet = self.inner.stream.recv_packet().await?;
 
-                    if packet[0] == 0xfe {
+                    // Podėlis patch: the end of the rows, an EOF or OK packet, 0xFE first and
+                    // shorter than a whole packet. A row starts with 0xFE too
+                    // when its first value is 16 MB or longer (its length's
+                    // 8-byte form), and then it's never that short.
+                    if packet[0] == 0xfe && packet.len() < 0xFF_FF_FF {
                         let (rows_affected, last_insert_id, status) = if packet.len() < 9 {
                             // EOF packet
                             let eof = packet.eof(self.inner.stream.capabilities)?;

@@ -2,7 +2,7 @@
 
 ## sqlx-mysql 0.9.0
 
-A copy of the published crate with five changes. **A user without a
+A copy of the published crate with six changes. **A user without a
 password**, in
 `src/connection/auth.rs` (`AuthPlugin::scramble`): with no password, the
 `mysql_native_password` and `caching_sha2_password` plugins send an empty
@@ -61,12 +61,25 @@ It's noted now, and read before the next command if the ping didn't
 (`src/connection/mod.rs`). sqlx-postgres counts its pings' answers
 already.
 
+**And a value of 16 MB or more read as one.** A row's first value that
+long starts with its length's 8-byte form, whose first byte is `0xFE`:
+the byte of the packet that ends the rows (EOF, or OK where
+`DEPRECATE_EOF` replaces it). `fetch_many` (`src/connection/executor.rs`)
+took any packet starting with it for that end, so such a row was dropped
+and the result ended there, no error said: on MySQL 8.4 (64 MB packets
+allowed) `SELECT REPEAT('x', 20 << 20)` gave no rows. The end is a packet
+shorter than a whole one (`0xFF_FF_FF`), as the `mysql` client tells it;
+`wait_until_ready` (`src/connection/stream.rs`), skipping rows nobody
+read, now tells it the same way (it took only an end shorter than 9
+bytes, missing a longer OK). Tested by `live_huge_values_come_whole`.
+Not reported upstream yet.
+
 Its `Cargo.toml` tells cargo-machete to skip `rand` and `generic-array`,
 upstream's dependencies that this copy no longer uses (its RSA is
 aws-lc-rs's); they're left in to keep the copy to its changes.
 
 `Cargo.toml` points `[patch.crates-io]` here. Remove the folder and the
-patch once a sqlx-mysql release has all five (`cargo update -p
+patch once a sqlx-mysql release has all six (`cargo update -p
 sqlx-mysql` shows a newer version), then check that Rfam still connects,
 and a MySQL 8 connection with SSL off right after the server restarts.
 

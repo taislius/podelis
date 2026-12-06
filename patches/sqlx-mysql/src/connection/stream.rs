@@ -68,7 +68,8 @@ impl<S: Socket> MySqlStream<S> {
             while self.waiting.front() == Some(&Waiting::Row) {
                 let packet = self.recv_packet().await?;
 
-                if !packet.is_empty() && packet[0] == 0xfe && packet.len() < 9 {
+                // Podėlis patch: the end of the rows, as `fetch_many` tells it.
+                if !packet.is_empty() && packet[0] == 0xfe && packet.len() < 0xFF_FF_FF {
                     let eof = packet.eof(self.capabilities)?;
 
                     if eof.status.contains(Status::SERVER_MORE_RESULTS_EXISTS) {

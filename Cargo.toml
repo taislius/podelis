@@ -166,13 +166,14 @@ unwrap_used = "warn"
 redundant_clone = "warn"
 clone_on_ref_ptr = "warn"          # Arc::clone(&x), so a cheap clone reads as one
 
-# sqlx-mysql 0.9.0 with four changes: a user without a password gets an
+# sqlx-mysql 0.9.0 with six changes: a user without a password gets an
 # empty auth response, not a scramble of "" (public servers that switch the
 # auth plugin, such as Rfam's, refuse that); RSA through aws-lc-rs instead
 # of the `rsa` crate (RUSTSEC-2023-0071); text with a binary collation
 # (`utf8mb4_bin`, MariaDB's JSON) named as text, not bytes; the server's
 # in-transaction status handed over; and a ping given up on can't put the
-# answers out of step. See patches/README.md.
+# answers out of step; a row whose first value is 16 MB or longer isn't
+# taken for the end of the rows. See patches/README.md.
 [patch.crates-io]
 sqlx-mysql = { path = "patches/sqlx-mysql" }
 sqlx-postgres = { path = "patches/sqlx-postgres" }
