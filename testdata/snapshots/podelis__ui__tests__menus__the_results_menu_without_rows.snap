@@ -1,5 +1,6 @@
 ---
 source: src/ui/tests/menus.rs
+assertion_line: 242
 expression: items(&app)
 ---
 RESULTS
@@ -14,7 +15,8 @@ Copy every message  []  (dimmed)
 Copy the selected lines of the plan  []  (dimmed)
 Copy the whole plan  []  (dimmed)
 ---
-Other results…  []  (dimmed)
+Other results…  [r]  (dimmed)
+Go to its statement  [w]  (dimmed)
 Zoom this pane (and back)  [Ctrl+K z]
 ---
 Check or reconnect the connection  [R]  (dimmed)

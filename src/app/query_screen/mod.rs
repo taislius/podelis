@@ -24,6 +24,7 @@ pub mod palette;
 pub mod panes;
 pub mod params;
 pub(in crate::app) mod pipes;
+pub mod recent;
 pub mod results;
 pub(in crate::app) mod review;
 mod run;

@@ -44,11 +44,22 @@ pub struct Palette {
     /// The saved schema snapshots, read once when it opens (it's searched
     /// on every key).
     snapshots: Vec<crate::transfer::snapshots::Saved>,
+    /// A list to pick from (a connection, a snapshot, an interval): only
+    /// its kind of entry, not the command that opened it nor other kinds.
+    picks: Option<fn(Command) -> bool>,
 }
 
 impl Palette {
     fn new(mode: PaletteMode, selected: usize, snapshots: Vec<crate::transfer::snapshots::Saved>) -> Self {
-        Palette { query: LineInput::default(), selected, mode, opened: Instant::now(), anchor: None, snapshots }
+        Palette {
+            query: LineInput::default(),
+            selected,
+            mode,
+            opened: Instant::now(),
+            anchor: None,
+            snapshots,
+            picks: None,
+        }
     }
 
     /// A list to search (false: the menu of letters).
@@ -118,11 +129,50 @@ impl App {
         }
     }
 
+    /// Whether there's a schema snapshot to compare with: the palette's,
+    /// read when it opened (it's asked on every frame), else the folder's.
+    pub(in crate::app) fn has_snapshots(&self) -> bool {
+        match &self.popups.palette {
+            Some(palette) => !palette.snapshots.is_empty(),
+            None => !self.snapshots().is_empty(),
+        }
+    }
+
     /// The list of every command, searching for `query`.
     pub(in crate::app) fn open_command_list(&mut self, query: &str) {
-        let mut palette = Palette::new(PaletteMode::Commands, 0, self.snapshots());
+        let snapshots = self.snapshots();
+        self.open_list(query, None, snapshots);
+    }
+
+    /// The entries `pick` says are of the kind to pick one from, `query`
+    /// (what they start with) typed.
+    pub(in crate::app) fn open_pick_list(&mut self, query: &str, pick: fn(Command) -> bool) {
+        let snapshots = self.snapshots();
+        self.open_list(query, Some(pick), snapshots);
+    }
+
+    /// The saved schema snapshots (`snapshots`, read already) to compare
+    /// with.
+    pub(in crate::app) fn open_snapshot_list(&mut self, snapshots: Vec<crate::transfer::snapshots::Saved>) {
+        let query = t!("palette.compare_with_snapshot", connection = "", taken = "");
+        self.open_list(&query, Some(|c| matches!(c, Command::CompareSnapshot(_))), snapshots);
+    }
+
+    fn open_list(
+        &mut self,
+        query: &str,
+        picks: Option<fn(Command) -> bool>,
+        snapshots: Vec<crate::transfer::snapshots::Saved>,
+    ) {
+        let mut palette = Palette::new(PaletteMode::Commands, 0, snapshots);
         palette.query.insert_str(query);
+        palette.picks = picks;
         self.popups.palette = Some(palette);
+    }
+
+    /// Why there's nothing to compare with: no snapshot saved, and how.
+    pub(in crate::app) fn no_snapshots(&self) -> String {
+        t!("compare.no_snapshots", key = self.keymap.label(Action::SnapshotSchema))
     }
 
     /// A tab as the tab list shows it: its name, connection and how that is
@@ -175,23 +225,44 @@ impl App {
 
     /// The top bar's project ▼: the projects to switch to, the open one
     /// picked, and the whole projects window after them.
-    pub fn open_project_menu(&mut self, anchor: (u16, u16)) {
+    fn open_project_menu_at(&mut self, anchor: Option<(u16, u16)>) {
         let here = self.store.projects.iter().position(|p| Some(&p.id) == self.current_project.as_ref());
         let mut palette = Palette::listing(PaletteMode::Projects, here.unwrap_or(0));
-        palette.anchor = Some(anchor);
+        palette.anchor = anchor;
         self.popups.palette = Some(palette);
+    }
+
+    /// A top bar list from the keyboard (`projects`: the project's, else
+    /// the tab's connection's): hanging under its name as a click opens
+    /// it, or in the middle where the bar has no room for it.
+    pub(in crate::app) fn open_top_bar_list(&mut self, projects: bool) {
+        let at = if projects { self.hits.project } else { self.hits.conn_menu };
+        let anchor = (at.width > 0).then_some((at.x, at.y + 1));
+        if projects {
+            self.open_project_menu_at(anchor);
+        } else {
+            self.open_connection_menu_at(anchor);
+        }
+    }
+
+    pub fn open_project_menu(&mut self, anchor: (u16, u16)) {
+        self.open_project_menu_at(Some(anchor));
+    }
+
+    pub fn open_connection_menu(&mut self, anchor: (u16, u16)) {
+        self.open_connection_menu_at(Some(anchor));
     }
 
     /// The top bar's connection ▼: the project's connections, for this tab
     /// (its own picked), then its databases and the connections window.
-    pub fn open_connection_menu(&mut self, anchor: (u16, u16)) {
+    fn open_connection_menu_at(&mut self, anchor: Option<(u16, u16)>) {
         let here = self
             .connection
             .slots
             .active
             .and_then(|_| self.profiles().iter().position(|p| p.name == self.connection.form.name));
         let mut palette = Palette::listing(PaletteMode::Saved, here.unwrap_or(0));
-        palette.anchor = Some(anchor);
+        palette.anchor = anchor;
         self.popups.palette = Some(palette);
     }
 
@@ -349,29 +420,38 @@ impl App {
         }
         // The other open tabs, by name, after the commands.
         let tabs = (0..self.tabs.len()).filter(|i| *i != self.active_tab).map(Command::SwitchTab);
-        // Comparing: with each other connection, or (with none open) a hint.
-        let others: Vec<Option<ConnId>> = match self.other_connections().as_slice() {
-            [] => vec![None],
-            many => many.iter().map(|(id, _)| Some(*id)).collect(),
-        };
-        let compare = others.iter().flat_map(|id| [Command::CompareSchema(*id), Command::CompareRows(*id)]);
+        // Comparing with each other connection (with none, the actions say
+        // what's needed).
+        let others: Vec<ConnId> = self.other_connections().iter().map(|(id, _)| *id).collect();
+        let compare = others.iter().flat_map(|id| [Command::CompareSchema(Some(*id)), Command::CompareRows(Some(*id))]);
         // The newest saved schema snapshots, one entry each.
         let saved = self.popups.palette.as_ref().map_or(0, |p| p.snapshots.len());
         let snapshots = (0..saved.min(20)).map(Command::CompareSnapshot);
         // While watching, a way to stop that isn't Esc (vim's in the editor).
+        let picks = self.popups.palette.as_ref().and_then(|p| p.picks);
         let watch = if self.watch.is_some() { vec![0] } else { query_screen::watch::EVERY.to_vec() };
-        Command::all()
+        let mut found: Vec<Command> = Command::all()
             .into_iter()
             .chain(compare)
-            .chain(std::iter::once(Command::SnapshotSchema))
             .chain(watch.into_iter().map(Command::Watch))
             .chain(snapshots)
             .chain(tabs)
+            .filter(|c| picks.is_none_or(|pick| pick(*c)))
             .filter(|c| {
                 let text = c.text(self).to_lowercase();
                 query.split_whitespace().all(|w| text.contains(w))
             })
-            .collect()
+            .collect();
+        // Those run lately first, the newest at the top (as a shell's
+        // history): the rest keep their order.
+        found.sort_by_cached_key(|c| self.recent.rank(*c).unwrap_or(usize::MAX));
+        found
+    }
+
+    /// Whether `command` is in the history of commands run (the palette
+    /// marks it).
+    pub fn ran_lately(&self, command: Command) -> bool {
+        self.recent.rank(command).is_some()
     }
 
     pub(super) fn handle_palette_key(&mut self, key: KeyEvent) {
@@ -397,12 +477,24 @@ impl App {
             }
             return;
         }
+        // Ctrl+D in the tab list: close the one selected (as a middle
+        // click on it does).
+        if palette.tabs_only() && ctrl && key.code == KeyCode::Char('d') {
+            let selected = palette.selected;
+            if let Some(Command::SwitchTab(i)) = self.palette_items().get(selected).copied() {
+                self.popups.palette = None;
+                self.close_tab_at(i);
+            }
+            return;
+        }
         match key.code {
             KeyCode::Esc => self.popups.palette = None,
             // Back to the letters.
             // (Not from the tab list: it has no letters to go back to.)
             KeyCode::Backspace if palette.query.is_empty() && !palette.own_list() => {
                 palette.mode = PaletteMode::Leader { menu: true, group: None };
+                // The whole list next, not the picks it was opened for.
+                palette.picks = None;
             }
             KeyCode::Enter => {
                 let selected = palette.selected;
@@ -420,7 +512,7 @@ impl App {
                     self.popups.palette = None;
                 }
                 if let Some(command) = chosen {
-                    self.run_command(command);
+                    self.run_command_reached(command);
                 }
             }
             _ => {
@@ -479,7 +571,9 @@ impl App {
         match self.keymap.leader_step(&[c]) {
             LeaderStep::Run(action) => {
                 self.popups.palette = None;
-                self.run_action(action);
+                if self.run_command_ran(Command::Action(action)) {
+                    self.recent.push(Command::Action(action));
+                }
             }
             LeaderStep::Group => {
                 // Its menu after the same pause, or at once with the letters' up.
@@ -506,7 +600,10 @@ impl App {
         let Some(palette) = &mut self.popups.palette else { return };
         if let LeaderStep::Run(action) = self.keymap.leader_step(&[group, c]) {
             self.popups.palette = None;
-            return self.run_action(action);
+            if self.run_command_ran(Command::Action(action)) {
+                self.recent.push(Command::Action(action));
+            }
+            return;
         }
         match c {
             'm' => {

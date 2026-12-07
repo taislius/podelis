@@ -207,16 +207,14 @@ fn draw_tabs(f: &mut Frame, app: &mut App, area: Rect) {
     // Menus to click, quiet: what right-click and `m` open, and the
     // exports (with rows to export).
     let rows_shown = grid_shown && app.tab.grid.results.as_ref().is_some_and(|r| !r.columns.is_empty());
-    let mut buttons = Vec::new();
-    if rows_shown {
-        buttons.push((format!(" {} ▾ ", t!("results.export")), true));
-    }
-    buttons.push((format!(" {} ▾ ", t!("results.menu")), false));
-    let buttons_w: u16 = buttons.iter().map(|(label, _)| label.chars().count() as u16).sum();
+    let labelled = |keys: bool| result_buttons(app, rows_shown, keys);
     let left_w = width(&left);
     let right_w = right.width() as u16;
+    let width_of = |b: &[(String, bool)]| b.iter().map(|(label, _)| label.chars().count() as u16).sum::<u16>();
     // Only with room for them after the tabs (and a filter).
-    let buttons_w = if left_w + right_w + buttons_w < area.width { buttons_w } else { 0 };
+    let fits = |b: &[(String, bool)]| left_w + right_w + width_of(b) < area.width;
+    let buttons = [true, false].into_iter().map(labelled).find(|b| fits(b)).unwrap_or_default();
+    let buttons_w = width_of(&buttons);
     let [tabs_area, filter_area, buttons_area] = Layout::default()
         .direction(Direction::Horizontal)
         .constraints([Constraint::Min(0), Constraint::Length(right_w.min(area.width)), Constraint::Length(buttons_w)])
@@ -237,6 +235,23 @@ fn draw_tabs(f: &mut Frame, app: &mut App, area: Rect) {
             .collect();
         f.render_widget(Paragraph::new(Line::from(spans)), buttons_area);
     }
+}
+
+/// `export ▾` (with rows) and `menu ▾`, each with its key if `keys` (as
+/// the run buttons are, where there's room), and whether it's the export.
+fn result_buttons(app: &App, rows_shown: bool, keys: bool) -> Vec<(String, bool)> {
+    use crate::app::commands::{Command, Here};
+    let key = |c: Command| {
+        let key = if keys { c.key_here(app, Here::Rows) } else { String::new() };
+        if key.is_empty() { key } else { format!("{key} ") }
+    };
+    let mut buttons = Vec::new();
+    if rows_shown {
+        buttons.push((format!(" {}{} ▾ ", key(Command::ExportMenu), t!("results.export")), true));
+    }
+    let menu = Command::Action(crate::config::keys::Action::Menu);
+    buttons.push((format!(" {}{} ▾ ", key(menu), t!("results.menu")), false));
+    buttons
 }
 
 /// Scrolls `app`'s tab across no further than the widest line allows.
@@ -291,11 +306,8 @@ fn draw_no_result(f: &mut Frame, app: &App, area: Rect) {
         } else if app.tab.run_error_cause == crate::app::ErrorCause::Reconnected {
             (t!("results.reconnected"), t!("results.reconnected_then", run = run))
         } else {
-            let then = if app.tab.error_marker.is_some() {
-                t!("results.failed_then_place")
-            } else {
-                t!("results.failed_then")
-            };
+            let then =
+                if app.failed_place().is_some() { t!("results.failed_then_place") } else { t!("results.failed_then") };
             (t!("results.failed"), then.to_string())
         };
         Paragraph::new(vec![

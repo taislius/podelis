@@ -402,9 +402,14 @@ fn key_hints(app: &App, width: u16) -> Vec<Span<'static>> {
         },
     };
     let mut chips = Vec::new();
+    // The way back out of a zoom first: on a narrow bar it mustn't be cut.
     if matches!(app.screen, Screen::Query) && app.panes.zoomed {
         let back = if app.focus == Focus::Editor { keys.short_label(Action::Zoom) } else { "z".to_string() };
         chips.push(chip(&back, t!("hint.unzoom"), true));
+    }
+    // A command just reached without its key: its key, to learn it.
+    if let Some((key, what)) = &app.notes.taught {
+        chips.push(chip(key, &format!("{what}, {}", t!("hint.next_time")), false));
     }
     if app.settings.hints == Hints::Full {
         if matches!(app.screen, Screen::Query) {

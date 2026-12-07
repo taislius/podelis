@@ -66,7 +66,11 @@ Shift+F10, F10), `zoom` (Ctrl+K z, F12), `zoom_statement` (Ctrl+K b,
 Shift+F12), `select_statement` (Ctrl+K v), `select_word` (Alt+W; a double click too), `projects` (Ctrl+K p),
 `transaction_mode` (Ctrl+K x), `messages` (Ctrl+K Space), `next_warning` (Ctrl+K w), `ask` (Ctrl+K q, Ctrl+K y q),
 `ai_explain` (Ctrl+K y y), `memory` (Ctrl+K y k), `tab_list` (Ctrl+K g), `connection_list` (Ctrl+K j),
-`settings` (Ctrl+K ,), `save_statement` (none; in the editor's menu). To
+`settings` (Ctrl+K ,), `save_statement` (Ctrl+K S), `agents` (Ctrl+K y a),
+`project_list` (Ctrl+K P), `tab_connection` (Ctrl+K O), `watch` (Ctrl+K W),
+`compare_schema` (Ctrl+K C c), `compare_rows` (Ctrl+K C r), `snapshot_schema`
+(Ctrl+K C s), `compare_snapshot` (Ctrl+K C o). After Ctrl+K a capital is a
+letter of its own (`C` opens the comparing group, `c` commits). To
 have AI explain on `F8`, move commit off it: `commit = "Ctrl+K c"`,
 `ai_explain = ["F8", "Ctrl+K y y"]`. Keys are written like `F5`, `Ctrl+R`,
 `Ctrl+Shift+PageUp`, `Ctrl+Space`; `Ctrl+K x` is a letter in the Ctrl+K

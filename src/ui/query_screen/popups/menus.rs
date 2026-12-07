@@ -85,12 +85,13 @@ fn leader_group_name(letter: char) -> &'static str {
     match letter {
         's' => t!("menu.group_server"),
         'y' => t!("menu.group_ai"),
+        'C' => t!("menu.group_compare"),
         _ => t!("menu.group_other"),
     }
 }
 
-/// Ctrl+K's menu: its letters by group (those not at hand here dimmed; they
-/// still work), the open tabs by number.
+/// Ctrl+K's menu: its letters by group (those not at hand here dimmed: they
+/// say why instead), the open tabs by number.
 pub(super) fn draw_which_key(f: &mut Frame, app: &App, area: Rect) {
     use crate::app::commands::{ACTION_GROUPS, Group};
     use crate::config::keys::Action;
@@ -221,8 +222,9 @@ pub(super) fn draw_palette(f: &mut Frame, app: &App, area: Rect) {
     }
     let items = app.palette_items();
     let width = if palette.anchor.is_some() { fit(52, 30, area.width) } else { fit(76, 30, area.width) };
-    // The connections list says its keys under it (Ctrl+D closes).
-    let help = u16::from(palette.conns_only()) * 2;
+    // The connections and tabs lists say their keys under them (Ctrl+D
+    // closes).
+    let help = u16::from(palette.conns_only() || palette.tabs_only()) * 2;
     let rows = (area.height.saturating_sub(6 + help) as usize).clamp(1, 14).min(items.len().max(1));
     let height = (rows as u16 + 4 + help).min(area.height.saturating_sub(2));
     let rect = match palette.anchor {
@@ -246,7 +248,10 @@ pub(super) fn draw_palette(f: &mut Frame, app: &App, area: Rect) {
         .areas(inner);
     if help > 0 {
         f.render_widget(
-            Paragraph::new(Line::from(Span::styled(format!(" {}", t!("conn_list.help")), dim()))),
+            Paragraph::new(Line::from(Span::styled(
+                format!(" {}", if palette.tabs_only() { t!("tab_list.help") } else { t!("conn_list.help") }),
+                dim(),
+            ))),
             Rect { y: keys.y + 1, height: 1, ..keys },
         );
     }
@@ -290,7 +295,12 @@ pub(super) fn draw_palette(f: &mut Frame, app: &App, area: Rect) {
                 spans.push(Span::styled(label.to_string(), amber));
                 spans.push(Span::styled(format!("{}{}", &name[at + label.len()..], " ".repeat(pad)), style));
             } else {
-                spans.push(Span::styled(format!(" {name}{}", " ".repeat(pad)), style));
+                // Run lately (the history of commands, newest first): marked.
+                let lately = matches!(palette.mode, crate::app::query_screen::palette::PaletteMode::Commands)
+                    && app.ran_lately(*cmd);
+                let mark = if i == palette.selected { muted().bg(t.active) } else { dim() };
+                spans.push(Span::styled(if lately { "↺" } else { " " }, if lately { mark } else { style }));
+                spans.push(Span::styled(format!("{name}{}", " ".repeat(pad)), style));
             }
             spans.push(Span::styled(
                 format!("{keys} "),

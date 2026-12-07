@@ -1,5 +1,6 @@
 ---
 source: src/ui/tests/layout.rs
+assertion_line: 231
 expression: "render(&mut app, 120, 20)"
 ---
 "   PODĖLIS v0.0.0     │  projects & connections                                                                         "
@@ -21,4 +22,4 @@ expression: "render(&mut app, 120, 20)"
 "│                      ││                                            ││ ↵ connects · e edits                           │"
 "│                      ││                                            ││                                                │"
 "└──────────────────────┘└────────────────────────────────────────────┘└────────────────────────────────────────────────┘"
-"                                                                                                 ↵  open   ?  all keys  "
+"                                                                 Ctrl+K p  projects, next time   ↵  open   ?  all keys  "

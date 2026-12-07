@@ -1,5 +1,6 @@
 ---
 source: src/ui/tests/menus.rs
+assertion_line: 33
 expression: items(&app)
 ---
 RESULTS
@@ -22,7 +23,8 @@ Open in an app…  [o]
 Pipe through a command…  [|]
 ---
 Load more rows  [M]
-Other results…  []  (dimmed)
+Other results…  [r]  (dimmed)
+Go to its statement  [w]  (dimmed)
 ---
 Edit this cell  [c]  (dimmed)
 Add a row  [a]  (dimmed)

@@ -54,7 +54,7 @@ const ROWS_MENU: &[&[C]] = &[
     &[C::Sort, C::FilterRows, C::Chart, C::Follow],
     &[C::CopyCell, C::CopyRow, C::CopyMenu],
     &[C::ExportMenu, C::OpenRows, C::PipeRows],
-    &[C::LoadMore, C::OtherResults],
+    &[C::LoadMore, C::OtherResults, C::GoToStatement],
     &[C::EditCell, C::AddRow, C::MarkRow],
     &[C::DeleteRows],
     &[C::Reconnect],
@@ -74,7 +74,7 @@ const NO_ROWS_MENU: &[&[C]] = &[
     &[C::ShowRows, C::ShowMessages, C::ShowPlan],
     &[C::WholeMessage, C::CopyMessage, C::CopyMessages],
     &[C::CopyPlanLines, C::CopyWholePlan],
-    &[C::OtherResults, C::Action(A::Zoom)],
+    &[C::OtherResults, C::GoToStatement, C::Action(A::Zoom)],
     &[C::Reconnect],
 ];
 
@@ -84,7 +84,7 @@ const NAVIGATOR_MENU: &[&[C]] = &[
     &[C::Expand, C::Definition, C::Related],
     &[C::SelectFrom, C::AnalyzeTable, C::CopyName],
     &[C::FilterNames, C::OrderNames, C::SystemTables, C::RefreshSchema, C::Action(A::Zoom)],
-    &[C::CompareSchema(None), C::SnapshotSchema],
+    &[C::Action(A::CompareSchema), C::Action(A::SnapshotSchema), C::Action(A::CompareSnapshot)],
 ];
 
 const EDITOR_MENU: &[&[C]] = &[
@@ -211,17 +211,23 @@ impl App {
             menu.selected = i;
             return;
         }
-        let chosen = match key.code {
+        let (chosen, picked) = match key.code {
             KeyCode::Esc | KeyCode::Char('m') => {
                 self.popups.menu = None;
                 return;
             }
-            KeyCode::Enter => menu.items.get(menu.selected).cloned(),
-            _ => own,
+            KeyCode::Enter => (menu.items.get(menu.selected).cloned(), true),
+            _ => (own, false),
         };
         let Some(item) = chosen else { return };
         self.popups.menu = None;
-        self.run_command(item.command);
+        // Picked (not by its own key): its key is said, to learn it.
+        if picked {
+            return self.run_command_reached(item.command);
+        }
+        if self.run_command_ran(item.command) {
+            self.recent.push(item.command);
+        }
     }
 
     /// Clicks on the menu: choose an item, or close it when clicking

@@ -57,6 +57,12 @@ impl App {
     /// changes), as in browsers.
     pub(in crate::app) fn middle_click_tab(&mut self, x: u16) {
         let Some(&(_, _, tab)) = self.hits.tabs.iter().find(|(x0, x1, _)| (*x0..*x1).contains(&x)) else { return };
+        self.close_tab_at(tab);
+    }
+
+    /// Closes tab `tab` (a middle click on it, Ctrl+D in the tab list),
+    /// asking first as Ctrl+W does; the tab shown stays shown.
+    pub(in crate::app) fn close_tab_at(&mut self, tab: usize) {
         let (was, count) = (self.active_tab, self.tabs.len());
         self.switch_tab(tab);
         if self.active_tab == tab {
@@ -78,8 +84,10 @@ impl App {
             self.switch_tab(tab);
         } else if hits.tab_more.iter().any(|&(x0, x1)| at(x0, x1)) {
             self.open_tab_list();
+            self.teach_action(crate::config::keys::Action::TabList);
         } else if hits.new_tab.is_some_and(|(x0, x1)| at(x0, x1)) {
             self.new_tab(None, "", None);
+            self.teach_action(crate::config::keys::Action::NewTab);
         } else if let Some(&(_, _, action)) = hits.run_buttons.iter().find(|(x0, x1, _)| at(*x0, *x1)) {
             self.focus = Focus::Editor;
             self.run_action(action);
@@ -107,6 +115,7 @@ impl App {
     pub(in crate::app) fn click_tx_footer(&mut self, hits: &Hits, x: u16, y: u16) -> bool {
         if inside(hits.tx_help, x, y) {
             self.open_tx_picker();
+            self.teach_action(crate::config::keys::Action::TxMode);
         } else if inside(hits.tx_mode, x, y) {
             self.cycle_tx_mode();
         } else {

@@ -8,7 +8,9 @@ Most actions are behind one key: **`Ctrl+K`** (or `Space` in the schema
 pane and vim's Normal mode; Space twice with `leader_double_space`), then a
 letter — `Ctrl+K x r` switches to rollback-only. If you pause
 after `Ctrl+K`, a menu shows the letters by group; what's not at hand in
-this pane is dimmed, and still works. `/` or `Enter` searches every command
+this pane is dimmed and says why when pressed: the editor's own (saving
+the statement, the next warning, AI explain…) work while the editor has
+the keys. `/` or `Enter` searches every command
 by name, the panes' too. `?` outside the editor (or `F1` anywhere) shows every
 key; `m` is the focused pane's menu.
 
@@ -33,7 +35,11 @@ before groups: `Ctrl+K s s`, `Ctrl+K y y`.
 | `l` / `t` | Search saved queries and history / rename the tab |
 | `g` | Every tab, with its connection and what runs there (see *Tabs and the query library*) |
 | `o` / `d` | Pick a connection: `Enter` makes it this tab's, `t` opens it in a new tab / disconnect this tab (asks first, and says so when that rolls back a transaction or cancels the query running here) |
-| `p` | Projects and connections (or click the project's name in the top bar): see [Projects and connections](connections.md) |
+| `p` | Projects and connections: see [Projects and connections](connections.md) |
+| `P` / `O` | The top bar's lists, as a click on them opens them: the projects to switch to / the project's connections, for this tab |
+| `W` | Watch: run the query again every few seconds (the intervals to pick); while watching, stops |
+| `C`, then `c` / `r` / `s` / `o` | Compare: the schema / the query's rows with another connection; save a schema snapshot / compare with one saved |
+| `y`, then `a` | What AI agents ran through `podelis mcp` (also a click on the agents note in the status bar) |
 | `s`, then `s` / `i` / `h` | The server: its sessions / connection info / connection heartbeat on or off |
 | `q` | Ask in plain language: a model writes the SQL for your question (see *Asking in plain language* below) |
 | `y`, then `y` | AI explain: a model says in plain words what the statement at the cursor (or the selection) does, in a pop-over; nothing runs and the editor isn't touched |
@@ -83,10 +89,10 @@ From any pane:
 | `Ctrl+K [` / `Ctrl+K ]` (or `Ctrl+PgUp` / `Ctrl+PgDn`, where the terminal doesn't keep them for its own tabs), `Ctrl+K 1…9` or `Alt+1…9`, `Ctrl+K 0` or `Alt+0` the last | Previous / next tab, or jump to one; past nine tabs, `Ctrl+K g` lists them all to search |
 | `Ctrl+S` | Save the tab to the library; the first time asks for `group/name` (e.g. `reports/churn by month`), later saves update it |
 | `Ctrl+K t` | Rename the tab and its saved query; a different `group/` moves it |
-| *Save the statement to the library* | In the editor's menu (right-click): only the statement at the cursor (or the selection), under a `group/name` asked for, as a query of its own; the tab stays as it is (bind a key with `save_statement`) |
+| `Ctrl+K S` | Save the statement to the library: only the statement at the cursor (or the selection), under a `group/name` asked for, as a query of its own; the tab stays as it is (also in the editor's menu) |
 | `Ctrl+K l` | Search saved queries (name, group and SQL) and history; `Enter` (or a double click) opens, `F4` renames/moves, `Ctrl+D` deletes. Each row says when it was saved or ran, and the selected one's first five lines show under the list. `@` words narrow it by date: `@today`, `@yesterday`, `@7d` / `@2w` / `@3m` (the last days, weeks, months), `@2026`, `@2026-10`, `@2026-10-21`, `@2026-10-01..2026-10-15` (either side may be left out). Queries saved, or run, by older versions have no date and don't match these |
 | `Ctrl+K ,` | Settings: language, theme, editor keys (vim), key hints, mouse, the checks, row limit, timeouts and the rest of `config.toml`'s general ones. `←`/`→` change one, `Enter` changes it or types a number; each change applies at once and is saved (see [Configuration](configuration.md)) |
-| `Ctrl+K g` | Every open tab in a list, with its connection and how that is: the query running there and for how long (`running 3:12`, `cancelling…`), a transaction left open, a lost connection, or no connection. Type to find one by its name, its connection or the SQL in it; `↑`/`↓` and `Enter` go there |
+| `Ctrl+K g` | Every open tab in a list, with its connection and how that is: the query running there and for how long (`running 3:12`, `cancelling…`), a transaction left open, a lost connection, or no connection. Type to find one by its name, its connection or the SQL in it; `↑`/`↓` and `Enter` go there, `Ctrl+D` closes the one selected (asking first if it isn't saved), as a middle click on a tab does |
 | `Ctrl+K j` | The open connections: each with where it goes, its tabs, and a query running there, an open transaction or a lost connection. Type to find one by its name, address or a tab's name; `Enter` goes to a tab on it, `Ctrl+D` closes it (asking first, and saying when an open transaction would be rolled back): every tab on it is disconnected and stays, and isn't reconnected by its next run. While a query runs on it, it says to stop that first |
 | `Ctrl+K Space` | Every message whole, the newest first (`y` copies them). A message in a pane's footer is cut off with `…` to fit, beside the transaction modes in the editor's; clicking it opens this too |
 
@@ -205,6 +211,8 @@ When focused:
 | `R` | Check the connection now; one that's lost reconnects (not while a query runs on it) |
 | `,` / `.` (or click `#2`) | Show the result of an earlier / later run: each query you run keeps its own (see *Earlier results* below) |
 | `p` | Pin the result shown, so it's kept however many queries run after it (again unpins) |
+| `r` | Other results: a script's other result sets, the results kept |
+| `w` (or click the line above the result) | Go to the statement the result (or the plan) was made for, selected in the editor; on a failed run's error, to where it failed |
 | `↑`/`↓`/`PageUp`/`PageDown`, `Home` / `End` | In MESSAGES: select a message (or click it). `Enter` shows all of it (or double-click), `y` / `Ctrl+C` copies it, `Y` copies every message, `Esc` clears the selection |
 | `↑`/`↓`/`PageUp`/`PageDown`, `←`/`→`, `Home` / `0` | In QUERY PLAN: scroll down and across, back to the top / the left edge (`←`/`→` scroll MESSAGES across too). A plan wider than the pane says which columns show in the footer |
 | click, drag, `Shift+↑`/`↓` | In QUERY PLAN: select lines (`Shift`+click extends to a line; dragging past the edge scrolls). The selection is kept by line, so scrolling keeps it whole; `y` or `Ctrl+C` copies it (else the whole plan), `Y` the whole plan, `Esc` lets go |
@@ -359,6 +367,15 @@ the messages or the plan, and zoom. The panes' commands are in the palette
 too (`Ctrl+K /`), with the key and where it works, in longer words where a pane's menu
 can say less; choosing one there goes to that pane, so a filter takes what you
 type next. Over a menu or the keys (`?`), the wheel moves too.
+
+**Learning the keys, and the commands run.** A command reached without its
+key (a click, a menu item picked, the palette) says its key once in the
+status bar (`E  Export…, next time`), until the next key or click. The commands run
+from the palette, a menu or Ctrl+K's letters are kept like a shell's
+history: the palette lists them first, the newest at the top and marked
+`↺`, so `Ctrl+K /` then `Enter` runs the last one again, and typing finds
+those run lately first. They're kept between sessions in `commands.jsonl`
+beside the query history (the commands' names only, never SQL).
 
 Cells can be edited, and rows added or deleted, when the result comes from
 a plain `SELECT` on one table (no joins, grouping or computed columns) that includes the table's

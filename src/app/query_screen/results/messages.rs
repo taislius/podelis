@@ -33,6 +33,10 @@ pub struct Notes {
     /// What following a foreign key said it waits for ("Looking up…"),
     /// cleared from the results pane when the row comes.
     pub(in crate::app) following: Option<String>,
+    /// The key of a command just reached without it (a click, a menu item,
+    /// the palette), and its words: said in the status bar until the next
+    /// key, to learn it.
+    pub taught: Option<(String, String)>,
 }
 
 impl App {

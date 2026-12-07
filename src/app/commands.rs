@@ -55,6 +55,9 @@ pub enum Command {
     WholeMessage,
     /// Where the selected message's failure is, in the editor.
     GoToError,
+    /// The statement the shown result or plan was made for, in the editor
+    /// (a failed run's error: where it failed).
+    GoToStatement,
     CopyMessage,
     CopyMessages,
     CopyPlanLines,
@@ -78,8 +81,6 @@ pub enum Command {
     ClipCut,
     ClipPaste,
     // The app's, with no key of their own.
-    /// What AI agents did through `podelis mcp`.
-    AgentActivity,
     CopyDiagnostics,
     Help,
     Quit,
@@ -101,8 +102,6 @@ pub enum Command {
     CompareSchema(Option<ConnId>),
     /// Run the last query again every this many seconds.
     Watch(u64),
-    /// Save this connection's schema to a file, to compare with later.
-    SnapshotSchema,
     /// Compare the schema now with a saved snapshot (by its place in the
     /// list, newest first).
     CompareSnapshot(usize),
@@ -160,10 +159,11 @@ const RESULTS_KEYS: Keys = &[
     (KeyCode::Char(','), Command::EarlierResult),
     (KeyCode::Char('.'), Command::LaterResult),
     (KeyCode::Char('p'), Command::Pin),
+    (KeyCode::Char('r'), Command::OtherResults),
 ];
 
 /// Where a result would be, with none (a failed run's error shown there).
-const EMPTY_KEYS: Keys = &[(KeyCode::Char('y'), Command::CopyMessage)];
+const EMPTY_KEYS: Keys = &[(KeyCode::Char('y'), Command::CopyMessage), (KeyCode::Char('w'), Command::GoToStatement)];
 
 const fn shown(format: Format) -> Command {
     Command::Rows { to: Dest::ExportShown, format }
@@ -180,6 +180,7 @@ const GRID_KEYS: Keys = &[
     (KeyCode::Char('/'), Command::FilterRows),
     (KeyCode::Char('b'), Command::Chart),
     (KeyCode::Char('f'), Command::Follow),
+    (KeyCode::Char('w'), Command::GoToStatement),
     (KeyCode::Char('y'), Command::CopyCell),
     (KeyCode::Char('Y'), Command::CopyRow),
     (KeyCode::Char('C'), Command::CopyMenu),
@@ -204,9 +205,14 @@ const MESSAGES_KEYS: Keys = &[
     (KeyCode::Char('v'), Command::WholeMessage),
     (KeyCode::Char('y'), Command::CopyMessage),
     (KeyCode::Char('Y'), Command::CopyMessages),
+    (KeyCode::Char('w'), Command::GoToStatement),
 ];
 
-const PLAN_KEYS: Keys = &[(KeyCode::Char('y'), Command::CopyPlanLines), (KeyCode::Char('Y'), Command::CopyWholePlan)];
+const PLAN_KEYS: Keys = &[
+    (KeyCode::Char('y'), Command::CopyPlanLines),
+    (KeyCode::Char('Y'), Command::CopyWholePlan),
+    (KeyCode::Char('w'), Command::GoToStatement),
+];
 
 const NAVIGATOR_KEYS: Keys = &[
     (KeyCode::Enter, Command::Expand),
@@ -356,19 +362,25 @@ pub const ACTION_GROUPS: &[(Group, &[Action])] = &[
             Action::HistoryNext,
         ],
     ),
-    (Group::Ai, &[Action::Ask, Action::AiExplain, Action::Memory]),
+    (Group::Ai, &[Action::Ask, Action::AiExplain, Action::Memory, Action::Agents]),
     (
         Group::Connection,
         &[
             Action::OpenConnection,
             Action::Disconnect,
             Action::ConnectionList,
+            Action::TabConnection,
             Action::Projects,
+            Action::ProjectList,
             Action::Activity,
             Action::ConnectionInfo,
             Action::Heartbeat,
             Action::ServerLoad,
             Action::CheckConnection,
+            Action::CompareSchema,
+            Action::CompareRows,
+            Action::SnapshotSchema,
+            Action::CompareSnapshot,
         ],
     ),
     (
@@ -384,7 +396,7 @@ pub const ACTION_GROUPS: &[(Group, &[Action])] = &[
             Action::NextTab,
         ],
     ),
-    (Group::View, &[Action::ToggleSchema, Action::Zoom, Action::Messages]),
+    (Group::View, &[Action::ToggleSchema, Action::Zoom, Action::Messages, Action::Watch]),
     (Group::App, &[Action::Menu, Action::Settings, Action::Palette]),
 ];
 
@@ -429,6 +441,7 @@ impl Command {
             Command::Reconnect,
             Command::WholeMessage,
             Command::GoToError,
+            Command::GoToStatement,
             Command::CopyMessage,
             Command::CopyMessages,
             Command::CopyPlanLines,
@@ -445,7 +458,6 @@ impl Command {
             Command::RefreshSchema,
             Command::PickDatabase,
             Command::RenameProject,
-            Command::AgentActivity,
             Command::CopyDiagnostics,
             Command::Help,
             Command::Quit,
@@ -498,6 +510,7 @@ impl Command {
             Command::Reconnect => t!("menu.reconnect"),
             Command::WholeMessage => t!("menu.whole_message"),
             Command::GoToError => t!("menu.go_to_error"),
+            Command::GoToStatement => t!("menu.go_to_statement"),
             Command::CopyMessage => t!("menu.copy_message"),
             Command::CopyMessages => t!("menu.copy_messages"),
             Command::CopyPlanLines => t!("menu.copy_plan_lines"),
@@ -516,7 +529,6 @@ impl Command {
             Command::ClipCopy => t!("menu.copy"),
             Command::ClipCut => t!("menu.cut"),
             Command::ClipPaste => t!("menu.paste"),
-            Command::AgentActivity => t!("palette.agents"),
             Command::CopyDiagnostics => t!("palette.diagnostics"),
             Command::Help => t!("palette.help"),
             Command::Quit => t!("palette.quit"),
@@ -528,7 +540,6 @@ impl Command {
             Command::SwitchProject(_) => t!("palette.projects_title"),
             Command::OpenSaved(_) => t!("palette.connections_title"),
             Command::CompareSchema(_) => t!("palette.compare_schema"),
-            Command::SnapshotSchema => t!("palette.snapshot"),
             Command::Watch(_) => t!("palette.watch"),
             Command::CompareSnapshot(_) => t!("palette.compare_snapshot"),
             Command::CompareRows(_) => t!("palette.compare_rows"),
@@ -778,6 +789,7 @@ impl App {
                 let selected = self.notes.selected.and_then(|i| self.notes.log.get(i));
                 no(selected.is_none_or(|m| m.at.is_none()), t!("messages.no_place"))
             }
+            C::GoToStatement => no(!self.statement_to_go_to(), t!("commands.no_statement")),
             C::WholeMessage | C::CopyMessage | C::CopyMessages => {
                 no(self.notes.log.is_empty(), t!("commands.no_messages"))
             }
@@ -800,7 +812,12 @@ impl App {
             | C::FilterNames
             | C::OrderNames
             | C::SystemTables => no(self.connection.schema.is_none(), t!("commands.no_navigator")),
-            C::CompareSchema(None) if self.other_connections().is_empty() => Can::refused(t!("compare.need_other")),
+            C::CompareSchema(None) | C::CompareRows(None) | C::Action(Action::CompareSchema | Action::CompareRows)
+                if self.other_connections().is_empty() =>
+            {
+                Can::refused(t!("compare.need_other"))
+            }
+            C::Action(Action::CompareSnapshot) if !self.has_snapshots() => Can::refused(&self.no_snapshots()),
             // As Ctrl+C: the selection, else the line the cursor is on.
             C::ClipCopy => {
                 no(self.tab.editor.selection().is_none() && self.editor_line().is_none(), t!("copy.nothing"))
@@ -835,6 +852,49 @@ impl App {
                 Can::not_now(&t!("commands.no_analyze", engine = self.engine().label()))
             }
             _ => Can::Yes,
+        }
+    }
+
+    /// The shown result's or plan's statement, or a failed run's place:
+    /// whether there's one for `w` to go to.
+    fn statement_to_go_to(&self) -> bool {
+        if self.tab.result_tab == ResultTab::Plan {
+            return self.tab.plan_source.is_some();
+        }
+        self.failed_place().is_some() || self.shown_source().is_some()
+    }
+
+    /// Where the shown run failed, when its error is what's shown: kept
+    /// with the run (`,` and `.` bring it back with it), not the last place
+    /// gone to (`g` in MESSAGES may have gone to an older one's).
+    pub fn failed_place(&self) -> Option<((usize, usize), (usize, usize))> {
+        self.tab.run_error.as_ref()?;
+        // Said where its rows would be (the rows' tab, with no rows), or
+        // in MESSAGES.
+        let rows = self.tab.grid.results.as_ref().is_some_and(|r| !r.columns.is_empty());
+        let said = match self.tab.result_tab {
+            ResultTab::Rows => !rows && !self.tab.plan_swapped,
+            ResultTab::Messages => true,
+            ResultTab::Plan => false,
+        };
+        if !said {
+            return None;
+        }
+        // The editor's mark goes when the text's edited: the place with it.
+        self.tab.error_marker?;
+        self.tab.run_error_place
+    }
+
+    /// `w` in the results (and a click on the line above them): the
+    /// statement the shown result or plan was made for, in the editor; a
+    /// failed run's error, where it failed.
+    pub(in crate::app) fn go_to_statement(&mut self) {
+        if self.tab.result_tab == ResultTab::Plan {
+            return self.go_to_plan_statement();
+        }
+        match self.failed_place() {
+            Some((start, end)) => self.show_error_place(start, end),
+            None => self.go_to_run_statement(),
         }
     }
 
@@ -898,17 +958,30 @@ impl App {
     }
 
     /// What every key, menu item and palette entry ends in.
-    #[expect(clippy::too_many_lines, reason = "One exhaustive dispatch keeps command effects easy to audit.")]
     pub(super) fn run_command(&mut self, command: Command) {
+        self.run_command_ran(command);
+    }
+
+    /// `run_command`: whether it ran (else it said why not).
+    pub(in crate::app) fn run_command_ran(&mut self, command: Command) -> bool {
+        use Command as C;
+        // These say why themselves, from the one parse of the statement.
+        let says_itself = matches!(command, C::EditCell | C::AddRow | C::DeleteRows) && !self.tab.plan_swapped;
+        if !says_itself && let Can::No { why, refused } = self.can(command) {
+            self.set_status(why, refused);
+            return false;
+        }
+        self.run_allowed(command);
+        true
+    }
+
+    /// A command `can` allows, done.
+    #[expect(clippy::too_many_lines, reason = "One exhaustive dispatch keeps command effects easy to audit.")]
+    fn run_allowed(&mut self, command: Command) {
         use Command as C;
         // A row to act on, from the start.
         if self.tab.grid.table_state.selected().is_none() && !self.tab.grid.view.is_empty() {
             self.tab.grid.table_state.select(Some(0));
-        }
-        // These say why themselves, from the one parse of the statement.
-        let says_itself = matches!(command, C::EditCell | C::AddRow | C::DeleteRows) && !self.tab.plan_swapped;
-        if !says_itself && let Can::No { why, refused } = self.can(command) {
-            return self.set_status(why, refused);
         }
         self.go_to_pane(command);
         match command {
@@ -964,6 +1037,7 @@ impl App {
             C::ShowPlan => self.set_result_tab(ResultTab::Plan),
             C::WholeMessage => self.open_message(),
             C::GoToError => self.go_to_message_place(),
+            C::GoToStatement => self.go_to_statement(),
             C::CopyMessage => self.copy_message(),
             C::CopyMessages => self.copy_messages(),
             C::CopyPlanLines => self.copy_plan(false),
@@ -986,7 +1060,6 @@ impl App {
             C::ClipCopy => self.copy_focused(),
             C::ClipCut => self.cut_selection(),
             C::ClipPaste => self.paste_clipboard(),
-            C::AgentActivity => self.open_agents(),
             C::CopyDiagnostics => {
                 let text = self.diagnostics();
                 self.copy_text(text, t!("palette.copied_diagnostics"));
@@ -1012,10 +1085,16 @@ impl App {
             }
             // Several to compare with: they're picked from the palette's list.
             C::CompareSchema(None) if self.other_connections().len() > 1 => {
-                self.open_command_list(t!("palette.compare_schema_with", name = "").trim());
+                self.open_pick_list(t!("palette.compare_schema_with", name = "").trim(), |c| {
+                    matches!(c, C::CompareSchema(Some(_)))
+                });
             }
             C::CompareSchema(id) => self.compare_schema(id),
-            C::SnapshotSchema => self.snapshot_schema(),
+            C::CompareRows(None) if self.other_connections().len() > 1 => {
+                self.open_pick_list(t!("palette.compare_rows_with", name = "").trim(), |c| {
+                    matches!(c, C::CompareRows(Some(_)))
+                });
+            }
             C::Watch(0) => self.stop_watch(""),
             C::Watch(s) => self.start_watch(s),
             C::CompareSnapshot(i) => self.compare_snapshot(i),

@@ -1,5 +1,6 @@
 ---
 source: src/ui/tests/editor.rs
+assertion_line: 52
 expression: "render(&mut app, 160, 14)"
 ---
 "   PODĖLIS v0.0.0     │  project:  shop  · connection:  prod                                                                                                    "
@@ -9,7 +10,7 @@ expression: "render(&mut app, 160, 14)"
 "│ TABLES                             2 ││ LINT line 2  = NULL is never true: use IS NULL · null-compare                        Transaction:  auto-commit  ^K x │"
 "│  + orders                     942.0k │└──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘"
 "│  − users                       24.8k │┌ QUERY RESULT ────────────────────────────────────────────────────────────────────────────────────────────────────────┐"
-"│      ◇ id                 integer PK ││ RESULT 3 rows │ MESSAGES │ QUERY PLAN │                                                             export ▾  menu ▾ │"
+"│      ◇ id                 integer PK ││ RESULT 3 rows │ MESSAGES │ QUERY PLAN │                                                         E export ▾  m menu ▾ │"
 "│      ◇ email                    text ││ #     id email            note                                                                                       │"
 "│      ◇ note                     text ││ ─── ──── ──────────────── ─────────────────                                                                          │"
 "│ VIEWS                              1 ││ 01     1 ana@example.com  ∅                                                                                          │"

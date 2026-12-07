@@ -336,6 +336,41 @@ fn every_command_with_a_key_is_in_the_keys_and_the_palette() {
     }
 }
 
+/// Keyboard first: every command the palette or a menu offers has a key
+/// of its own, shown with it. The few that don't are picked from a list
+/// whose key opens it, or rare enough for the palette alone (each says why).
+#[test]
+fn every_command_has_a_key() {
+    use crate::app::commands::Command;
+    let (app, _dir) = query_app();
+    // The copy and export menus' formats (`C` / `E`, then the format);
+    // diagnostics, for bug reports once in a while; the project's name,
+    // rarely changed (the projects screen does it too).
+    let palette_only =
+        |c: &Command| matches!(c, Command::Rows { .. } | Command::CopyDiagnostics | Command::RenameProject);
+    let missing: Vec<String> = Command::all_for_tests()
+        .into_iter()
+        .filter(|c| !palette_only(c) && c.keys(&app).is_empty())
+        .map(|c| format!("{c:?}"))
+        .collect();
+    assert!(missing.is_empty(), "no key: {missing:?}");
+    // (Their menus have keys: the formats are a letter away.)
+    assert!(!Command::CopyMenu.keys(&app).is_empty() && !Command::ExportMenu.keys(&app).is_empty());
+}
+
+/// Every item of the panes' menus shows its key.
+#[test]
+fn every_menu_item_shows_its_key() {
+    let (mut app, _dir) = query_app();
+    for focus in [Focus::Editor, Focus::Results] {
+        app.focus = focus;
+        app.handle_key(key(KeyCode::F(10)));
+        let menu = app.popups.menu.take().expect("a menu");
+        let bare: Vec<&str> = menu.items.iter().filter(|i| i.keys.is_empty()).map(|i| i.label.as_str()).collect();
+        assert!(bare.is_empty(), "{focus:?}: no key shown for {bare:?}");
+    }
+}
+
 #[test]
 fn every_format_is_worded_alike_and_in_the_one_order() {
     use crate::app::{Dest, Format};
@@ -667,6 +702,7 @@ async fn a_panes_command_from_the_editor_goes_to_its_pane_or_is_done_at_once() {
                 | C::EarlierResult
                 | C::LaterResult
                 | C::Pin
+                | C::OtherResults
                 | C::Chart
                 | C::PipeRows
                 | C::AddRow
@@ -674,6 +710,7 @@ async fn a_panes_command_from_the_editor_goes_to_its_pane_or_is_done_at_once() {
                 | C::EditCell
                 | C::WholeMessage
                 | C::GoToError
+                | C::GoToStatement
                 | C::Definition
                 | C::Related
                 | C::SelectFrom

@@ -1,5 +1,6 @@
 ---
 source: src/ui/tests/menus.rs
+assertion_line: 250
 expression: items(&app)
 ---
 EDITOR
@@ -26,7 +27,7 @@ Find and replace  [Ctrl+F]
 Go to the next lint warning  [Ctrl+K w]
 ---
 Insert a snippet or saved query  [Ctrl+K i]
-Save the statement to the library  []
+Save the statement to the library  [Ctrl+K S]
 Save the tab to the library  [Ctrl+S]
 Search saved queries and history  [Ctrl+K l]
 ---

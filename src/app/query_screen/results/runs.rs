@@ -37,6 +37,7 @@ struct Parked {
     filled: Option<Filled>,
     error: Option<String>,
     error_cause: ErrorCause,
+    error_place: Option<(Pos, Pos)>,
 }
 
 impl KeptRun {
@@ -59,6 +60,7 @@ impl TabState {
         std::mem::swap(&mut self.last_filled, &mut p.filled);
         std::mem::swap(&mut self.run_error, &mut p.error);
         std::mem::swap(&mut self.run_error_cause, &mut p.error_cause);
+        std::mem::swap(&mut self.run_error_place, &mut p.error_place);
     }
 
     /// The oldest unpinned result, if one more would be past [`KEEP`]
@@ -110,6 +112,7 @@ impl TabState {
         self.last_filled = None;
         self.run_error = None;
         self.run_error_cause = ErrorCause::Sql;
+        self.run_error_place = None;
         if self.runs.last().is_some_and(|r| !r.pinned && r.parked.grid.results.is_none()) {
             self.runs.pop();
         }

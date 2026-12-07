@@ -584,6 +584,7 @@ impl App {
         match std::mem::take(&mut self.tab.run.purpose) {
             RunPurpose::Query => {
                 self.tab.run_error = None;
+                self.tab.run_error_place = None;
                 let grid = &self.tab.grid;
                 let place = (grid.table_state.selected(), grid.selected_col, grid.row_offset);
                 self.show_results(outcome);
@@ -826,6 +827,7 @@ impl App {
         // Said where its result would be.
         if query {
             self.tab.run_error = Some(status.clone());
+            self.tab.run_error_place = place.map(|(_, start, end)| (start, end));
         }
         self.notify_if_long(|took| t!("run.failed_after", took = format_elapsed(took), status = status));
         if dry_run {

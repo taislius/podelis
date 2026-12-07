@@ -682,3 +682,187 @@ fn a_tab_whose_saved_query_is_gone_saves_anew() {
     app.save_tab();
     assert!(matches!(app.popups.tab_prompt.as_ref().map(|p| &p.kind), Some(TabPromptKind::SaveAs)));
 }
+
+/// Keyboard first: Ctrl+D in the tab list closes the tab selected (what a
+/// middle click on it does), and the one shown stays shown.
+#[test]
+fn ctrl_d_in_the_tab_list_closes_the_selected_tab() {
+    let (mut app, _dir) = test_app();
+    app.screen = Screen::Query;
+    app.new_tab(None, "", None);
+    app.tab.editor.set_text("select 'second'");
+    app.run_action(Action::TabList);
+    let first = app.palette_items().iter().position(|c| *c == crate::app::commands::Command::SwitchTab(0)).unwrap();
+    app.popups.palette.as_mut().unwrap().selected = first;
+    app.handle_key(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL));
+    assert_eq!(app.tabs.len(), 1);
+    assert_eq!(app.tab.editor.text(), "select 'second'", "the shown one stays");
+    assert!(app.popups.palette.is_none());
+}
+
+/// Keyboard first: `w` in the results goes to the shown result's
+/// statement in the editor, as a click on the line above it does (`g` is
+/// the first row's, as in vim).
+#[test]
+fn w_in_the_results_goes_to_its_statement() {
+    let (mut app, _dir) = test_app();
+    app.screen = Screen::Query;
+    app.tab.editor.set_text("select 1;\nselect 2");
+    app.open_run_for_tests(10..18);
+    app.tab.grid.results = Some(crate::db::QueryOutcome::default());
+    app.tab.editor.set_cursor((0, 0));
+    app.focus = Focus::Results;
+    app.handle_key(KeyEvent::new(KeyCode::Char('w'), KeyModifiers::NONE));
+    assert_eq!(app.focus, Focus::Editor, "{}", app.notes.status);
+    assert_eq!(app.tab.editor.cursor(), (1, 0), "at its start, the rest selected");
+}
+
+/// Keyboard first: the top bar's lists open from the keyboard, as a click
+/// on them does (Ctrl+K P projects, Ctrl+K O the tab's connection).
+#[test]
+fn the_top_bars_lists_open_from_the_keyboard() {
+    use crate::app::query_screen::palette::PaletteMode;
+    let (mut app, _dir) = test_app();
+    app.run_action(Action::ProjectList);
+    assert!(matches!(app.popups.palette.as_ref().map(|p| &p.mode), Some(PaletteMode::Projects)));
+    app.popups.palette = None;
+    app.run_action(Action::TabConnection);
+    assert!(matches!(app.popups.palette.as_ref().map(|p| &p.mode), Some(PaletteMode::Saved)));
+}
+
+/// A menu item picked (not by its key) says its key once in the status
+/// bar, until the next key; the palette lists it first next time, as a
+/// shell's history does.
+#[test]
+fn a_command_reached_without_its_key_says_it_and_comes_first_next_time() {
+    use crate::app::commands::Command;
+    let (mut app, _dir) = test_app();
+    app.screen = Screen::Query;
+    app.focus = Focus::Editor;
+    app.handle_key(KeyEvent::new(KeyCode::F(10), KeyModifiers::NONE));
+    let menu = app.popups.menu.as_ref().expect("the editor's menu");
+    let at = menu.items.iter().position(|i| i.command == Command::Action(Action::Format)).unwrap();
+    app.popups.menu.as_mut().unwrap().selected = at;
+    app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    let (key, _) = app.notes.taught.clone().expect("its key said");
+    assert_eq!(key, app.keymap.first_label(Action::Format));
+    app.handle_key(KeyEvent::new(KeyCode::Right, KeyModifiers::NONE));
+    assert!(app.notes.taught.is_none(), "until the next key");
+    app.open_command_list("");
+    assert_eq!(app.palette_items().first(), Some(&Command::Action(Action::Format)));
+    assert!(app.ran_lately(Command::Action(Action::Format)));
+}
+
+/// A refused command says why, and isn't kept or taught; a list to pick
+/// from (the watch's intervals) has only its picks, not the command that
+/// opened it again; with no snapshots, Ctrl+K C o says how to save one.
+#[test]
+fn refused_commands_arent_kept_and_pick_lists_have_only_picks() {
+    use crate::app::commands::Command;
+    let (mut app, _dir) = test_app();
+    app.screen = Screen::Query;
+    app.run_command_reached(Command::GoToStatement);
+    assert!(app.notes.taught.is_none(), "nothing to go to: no key taught");
+    assert!(!app.ran_lately(Command::GoToStatement));
+    app.run_action(Action::Watch);
+    let items = app.palette_items();
+    assert!(!items.is_empty() && items.iter().all(|c| matches!(c, Command::Watch(_))), "{items:?}");
+    app.popups.palette = None;
+    app.run_command_reached(Command::Action(Action::CompareSnapshot));
+    assert!(app.popups.palette.is_none());
+    assert!(!app.ran_lately(Command::Action(Action::CompareSnapshot)), "refused: not kept");
+    assert!(app.notes.status.contains(&app.keymap.label(Action::SnapshotSchema).to_string()), "{}", app.notes.status);
+}
+
+/// `w` on a failed run goes to where that run failed: its own place, kept
+/// with it, not the last place gone to; in MESSAGES too; and none once the
+/// text's edited.
+#[tokio::test]
+async fn w_goes_to_the_shown_runs_own_error() {
+    let (mut app, _dir) = connected_app(ConnectionMode::Normal).await;
+    app.tab.editor.set_text("selec 1");
+    run_sql(&mut app, "selec 1").await;
+    let first = app.failed_place().expect("a place");
+    app.tab.editor.set_text("select 1;\nselect 2;\nselec 3");
+    run_sql(&mut app, "select 1;\nselect 2;\nselec 3").await;
+    let second = app.failed_place().expect("a place");
+    assert_ne!(first, second);
+    // The mark moved to the first's place (`g` on its message in MESSAGES):
+    // `w` still goes to the shown run's.
+    app.tab.error_marker = Some(first);
+    assert_eq!(app.failed_place(), Some(second));
+    app.run_command_for_tests(crate::app::commands::Command::GoToStatement);
+    assert_eq!(app.tab.error_marker, Some(second));
+    assert_eq!(app.focus, Focus::Editor);
+    // In MESSAGES too.
+    app.set_result_tab_for_tests(ResultTab::Messages);
+    assert_eq!(app.failed_place(), Some(second));
+    // The text edited (the mark gone): no place, it would be wrong.
+    app.tab.error_marker = None;
+    assert_eq!(app.failed_place(), None);
+}
+
+/// A failure with no place (the connection's) isn't sent to an older
+/// error's place gone to from MESSAGES.
+#[test]
+fn a_failure_without_a_place_doesnt_go_to_an_older_ones() {
+    let (mut app, _dir) = test_app();
+    app.screen = Screen::Query;
+    app.tab.run_error = Some("lost".into());
+    app.tab.error_marker = Some(((3, 0), (3, 4)));
+    assert_eq!(app.failed_place(), None);
+}
+
+/// A menu item run by its own key, refused, isn't kept in the history.
+#[test]
+fn a_refused_menu_key_isnt_kept() {
+    use crate::app::commands::Command;
+    let (mut app, _dir) = test_app();
+    app.screen = Screen::Query;
+    app.focus = Focus::Results;
+    app.handle_key(KeyEvent::new(KeyCode::Char('m'), KeyModifiers::NONE));
+    assert!(app.popups.menu.is_some(), "the results' menu");
+    app.handle_key(KeyEvent::new(KeyCode::Char('w'), KeyModifiers::NONE));
+    assert!(!app.ran_lately(Command::GoToStatement), "nothing ran here: refused");
+}
+
+/// A click that runs a command teaches its key but isn't kept in the
+/// history (that's the palette's, the menus' and Ctrl+K's).
+#[test]
+fn a_click_teaches_but_isnt_kept() {
+    use crate::app::commands::Command;
+    let (mut app, _dir) = test_app();
+    app.screen = Screen::Query;
+    app.focus = Focus::Results;
+    app.run_command_clicked(Command::Action(Action::Zoom));
+    assert!(app.notes.taught.is_some(), "its key said");
+    assert!(!app.ran_lately(Command::Action(Action::Zoom)));
+}
+
+/// Back from a pick list (Backspace past its words) to the letters, then
+/// the whole list again: every command, not the picks.
+#[test]
+fn back_from_a_pick_list_the_whole_list_again() {
+    use crate::app::commands::Command;
+    let (mut app, _dir) = test_app();
+    app.screen = Screen::Query;
+    app.run_action(Action::Watch);
+    app.popups.palette.as_mut().unwrap().query.clear();
+    app.handle_key(KeyEvent::new(KeyCode::Backspace, KeyModifiers::NONE));
+    app.handle_key(KeyEvent::new(KeyCode::Char('/'), KeyModifiers::NONE));
+    let items = app.palette_items();
+    assert!(items.iter().any(|c| !matches!(c, Command::Watch(_))), "{items:?}");
+}
+
+/// A pick list keeps to its kind: the watch's intervals, not the
+/// comparisons or snapshots, whatever's left of its words.
+#[test]
+fn a_pick_list_keeps_to_its_kind() {
+    use crate::app::commands::Command;
+    let (mut app, _dir) = test_app();
+    app.screen = Screen::Query;
+    app.run_action(Action::Watch);
+    app.popups.palette.as_mut().unwrap().query.clear();
+    let items = app.palette_items();
+    assert!(!items.is_empty() && items.iter().all(|c| matches!(c, Command::Watch(_))), "{items:?}");
+}

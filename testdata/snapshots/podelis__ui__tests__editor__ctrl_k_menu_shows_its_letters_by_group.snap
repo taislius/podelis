@@ -1,5 +1,6 @@
 ---
 source: src/ui/tests/editor.rs
+assertion_line: 214
 expression: screen
 ---
 "   PODĖLIS v0.0.0     │  project:  shop  · connection:  prod                              "
@@ -10,18 +11,18 @@ expression: screen
 "│  │ RUN           e  explain   a  explain analyze                                    │  │"
 "│  │ EDITOR        f  format SQL   -  comment lines   v  select statement             │  │"
 "│  │               b  zoom statement   w  next warning   i  snippet                   │  │"
+"│  │               S  save statement                                                  │  │"
 "│  │ AI            q  ask   y  AI…                                                    │  │"
-"│  │ CONNECTION    o  open   d  disconnect   j  open connections…   p  projects       │  │"
-"│ V│               s  server…                                                         │x │"
-"│  │ TABS          g  tabs…   t  rename tab   l  library   [  Previous tab            │──┘"
-"│  │               ]  Next tab                                                        │──┐"
-"│  │ VIEW          n  navigator   z  zoom   Space  messages…                          │  │"
+"│ V│ CONNECTION    o  open   d  disconnect   j  open connections…                     │x │"
+"│  │               O  tab's connection…   p  projects   P  switch project…            │──┘"
+"│  │               s  server…   C  compare…                                           │──┐"
+"│  │ TABS          g  tabs…   t  rename tab   l  library   [  Previous tab            │  │"
+"│  │               ]  Next tab                                                        │  │"
+"│  │ VIEW          n  navigator   z  zoom   Space  messages…   W  watch…              │  │"
 "│  │ APP           m  this pane's menu   ,  settings   ?  every key                   │  │"
 "│  │                                                                                  │  │"
 "│  │ / or ↵ searches every command · Esc closes                                       │  │"
 "│  └──────────────────────────────────────────────────────────────────────────────────┘  │"
-"│                            ││ 03     3 cleo@example.com {"vip": true}                  │"
-"│                            ││                                                          │"
 "│                            ││                                                          │"
 "│                            ││                                                          │"
 "│                            ││                                                          │"

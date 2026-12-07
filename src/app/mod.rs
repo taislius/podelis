@@ -239,6 +239,8 @@ pub struct App {
     pub ask: query_screen::ask::AskState,
     /// What's said to the user.
     pub notes: query_screen::results::messages::Notes,
+    /// The commands run from the palette, menus and Ctrl+K's letters.
+    pub(in crate::app) recent: query_screen::recent::Recent,
     /// The panes' layout.
     pub panes: query_screen::panes::Panes,
     /// The projects and connections screen's state.
@@ -374,7 +376,9 @@ impl App {
         let projects_message = store_warning.map(|w| (w, true)).or_else(|| {
             store.migrated_project.as_ref().map(|_| (t!("projects.migrated", project = store::DEFAULT_PROJECT), false))
         });
+        let recent = query_screen::recent::Recent::load(data_dir.as_ref().map(|d| d.join("commands.jsonl")));
         Self {
+            recent,
             popups: query_screen::overlay::Popups::default(),
             ask: query_screen::ask::AskState::default(),
             screen: Screen::Projects,
@@ -858,6 +862,8 @@ impl App {
 
     pub fn handle_key(&mut self, key: KeyEvent) {
         self.panes.drag_out = None;
+        // A key learnt is said until the next key.
+        self.notes.taught = None;
         self.on_input(|app| app.key(key));
     }
 

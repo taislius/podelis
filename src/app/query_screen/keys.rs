@@ -497,6 +497,26 @@ impl App {
             Action::TxMode => self.open_tx_picker(),
             Action::Messages => self.open_messages(),
             Action::Projects => self.open_manager(Screen::Projects),
+            Action::ProjectList => self.open_top_bar_list(true),
+            Action::TabConnection => self.open_top_bar_list(false),
+            Action::Agents => self.open_agents(),
+            // Watching: stopped; else the intervals, to pick one.
+            Action::Watch if self.watch.is_some() => self.stop_watch(""),
+            Action::Watch => self.open_pick_list(t!("palette.watch_every", s = "").as_str(), |c| {
+                matches!(c, crate::app::commands::Command::Watch(_))
+            }),
+            Action::CompareSchema => self.run_command(crate::app::commands::Command::CompareSchema(None)),
+            Action::CompareRows => self.run_command(crate::app::commands::Command::CompareRows(None)),
+            Action::SnapshotSchema => self.snapshot_schema(),
+            // (`can` dims it in menus; a key of its own comes straight here.)
+            Action::CompareSnapshot => {
+                let saved = self.snapshots();
+                if saved.is_empty() {
+                    self.set_status(self.no_snapshots(), true);
+                } else {
+                    self.open_snapshot_list(saved);
+                }
+            }
             Action::Commit => self.end_transaction(TxEnd::Commit),
             Action::Rollback => self.end_transaction(TxEnd::Rollback),
         }

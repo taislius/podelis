@@ -1,5 +1,6 @@
 ---
 source: src/ui/tests/plans.rs
+assertion_line: 15
 expression: "render(&mut app, 100, 20)"
 ---
 "   PODĖLIS v0.0.0     │  project:  shop  · connection:  prod                                        "
@@ -11,7 +12,7 @@ expression: "render(&mut app, 100, 20)"
 "│  − users             24.8k ││                                    Transaction:  auto-commit  ^K x │"
 "│      ◇ id       integer PK │└────────────────────────────────────────────────────────────────────┘"
 "│      ◇ email          text │┌ QUERY RESULT ──────────────────────────────────────────────────────┐"
-"│      ◇ note           text ││ RESULT 3 rows │ MESSAGES │ QUERY PLAN │                     menu ▾ │"
+"│      ◇ note           text ││ RESULT 3 rows │ MESSAGES │ QUERY PLAN │                   m menu ▾ │"
 "│ VIEWS                    1 ││ 1  Costliest step: Seq Scan on orders, 84% of the estimated cost   │"
 "│  ◇ active_users       view ││ 2  Seq Scan on orders with a filter over a big table: an index may │"
 "│                            ││    help                                                            │"

@@ -53,8 +53,10 @@ pub struct TabState {
     pub(in crate::app) runs_made: usize,
     /// Why the run shown has no result: its error…
     pub run_error: Option<String>,
-    /// …and whose fault it is, as the error said when it came.
+    /// …and whose fault it is, as the error said when it came…
     pub run_error_cause: ErrorCause,
+    /// …and where in the editor it failed, if the server said.
+    pub run_error_place: Option<(Pos, Pos)>,
     /// The parameters the shown result's query ran with, to run it again.
     pub(in crate::app) last_filled: Option<Filled>,
     /// Its query: running, or the last one's state. Each tab has its own,

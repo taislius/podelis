@@ -20,7 +20,12 @@ impl App {
         {
             self.focus = Focus::Results;
             let at = Some((x0, y + 1));
-            if export { self.run_command(commands::Command::ExportMenu) } else { self.open_menu(at) }
+            if export {
+                self.run_command_clicked(commands::Command::ExportMenu);
+            } else {
+                self.open_menu(at);
+                self.teach_action(crate::config::keys::Action::Menu);
+            }
         } else if y == hits.result_tabs_y
             && let Some(&(_, _, tab)) = hits.result_tabs.iter().find(|(x0, x1, _)| (*x0..*x1).contains(&x))
         {
@@ -30,17 +35,27 @@ impl App {
                 self.step_result_set(true);
             } else {
                 self.set_result_tab(tab);
+                self.teach(match tab {
+                    ResultTab::Rows => commands::Command::ShowRows,
+                    ResultTab::Messages => commands::Command::ShowMessages,
+                    ResultTab::Plan => commands::Command::ShowPlan,
+                });
             }
         } else if hits.run_tabs_y == Some(y)
             && let Some((_, _, i)) = find(&hits.run_tabs)
         {
             self.focus = Focus::Results;
+            let from = self.tab.run_at;
             self.show_run(i);
-        } else if inside(hits.run_source, x, y) {
-            self.go_to_run_statement();
-        } else if inside(hits.plan_source, x, y) {
-            // The line above a plan: to its statement in the editor.
-            self.go_to_plan_statement();
+            // A step's key: `,` and `.` go one result at a time.
+            if i + 1 == from {
+                self.teach(commands::Command::EarlierResult);
+            } else if i == from + 1 {
+                self.teach(commands::Command::LaterResult);
+            }
+        } else if inside(hits.run_source, x, y) || inside(hits.plan_source, x, y) {
+            // The line above a result or a plan: to its statement, as `w`.
+            self.run_command_clicked(commands::Command::GoToStatement);
         } else {
             return false;
         }
@@ -72,10 +87,8 @@ impl App {
             self.focus = Focus::Results;
             // A failure with its place: a click on it goes there.
             if inside(hits.result_body, x, y)
-                && self.tab.run_error.is_some()
-                && !self.grid_shown()
                 && self.tab.result_tab == ResultTab::Rows
-                && let Some((start, end)) = self.tab.error_marker
+                && let Some((start, end)) = self.failed_place()
             {
                 self.show_error_place(start, end);
             }

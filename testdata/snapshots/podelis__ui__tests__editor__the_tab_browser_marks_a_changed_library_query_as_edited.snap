@@ -1,5 +1,6 @@
 ---
 source: src/ui/tests/editor.rs
+assertion_line: 473
 expression: screen
 ---
 "   PODĖLIS v0.0.0     │  project:  shop  · connection:  prod                                        "
@@ -8,14 +9,14 @@ expression: screen
 "│ ▼ (default│ › █                                                                      │           │"
 "│ TABLES    │                                                                          │           │"
 "│  + orders │ Query 1   prod   edited  (this one)                             Ctrl+K 1 │           │"
-"│  − users  └──────────────────────────────────────────────────────────────────────────┘           │"
-"│      ◇ id       integer PK ││                                                                    │"
-"│      ◇ email          text ││                                                                    │"
+"│  − users  │                                                                          │           │"
+"│      ◇ id │ ↵ go to it · Ctrl+D close it · Esc                                       │           │"
+"│      ◇ ema└──────────────────────────────────────────────────────────────────────────┘           │"
 "│      ◇ note           text ││                                                                    │"
 "│ VIEWS                    1 ││                                    Transaction:  auto-commit  ^K x │"
 "│  ◇ active_users       view │└────────────────────────────────────────────────────────────────────┘"
 "│                            │┌ QUERY RESULT ──────────────────────────────────────────────────────┐"
-"│                            ││ RESULT 3 rows │ MESSAGES │ QUERY PLAN │           export ▾  menu ▾ │"
+"│                            ││ RESULT 3 rows │ MESSAGES │ QUERY PLAN │       E export ▾  m menu ▾ │"
 "│                            ││ #     id email            note                                     │"
 "│                            ││ ─── ──── ──────────────── ─────────────────                        │"
 "│                            ││ 01     1 ana@example.com  ∅                                        │"
