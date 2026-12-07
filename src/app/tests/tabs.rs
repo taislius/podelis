@@ -777,6 +777,7 @@ fn refused_commands_arent_kept_and_pick_lists_have_only_picks() {
 /// `w` on a failed run goes to where that run failed: its own place, kept
 /// with it, not the last place gone to; in MESSAGES too; and none once the
 /// text's edited.
+#[cfg(feature = "sqlite")]
 #[tokio::test]
 async fn w_goes_to_the_shown_runs_own_error() {
     let (mut app, _dir) = connected_app(ConnectionMode::Normal).await;
