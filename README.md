@@ -55,7 +55,7 @@ same way tools like `lazygit` do.
   alone into a taller pop-over (`Shift+F12`), find and replace, comment toggling,
   bracket matching, **SQL formatting**, **one menu for every action**
   (Ctrl+K, then a letter — or `/` to search), a **menu in each pane** (`m`,
-  right-click), `?` for every key,
+  right-click), `F1` for every key,
   optional **vim keys**, **rebindable keys** and **mouse** support
 - **Tabs and a query library:** several query tabs per project, each with
   its own results and **its own connection** (so one tab can be on staging

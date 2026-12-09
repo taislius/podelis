@@ -11,7 +11,7 @@ after `Ctrl+K`, a menu shows the letters by group; what's not at hand in
 this pane is dimmed and says why when pressed: the editor's own (saving
 the statement, the next warning, AI explain…) work while the editor has
 the keys. `/` or `Enter` searches every command
-by name, the panes' too. `?` outside the editor (or `F1` anywhere) shows every
+by name, the panes' too. `F1` (or `?` outside the editor) shows every
 key; `m` is the focused pane's menu.
 
 A letter can open a group: `Ctrl+K s` for the server, `Ctrl+K y` for AI, then
@@ -92,13 +92,13 @@ From any pane:
 | `Ctrl+K S` | Save the statement to the library: only the statement at the cursor (or the selection), under a `group/name` asked for, as a query of its own; the tab stays as it is (also in the editor's menu) |
 | `Ctrl+K l` | Search saved queries (name, group and SQL) and history; `Enter` (or a double click) opens, `F4` renames/moves, `Ctrl+D` deletes. Each row says when it was saved or ran, and the selected one's first five lines show under the list. `@` words narrow it by date: `@today`, `@yesterday`, `@7d` / `@2w` / `@3m` (the last days, weeks, months), `@2026`, `@2026-10`, `@2026-10-21`, `@2026-10-01..2026-10-15` (either side may be left out). Queries saved, or run, by older versions have no date and don't match these |
 | `Ctrl+K ,` | Settings: language, theme, editor keys (vim), key hints, mouse, the checks, row limit, timeouts and the rest of `config.toml`'s general ones. `←`/`→` change one, `Enter` changes it or types a number; each change applies at once and is saved (see [Configuration](configuration.md)) |
-| `Ctrl+K g` | Every open tab in a list, with its connection and how that is: the query running there and for how long (`running 3:12`, `cancelling…`), a transaction left open, a lost connection, or no connection. Type to find one by its name, its connection or the SQL in it; `↑`/`↓` and `Enter` go there, `Ctrl+D` closes the one selected (asking first if it isn't saved), as a middle click on a tab does |
+| `Ctrl+K g` | Every open tab in a list, with its connection and how that is: the query running there and for how long (`running 3:12`, `cancelling…`), a transaction left open, a lost connection, or no connection. Type to find one by its name, its connection or the SQL in it; `↑`/`↓` and `Enter` go there, `Ctrl+W` (the key that closes a tab; while a search is typed it deletes a word) or `Ctrl+D` closes the one selected (asking first if it isn't saved), as a middle click on a tab does; the list's last line says so |
 | `Ctrl+K j` | The open connections: each with where it goes, its tabs, and a query running there, an open transaction or a lost connection. Type to find one by its name, address or a tab's name; `Enter` goes to a tab on it, `Ctrl+D` closes it (asking first, and saying when an open transaction would be rolled back): every tab on it is disconnected and stays, and isn't reconnected by its next run. While a query runs on it, it says to stop that first |
 | `Ctrl+K Space` | Every message whole, the newest first (`y` copies them). A message in a pane's footer is cut off with `…` to fit, beside the transaction modes in the editor's; clicking it opens this too |
 
-A tab's `SQL` label is orange while the tab isn't saved to the library
-(its text is still kept as a draft), and a saved query's name underlined in
-orange means its text has changed since it was saved (*edited* in `Ctrl+K`'s
+A tab shows its name alone (dim on the tabs not shown). A tab not saved to
+the library still keeps its text as a draft, and a saved query's name
+underlined in orange means its text has changed since it was saved (*edited* in `Ctrl+K`'s
 list of tabs). Tabs, their
 connections and cursors come back after a restart (unless
 `restore_session = false`); results don't, press `F5` to re-run. The active
@@ -208,7 +208,7 @@ When focused:
 | Big exports | No export of *every row* leaves less than `export_min_free_gb` free on its disk (5 GB): one that would doesn't start, and one that gets there stops and removes its file; it's checked about every 32 MB written (rows come in pages of about that size). The rows shown only have to fit, as does every row of a result that's all loaded. While an export of every row reads, no query runs on its connection's session (it runs one at a time); Esc cancels a query running here first, then stops the export. Gigabytes here are 1024³ bytes, as sizes are shown. *Every row* first asks if the plan says it would reach `export_ask_gb` (1 GB; from the rows the plan expects, on a server, and the size of those loaded, so it's rough), and asks again at each multiple of it as it's written, and nothing reads the rows meanwhile: PostgreSQL waits, but MySQL drops the query after `net_write_timeout` (a minute by default), and a proxy may too. What's written is then kept as `podelis-export-….partial.csv`, as is what's written when anything else ends an export after a question was answered, with what ended it said. The question waits until it's answered, and comes back if another one was open; Ctrl+Q still quits. `export_max_gb` stops a file at a size without asking (off by default). The progress says the size and what's free. Where free space can't be read (not allowed there, or a mount that doesn't say) it says so and goes on without that check, and a full disk stops the export with the write's own error, removing its file. A file named `.parquet.rows` beside a Parquet export is its scratch file, counted too |
 | `M` | Load 10× more rows (streamed results fetch the next pages; scripts are re-run with a bigger limit, read-only ones only); the first of the new rows is selected, so they're in sight (sorted or filtered, the first place one of them is). Pressed while a page is still coming, its rows follow that page |
 | `[` / `]`, `1` `2` `3` (or click a tab) | Switch between the RESULT, MESSAGES and QUERY PLAN tabs (`F7` opens the plan with the results focused; `1` goes back) |
-| `R` | Check the connection now; one that's lost reconnects (not while a query runs on it) |
+| `Alt+R` | Check the connection now; one that's lost reconnects (not while a query runs on it). The same key in every pane; after the server answers, an error that was the link's leaves the results, and a run given up on or replaced is no longer shown in red |
 | `,` / `.` (or click `#2`) | Show the result of an earlier / later run: each query you run keeps its own (see *Earlier results* below) |
 | `p` | Pin the result shown, so it's kept however many queries run after it (again unpins) |
 | `r` | Other results: a script's other result sets, the results kept |
@@ -348,7 +348,10 @@ project keeps its schemas to local ones, so `Ctrl+K q` would ask first
 **Menus.** Right-click a pane, or press `m` in the results or schema
 (`Ctrl+K m`, `F10` or `Shift+F10` anywhere), for a menu of what you can do
 there, in groups, each item with its key — a quick way to learn the
-shortcuts. An item's key works while the menu is open. What doesn't apply
+shortcuts. A right-click opens it at the pointer; a key opens it by what it
+acts on (under the editor's cursor, the navigator's item, the selected row).
+Each of the results' tabs has its own menu, of what its keys do. An item's
+key works while the menu is open. What doesn't apply
 stays in its place, dimmed, and says why when it's chosen (`Edit this cell` on
 a read-only connection, `Roll back` with no transaction); what deletes is last,
 apart. A menu too long for the terminal drops its separators, then scrolls
@@ -423,7 +426,7 @@ MySQL's InnoDB row lock waits, and on MySQL 8 its metadata locks, as an
 `ALTER TABLE` waiting for a transaction that read the table), refreshing
 every 2 s: `Enter` shows a
 session's full query, `c` cancels its query, `x` ends the session (both ask
-first; read-only connections refuse). **Check the connection** (`Ctrl+K s c`, or `R` in the results) checks it now and reconnects a lost one. **Server load** (`Ctrl+K s l`)
+first; read-only connections refuse). **Check the connection** (`Alt+R`, or `Ctrl+K s c`) checks it now and reconnects a lost one. **Server load** (`Ctrl+K s l`)
 reads the server's own statistics: on PostgreSQL connections in use of the
 most, running queries, sessions waiting on locks or idle in a transaction,
 the longest running query, the cache hit ratio, commits and rollbacks,
@@ -446,7 +449,7 @@ checks that the server answers: a link that died meanwhile fails in 5 s,
 with nothing run, instead of leaving the query waiting. Once it's
 *connection lost*, Podėlis checks again every few seconds (and when you
 do something), heartbeat or not, and says when the connection is back;
-`R` in the results checks at once. Each connection keeps its own state:
+`Alt+R` checks at once. Each connection keeps its own state:
 a tab on another connection isn't marked lost by this one. "Copy diagnostics" in the palette
 copies versions, terminal and settings for a bug report — no hosts, users
 or SQL.

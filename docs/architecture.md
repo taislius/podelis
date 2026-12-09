@@ -213,7 +213,7 @@ everywhere:
   to a minute, jittered), reopening its session unless a transaction is
   open (the app says which are, `note_transactions`), and pauses after five
   failed checks; its reports carry when it checks next (the status bar's
-  countdown) and its latency. `Reconnect` (R in the results) asks it to
+  countdown) and its latency. Checking the connection (Alt+R) asks it to
   check now (`Database::check_now`), which ends a pause; something done
   while lost nudges it. A reconnect that lost an open transaction says so.
   A check's answer, and a catalog load's, are `ConnEvent`s for
