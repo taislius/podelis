@@ -293,9 +293,10 @@ impl App {
                     () if asked_lost => (Some(t!("info.back")), false),
                     () => (Some(t!("info.check_ok")), true),
                 };
-                // A run that failed for the link (no answer): its error's
-                // answered now, gone from the results, saying how to run it.
-                let link_error = self.tab.clear_link_errors();
+                // A run that failed for the link (no answer, given up on,
+                // reconnected): its error's answered now, gone from the
+                // results or no longer red, saying how to run it.
+                let link_error = self.tab.connection_answered();
                 // The other tabs on this connection too (none if this tab
                 // has none: tabs without one share nothing).
                 let conn = self.tabs.get(self.active_tab).and_then(|t| t.conn);
@@ -305,7 +306,7 @@ impl App {
                         && meta.conn == conn
                         && let Some(Some(tab)) = self.parked.get_mut(i)
                     {
-                        tab.clear_link_errors();
+                        tab.connection_answered();
                     }
                 }
                 let then = link_error.then(|| {

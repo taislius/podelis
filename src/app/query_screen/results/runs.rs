@@ -37,6 +37,7 @@ struct Parked {
     filled: Option<Filled>,
     error: Option<String>,
     error_cause: ErrorCause,
+    error_answered: bool,
     error_place: Option<(Pos, Pos)>,
 }
 
@@ -60,6 +61,7 @@ impl TabState {
         std::mem::swap(&mut self.last_filled, &mut p.filled);
         std::mem::swap(&mut self.run_error, &mut p.error);
         std::mem::swap(&mut self.run_error_cause, &mut p.error_cause);
+        std::mem::swap(&mut self.run_error_answered, &mut p.error_answered);
         std::mem::swap(&mut self.run_error_place, &mut p.error_place);
     }
 
@@ -73,21 +75,25 @@ impl TabState {
         older.iter().position(|r| !r.pinned).filter(|_| count >= KEEP || rows > KEEP_ROWS)
     }
 
-    /// Its results' errors that were the link's (no answer), the one shown
-    /// and those kept: gone, now that the server answers. True if the one
-    /// shown had one.
-    pub(in crate::app) fn clear_link_errors(&mut self) -> bool {
-        let shown = self.run_error.is_some() && self.run_error_cause == ErrorCause::Link;
-        if shown {
-            self.run_error = None;
-            self.run_error_cause = ErrorCause::Sql;
+    /// The server answers a check: its results' errors that were the
+    /// link's (no answer) are gone, the one shown and those kept; those
+    /// it can't make untrue (a session given up on or replaced: whether the
+    /// query ran is still unknown) stay, as answered, not in red. True if
+    /// the one shown was either.
+    pub(in crate::app) fn connection_answered(&mut self) -> bool {
+        // Said once: an error answered by an earlier check isn't news.
+        let shown = self.run_error.is_some()
+            && match self.run_error_cause {
+                ErrorCause::Sql => false,
+                ErrorCause::Link => true,
+                ErrorCause::StoppedWaiting | ErrorCause::Reconnected => !self.run_error_answered,
+            };
+        if self.run_error.is_some() {
+            answered(&mut self.run_error, &mut self.run_error_cause, &mut self.run_error_answered);
         }
         for run in &mut self.runs {
             let p = &mut run.parked;
-            if p.error.is_some() && p.error_cause == ErrorCause::Link {
-                p.error = None;
-                p.error_cause = ErrorCause::Sql;
-            }
+            answered(&mut p.error, &mut p.error_cause, &mut p.error_answered);
         }
         shown
     }
@@ -112,6 +118,7 @@ impl TabState {
         self.last_filled = None;
         self.run_error = None;
         self.run_error_cause = ErrorCause::Sql;
+        self.run_error_answered = false;
         self.run_error_place = None;
         if self.runs.last().is_some_and(|r| !r.pinned && r.parked.grid.results.is_none()) {
             self.runs.pop();
@@ -123,6 +130,20 @@ impl TabState {
         self.runs_made += 1;
         self.runs.push(KeptRun { number: self.runs_made, source, ..KeptRun::default() });
         self.run_at = self.runs.len() - 1;
+    }
+}
+
+/// A run's error, after the server answered a check.
+fn answered(error: &mut Option<String>, cause: &mut ErrorCause, was_answered: &mut bool) {
+    match cause {
+        _ if error.is_none() => {}
+        ErrorCause::Link => {
+            *error = None;
+            *cause = ErrorCause::Sql;
+            *was_answered = false;
+        }
+        ErrorCause::StoppedWaiting | ErrorCause::Reconnected => *was_answered = true,
+        ErrorCause::Sql => {}
     }
 }
 

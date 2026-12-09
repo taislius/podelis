@@ -85,6 +85,8 @@ pub(in crate::ui) fn draw_query(f: &mut Frame, app: &mut App, body: Rect) {
         }
     } else {
         app.hits.schema = schema_area;
+        // Not drawn: no tree left from a frame that had it.
+        app.hits.schema_list = Rect::default();
         if let Some(schema_area) = schema_area {
             draw_schema(f, app, schema_area);
         }

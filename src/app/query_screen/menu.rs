@@ -57,7 +57,7 @@ const ROWS_MENU: &[&[C]] = &[
     &[C::LoadMore, C::OtherResults, C::GoToStatement],
     &[C::EditCell, C::AddRow, C::MarkRow],
     &[C::DeleteRows],
-    &[C::Reconnect],
+    &[C::Action(A::CheckConnection)],
 ];
 
 /// Over a plan's table: another menu, not the same one dimmed; it's only
@@ -69,14 +69,22 @@ const PLAN_TABLE_MENU: &[&[C]] = &[
     &[C::ExportMenu, C::OpenRows, C::PipeRows],
 ];
 
-/// Messages, a plan's text, or nothing run yet: no rows to act on.
-const NO_ROWS_MENU: &[&[C]] = &[
-    &[C::ShowRows, C::ShowMessages, C::ShowPlan],
-    &[C::WholeMessage, C::CopyMessage, C::CopyMessages],
-    &[C::CopyPlanLines, C::CopyWholePlan],
-    &[C::OtherResults, C::GoToStatement, C::Action(A::Zoom)],
-    &[C::Reconnect],
-];
+/// The results' tabs, over each tab's own menu without rows.
+const RESULT_TABS: &[C] = &[C::ShowRows, C::ShowMessages, C::ShowPlan];
+
+/// What's kept and where it came from, and the link: in each of them.
+const RESULTS_LAST: &[&[C]] =
+    &[&[C::OtherResults, C::GoToStatement, C::Action(A::Zoom)], &[C::Action(A::CheckConnection)]];
+
+/// The messages: each menu has only what its tab's keys do, so every item
+/// shows its key.
+const MESSAGES_MENU: &[&[C]] = &[RESULT_TABS, &[C::WholeMessage, C::GoToError, C::CopyMessage, C::CopyMessages]];
+
+/// A plan's text.
+const PLAN_TEXT_MENU: &[&[C]] = &[RESULT_TABS, &[C::CopyPlanLines, C::CopyWholePlan]];
+
+/// Nothing to show (nothing run yet, or a failed run's error).
+const EMPTY_MENU: &[&[C]] = &[RESULT_TABS, &[C::CopyMessage]];
 
 const OTHER_RESULTS_MENU: &[&[C]] = &[&[C::NextSet, C::PrevSet], &[C::EarlierResult, C::LaterResult, C::Pin]];
 
@@ -134,14 +142,48 @@ impl App {
                 command,
             }));
         }
-        let pane = match self.focus {
-            Focus::Results => self.hits.result_rows,
-            Focus::Schema => self.hits.schema_list,
-            Focus::Editor => self.hits.editor_text,
-        };
-        let at = at.unwrap_or((pane.x + 2, pane.y + 1));
+        let at = at.unwrap_or_else(|| self.menu_anchor());
         self.popups.completion = None;
         self.popups.menu = Some(Menu { title, items, gaps, selected: 0, scroll: 0, at });
+    }
+
+    /// Where a menu opened by a key goes: below what it acts on (the
+    /// editor's cursor, the navigator's item, the selected row), in the
+    /// focused pane; else at the top of that pane's inside. (A pane's
+    /// parts not drawn now are empty: never taken for where it is.)
+    fn menu_anchor(&self) -> (u16, u16) {
+        let below = |area: ratatui::layout::Rect, row: Option<usize>| {
+            let row = row.filter(|r| *r < usize::from(area.height)).unwrap_or(0);
+            (area.x + 2, (area.y + row as u16 + 1).min(area.bottom().saturating_sub(1)))
+        };
+        let pane_top = |pane: ratatui::layout::Rect| (pane.x + 2, pane.y + 2);
+        match self.focus {
+            Focus::Editor if !self.hits.editor_text.is_empty() => {
+                let area = self.hits.editor_text;
+                let editor = &self.tab.editor;
+                if !editor.cursor_in_view(usize::from(area.height)) {
+                    return below(area, None);
+                }
+                let col = editor.cursor_display_col().saturating_sub(editor.scroll_col);
+                let x = area.x + (col.min(usize::from(area.width.saturating_sub(1)))) as u16;
+                (x, (area.y + (editor.cursor_row - editor.scroll_row) as u16 + 1).min(area.bottom().saturating_sub(1)))
+            }
+            Focus::Editor => pane_top(self.hits.editor),
+            Focus::Schema if !self.hits.schema_list.is_empty() => {
+                let row = self.connection.schema.as_ref().and_then(|p| p.selected.checked_sub(self.hits.schema_offset));
+                below(self.hits.schema_list, row)
+            }
+            // The navigator not drawn (hidden, too narrow): by the editor.
+            Focus::Schema => pane_top(self.hits.schema.unwrap_or(self.hits.editor)),
+            // A row a screen line (not a record of several, as `X` shows).
+            Focus::Results
+                if !self.hits.result_rows.is_empty() && self.here() == Here::Rows && !self.tab.grid.vertical =>
+            {
+                let row = self.tab.grid.table_state.selected().and_then(|s| s.checked_sub(self.tab.grid.row_offset));
+                below(self.hits.result_rows, row)
+            }
+            Focus::Results => pane_top(self.hits.results),
+        }
     }
 
     /// The focused pane's menu, at `at` (a click) or next to the pane.
@@ -149,11 +191,17 @@ impl App {
         let (title, groups): (&'static str, &[&[C]]) = match self.here() {
             Here::Rows => (t!("menu.results_title"), ROWS_MENU),
             Here::PlanTable => (t!("results.plan"), PLAN_TABLE_MENU),
-            Here::Messages | Here::PlanText | Here::Empty => (t!("menu.results_title"), NO_ROWS_MENU),
+            Here::Messages => (t!("menu.results_title"), MESSAGES_MENU),
+            Here::PlanText => (t!("menu.results_title"), PLAN_TEXT_MENU),
+            Here::Empty => (t!("menu.results_title"), EMPTY_MENU),
             Here::Navigator => (t!("menu.navigator_title"), NAVIGATOR_MENU),
             Here::Editor => (t!("menu.editor_title"), EDITOR_MENU),
         };
-        self.show_menu(title, groups.iter().map(|group| group.iter().copied()), at);
+        let last: &[&[C]] = match self.here() {
+            Here::Messages | Here::PlanText | Here::Empty => RESULTS_LAST,
+            _ => &[],
+        };
+        self.show_menu(title, groups.iter().chain(last).map(|group| group.iter().copied()), at);
     }
 
     /// The formats the marked rows (or those shown) can go `to`: the

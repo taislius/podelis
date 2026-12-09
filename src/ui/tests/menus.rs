@@ -362,13 +362,98 @@ fn every_command_has_a_key() {
 #[test]
 fn every_menu_item_shows_its_key() {
     let (mut app, _dir) = query_app();
-    for focus in [Focus::Editor, Focus::Results] {
-        app.focus = focus;
+    let check = |app: &mut App, what: &str| {
         app.handle_key(key(KeyCode::F(10)));
         let menu = app.popups.menu.take().expect("a menu");
         let bare: Vec<&str> = menu.items.iter().filter(|i| i.keys.is_empty()).map(|i| i.label.as_str()).collect();
-        assert!(bare.is_empty(), "{focus:?}: no key shown for {bare:?}");
+        assert!(bare.is_empty(), "{what}: no key shown for {bare:?}");
+    };
+    for focus in [Focus::Editor, Focus::Results, Focus::Schema] {
+        app.focus = focus;
+        check(&mut app, &format!("{focus:?}"));
     }
+    // The results' each tab: the messages (with some), the plan, nothing.
+    app.focus = Focus::Results;
+    app.notes.log.push(crate::app::Message {
+        time: "10:00".into(),
+        text: "a message".into(),
+        is_error: false,
+        at: None,
+    });
+    for tab in ['2', '3', '1'] {
+        app.handle_key(key(KeyCode::Char(tab)));
+        check(&mut app, &format!("results tab {tab}"));
+    }
+}
+
+/// A menu opened by a key opens in the focused pane, by what it acts on:
+/// never at a place left from a pane drawn otherwise before (the results
+/// without rows, once at the screen's corner in the navigator).
+#[test]
+fn a_menu_by_its_key_opens_in_its_pane() {
+    let (mut app, _dir) = query_app();
+    let inside = |r: ratatui::layout::Rect, (x, y): (u16, u16)| x >= r.x && x < r.right() && y >= r.y && y < r.bottom();
+    for (focus, tab) in [(Focus::Results, '2'), (Focus::Results, '1'), (Focus::Editor, '1'), (Focus::Schema, '1')] {
+        app.focus = Focus::Results;
+        app.handle_key(key(KeyCode::Char(tab)));
+        app.focus = focus;
+        render(&mut app, 90, 30);
+        app.handle_key(key(KeyCode::F(10)));
+        let at = app.popups.menu.take().expect("a menu").at;
+        let pane = match focus {
+            Focus::Results => app.hits.results,
+            Focus::Editor => app.hits.editor,
+            Focus::Schema => app.hits.schema.expect("drawn"),
+        };
+        assert!(inside(pane, at), "{focus:?} {tab}: {at:?} not in {pane:?}");
+    }
+    // Rows one record a few lines (`X`): at the pane's top, not by a row's
+    // number taken for a line.
+    app.focus = Focus::Results;
+    app.handle_key(key(KeyCode::Char('1')));
+    app.tab.grid.vertical = true;
+    render(&mut app, 90, 30);
+    app.handle_key(key(KeyCode::F(10)));
+    let at = app.popups.menu.take().expect("a menu").at;
+    assert_eq!(at, (app.hits.results.x + 2, app.hits.results.y + 2));
+    app.tab.grid.vertical = false;
+    // The navigator hidden: no tree from before, the editor's place.
+    app.panes.schema_visible = false;
+    render(&mut app, 90, 30);
+    app.focus = Focus::Schema;
+    app.handle_key(key(KeyCode::F(10)));
+    let at = app.popups.menu.take().expect("a menu").at;
+    assert!(inside(app.hits.editor, at), "{at:?}");
+    app.panes.schema_visible = true;
+    // The editor's: under its cursor.
+    app.focus = Focus::Editor;
+    app.tab.editor.set_text("select 1\nfrom t");
+    render(&mut app, 90, 30);
+    app.handle_key(key(KeyCode::F(10)));
+    let at = app.popups.menu.take().expect("a menu").at;
+    let text = app.hits.editor_text;
+    assert_eq!(at.1, text.y + 2, "the line under the cursor's");
+    // The cursor on the pane's last line: on that line, inside the pane.
+    let long: Vec<String> = (1..=200).map(|i| format!("select {i};")).collect();
+    app.tab.editor.set_text(&long.join("\n"));
+    render(&mut app, 90, 30);
+    let text = app.hits.editor_text;
+    assert!(app.tab.editor.cursor_row - app.tab.editor.scroll_row == usize::from(text.height) - 1, "on the last line");
+    app.handle_key(key(KeyCode::F(10)));
+    let at = app.popups.menu.take().expect("a menu").at;
+    assert_eq!(at.1, text.bottom() - 1, "not past the pane");
+}
+
+/// The navigator has its own menu before its tables are there too (what
+/// needs them dimmed), not the editor's.
+#[test]
+fn the_navigator_has_its_menu_without_its_tables() {
+    let (mut app, _dir) = query_app();
+    app.connection.schema = None;
+    app.focus = Focus::Schema;
+    app.handle_key(key(KeyCode::F(10)));
+    let menu = app.popups.menu.take().expect("a menu");
+    assert_eq!(menu.title, t!("menu.navigator_title"));
 }
 
 #[test]
@@ -719,7 +804,6 @@ async fn a_panes_command_from_the_editor_goes_to_its_pane_or_is_done_at_once() {
                 | C::SystemTables
                 | C::RefreshSchema
                 | C::AnalyzeTable
-                | C::Reconnect
                 | C::PickDatabase
                 | C::Action(_)
         )

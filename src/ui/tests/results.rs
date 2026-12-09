@@ -352,3 +352,18 @@ fn several_messages_are_selected_by_keys_or_mouse_and_copied() {
     app.handle_key(KeyEvent::new(KeyCode::Char('y'), KeyModifiers::NONE));
     assert_eq!(app.take_clipboard().unwrap().lines().count(), 5);
 }
+
+/// A running query's line says why Esc now stops waiting: a cancel the
+/// server didn't take, or (no cancel asked) its session looking lost.
+#[test]
+fn a_stuck_run_says_why_esc_stops_waiting() {
+    let (mut app, _dir) = query_app();
+    app.tab.grid.results = None;
+    app.tab.run.executing = true;
+    app.tab.run.cancel_failed = true;
+    let screen = render(&mut app, 110, 26);
+    assert!(screen.contains("didn't take the cancel"), "{screen}");
+    app.tab.run.session_lost = true;
+    let screen = render(&mut app, 110, 26);
+    assert!(screen.contains("connection looks lost") && !screen.contains("didn't take"), "{screen}");
+}

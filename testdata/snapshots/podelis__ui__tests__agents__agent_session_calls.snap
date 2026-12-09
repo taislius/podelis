@@ -1,9 +1,10 @@
 ---
 source: src/ui/tests/agents.rs
+assertion_line: 64
 expression: "render(&mut app, 120, 14)"
 ---
 "   PODĖLIS v0.0.0     │  project:  shop  · connection:  prod                                                            "
-"┌ NAVIGATOR ────── 3 objects ┐┎ QUERY ──────┰──────────────────────────────────────────────────────────────────────────┐"
+"┌ NAVIGATOR ────── 3 objects ┐┎ QUERY ──┰──────────────────────────────────────────────────────────────────────────────┐"
 "│ /┌ AGENT ACTIVITY · claude-code ──────────────────────────────────────────────────────────────────────────────────┐n │"
 "│ ▼│ /    3 of 3 calls                                                                                              │  │"
 "│ T│ claude-code 2.0.31 · session 4f1c9a2e · /src/shop · 10-13 09:15 – 10-13 09:18                                  │x │"

@@ -509,9 +509,9 @@ async fn a_connection_can_be_checked_and_reconnected_from_the_results_pane() {
     // (Its tables loading answers too: a lost one would be back by them.)
     finish_catalog(&mut app).await;
     app.focus = Focus::Results;
-    assert!(matches!(app.can(Command::Reconnect), Can::Yes));
+    assert!(matches!(app.can(Command::Action(crate::config::keys::Action::CheckConnection)), Can::Yes));
 
-    app.handle_key(key(KeyCode::Char('R')));
+    app.handle_key(KeyEvent::new(KeyCode::Char('r'), KeyModifiers::ALT));
     assert!(app.connection.checking);
     while app.connection.checking {
         let event = app.poll_db_event().await.unwrap();
@@ -522,8 +522,8 @@ async fn a_connection_can_be_checked_and_reconnected_from_the_results_pane() {
     assert_eq!(said(&app), "The server is responding");
 
     app.connection.state.lose();
-    assert!(matches!(app.can(Command::Reconnect), Can::Yes));
-    app.handle_key(key(KeyCode::Char('R')));
+    assert!(matches!(app.can(Command::Action(crate::config::keys::Action::CheckConnection)), Can::Yes));
+    app.handle_key(KeyEvent::new(KeyCode::Char('r'), KeyModifiers::ALT));
     assert!(app.connection.checking);
     while app.connection.checking {
         let event = app.poll_db_event().await.unwrap();
@@ -532,11 +532,10 @@ async fn a_connection_can_be_checked_and_reconnected_from_the_results_pane() {
     assert!(!app.connection.state.is_lost());
     assert_eq!(said(&app), "The connection is back");
 
-    // The palette routes the same command into Results before it runs.
+    // The palette runs the same command from any pane.
     app.connection.state.lose();
     app.focus = Focus::Editor;
-    app.run_command_for_tests(Command::Reconnect);
-    assert_eq!(app.focus, Focus::Results);
+    app.run_command_for_tests(Command::Action(crate::config::keys::Action::CheckConnection));
     assert!(app.connection.checking);
     while app.connection.checking {
         let event = app.poll_db_event().await.unwrap();
@@ -1495,6 +1494,9 @@ async fn the_running_querys_session_is_watched_on_the_server() {
         let what = format!("{seen:?}");
         app.session_seen(seen);
         assert!(app.tab.run.executing && app.connection.state.is_lost() && app.tab.run.cancel_failed, "{what}");
+        // No cancel was asked: the run's line says the session looks lost,
+        // not that the server didn't take a cancel.
+        assert!(app.tab.run.session_lost, "{what}");
         let last = app.notes.log.last().map(|m| m.text.clone()).unwrap_or_default();
         assert!(last.contains("Esc stops waiting"), "{what}: {last}");
         // Esc: stops waiting, the session given up on.
@@ -2227,7 +2229,7 @@ async fn r_while_the_session_is_held_says_busy() {
     .await;
     assert!(app.tab.run.stream.is_some(), "rows left to read: the session's held");
     app.focus = Focus::Results;
-    app.handle_key(key(KeyCode::Char('R')));
+    app.handle_key(KeyEvent::new(KeyCode::Char('r'), KeyModifiers::ALT));
     assert!(app.connection.checking);
     while app.connection.checking {
         let event = app.poll_db_event().await.unwrap();
@@ -2363,10 +2365,19 @@ fn a_check_that_answers_clears_the_links_error() {
     app.tab.run_error_cause = ErrorCause::StoppedWaiting;
     app.pinged(Ok((std::time::Duration::from_millis(3), false)));
     assert!(app.tab.run_error.is_some(), "the warning stays");
+    // …answered, though: no longer red, and the check says the server's back.
+    assert!(app.tab.run_error_answered);
+    assert!(said(&app).contains("F5"), "says how to run it again: {}", said(&app));
+    // Once: another check finds it answered already.
+    app.pinged(Ok((std::time::Duration::from_millis(3), false)));
+    assert!(!said(&app).contains("F5"), "said once: {}", said(&app));
+    // A new failure is red again.
+    app.tab.run_error = Some("stopped waiting".into());
+    app.stop_waiting();
+    assert!(!app.tab.run_error_answered);
 }
 
-/// Alt+R checks (and reconnects) the connection from any pane, not only
-/// the results' `R`.
+/// Alt+R checks (and reconnects) the connection from any pane.
 #[cfg(feature = "sqlite")]
 #[tokio::test]
 async fn alt_r_checks_the_connection_from_the_editor() {

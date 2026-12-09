@@ -1,5 +1,6 @@
 ---
 source: src/ui/tests/screens.rs
+assertion_line: 7
 expression: "render(&mut app, 80, 16)"
 ---
 "   PODĖLIS v0.0.0     │  projects & connections                                 "
@@ -17,4 +18,4 @@ expression: "render(&mut app, 80, 16)"
 "│                      ││                                                      │"
 "│                      ││                                                      │"
 "└──────────────────────┘└──────────────────────────────────────────────────────┘"
-"                                                         ↵  open   ?  all keys  "
+"                                                        ↵  open   F1  all keys  "

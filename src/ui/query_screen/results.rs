@@ -290,8 +290,10 @@ fn draw_no_result(f: &mut Frame, app: &App, area: Rect) {
         let mut chars = running.chars();
         let running: String = chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default();
         if app.tab.run.cancel_failed {
-            // Orange: it needs the user (see `stop_waiting`).
-            Paragraph::new(format!(" {running} · {}", t!("results.cancel_failed"))).style(fg(t.warn))
+            // Orange: it needs the user (see `stop_waiting`). The session
+            // lost (no cancel asked, or none refused) is said as such.
+            let why = if app.tab.run.session_lost { t!("results.session_lost") } else { t!("results.cancel_failed") };
+            Paragraph::new(format!(" {running} · {why}")).style(fg(t.warn))
         } else {
             Paragraph::new(format!(" {running} · {}", t!("results.esc_cancels"))).style(fg(t.text))
         }
@@ -310,12 +312,22 @@ fn draw_no_result(f: &mut Frame, app: &App, area: Rect) {
                 if app.failed_place().is_some() { t!("results.failed_then_place") } else { t!("results.failed_then") };
             (t!("results.failed"), then.to_string())
         };
-        Paragraph::new(vec![
-            Line::from(Span::styled(format!(" {said}"), bold(t.error))),
-            Line::from(Span::styled(format!(" {err}"), fg(t.error))),
-            Line::from(Span::styled(format!(" {then}"), dim())),
-        ])
-        .wrap(Wrap { trim: false })
+        // The server has answered a check since: what happened to the
+        // run is still to know, but the link's back, so no longer red.
+        let lines = if app.tab.run_error_answered {
+            vec![
+                Line::from(Span::styled(format!(" {}", t!("results.answers_again")), bold(t.text))),
+                Line::from(Span::styled(format!(" {said} {err}"), dim())),
+                Line::from(Span::styled(format!(" {then}"), dim())),
+            ]
+        } else {
+            vec![
+                Line::from(Span::styled(format!(" {said}"), bold(t.error))),
+                Line::from(Span::styled(format!(" {err}"), fg(t.error))),
+                Line::from(Span::styled(format!(" {then}"), dim())),
+            ]
+        };
+        Paragraph::new(lines).wrap(Wrap { trim: false })
     } else if !app.connected() {
         Paragraph::new(format!(" {}", t!("results.not_connected"))).style(dim())
     } else if app.tab.runs.is_empty() {

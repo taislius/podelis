@@ -4,7 +4,7 @@ assertion_line: 449
 expression: screen
 ---
 "   PODĖLIS v0.0.0     │  project:  shop  · connection:  prod                                        "
-"┌ NAVIGATOR ────── 3 objects ┐┌ QUERY ──────┰─────────────┰────────────────────────────────────────┐"
+"┌ NAVIGATOR ────── 3 objects ┐┌ QUERY ──┰─────────┰────────────────────────────────────────────────┐"
 "│ / filt┌ CTRL+K ──────────────────────────────────────────────────────────────────────────┐xplain │"
 "│ ▼ (def│ THEN PRESS                                                                       │       │"
 "│ TABLES│ TRANSACTION   x  mode   c  commit   r  roll back                                 │       │"

@@ -4,13 +4,13 @@ assertion_line: 473
 expression: screen
 ---
 "   PODĖLIS v0.0.0     │  project:  shop  · connection:  prod                                        "
-"┌ NAVIGATOR ────── 3 objects ┐┎ QUERY ──────┰──────────────────────────────────────────────────────┐"
+"┌ NAVIGATOR ────── 3 objects ┐┎ QUERY ──┰──────────────────────────────────────────────────────────┐"
 "│ / filter b┌ TABS · CONNECTIONS · RUNNING QUERIES ────────────────────────────────────┐F7 Explain │"
 "│ ▼ (default│ › █                                                                      │           │"
 "│ TABLES    │                                                                          │           │"
 "│  + orders │ Query 1   prod   edited  (this one)                             Ctrl+K 1 │           │"
 "│  − users  │                                                                          │           │"
-"│      ◇ id │ ↵ go to it · Ctrl+D close it · Esc                                       │           │"
+"│      ◇ id │ ↵ go to it · Ctrl+W close it · Esc                                       │           │"
 "│      ◇ ema└──────────────────────────────────────────────────────────────────────────┘           │"
 "│      ◇ note           text ││                                                                    │"
 "│ VIEWS                    1 ││                                    Transaction:  auto-commit  ^K x │"

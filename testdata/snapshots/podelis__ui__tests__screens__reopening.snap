@@ -1,10 +1,11 @@
 ---
 source: src/ui/tests/screens.rs
+assertion_line: 157
 expression: screen
 ---
 "   PODĖLIS v0.0.0     │  project:  shop  · connection:  prod                              "
-"┌ NAVIGATOR ────── 3 objects ┐┎ QUERY ──────┰────────────────────────────────────────────┐"
-"│ / filter by name…          │┃ SQL Query 1 ┃ +                    F5 Run   F6 Statement │"
+"┌ NAVIGATOR ────── 3 objects ┐┎ QUERY ──┰────────────────────────────────────────────────┐"
+"│ / filter by name…          │┃ Query 1 ┃ +                        F5 Run   F6 Statement │"
 "│ ▼ (default database)       ││  1  select id, email, note                               │"
 "│ TABLES                   2 ││  2  from users                                           │"
 "│  + orders           942.0k ││  3  where id < 4;                                        │"

@@ -101,6 +101,13 @@ impl Database {
             Err(e) if errors::is_other_server(&e) => return Ok(None),
             Err(e) => return Err(e),
         };
+        // Behind ProxySQL the id is ProxySQL's own session's, while the
+        // sessions listed are a server's behind it: never among them (or
+        // another's), so no word on this one. Asked all the same: a server
+        // that doesn't answer is still found out (the caller's time limit).
+        if self.ends_session_to_cancel() {
+            return Ok(None);
+        }
         Ok(Some(match sessions.iter().find(|a| a.id == own) {
             None => OwnSession::Gone,
             // PostgreSQL's idle (in transaction, too); MySQL's Sleep.
@@ -117,9 +124,11 @@ impl Database {
         // read could be another server's than the sessions listed.
         let locks = !self.ends_session_to_cancel();
         let mut sessions = on_driver!(self.0.engine, engine::queries::activity(self, locks).await)?;
-        let own = self.session_id();
+        // Behind ProxySQL the session's id is ProxySQL's: a server session
+        // of the same number is another's.
+        let own = (!self.ends_session_to_cancel()).then(|| self.session_id());
         for a in &mut sessions {
-            a.own = a.id == own;
+            a.own = Some(a.id) == own;
         }
         Ok(sessions)
     }

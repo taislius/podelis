@@ -522,6 +522,7 @@ impl App {
             self.tab.run.executing = false;
             self.tab.run.cancelling = false;
             self.tab.run.cancel_failed = false;
+            self.tab.run.session_lost = false;
         }
         for i in 0..self.tabs.len() {
             if self.tabs[i].conn == Some(id) {
@@ -681,6 +682,7 @@ impl App {
         self.tab.run.executing = false;
         self.tab.run.cancelling = false;
         self.tab.run.cancel_failed = false;
+        self.tab.run.session_lost = false;
         self.tab.grid.results = None;
         self.tab.grid.result_sets.clear();
         self.tabs[self.active_tab].conn = None;

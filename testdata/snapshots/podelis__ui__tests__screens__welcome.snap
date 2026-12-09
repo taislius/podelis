@@ -1,5 +1,6 @@
 ---
 source: src/ui/tests/screens.rs
+assertion_line: 151
 expression: screen
 ---
 "   PODĖLIS v0.0.0     │  projects & connections                                           "
@@ -25,4 +26,4 @@ expression: screen
 "                                                                                          "
 "                                                                                          "
 "                                                                                          "
-"                                                                   ↵  open   ?  all keys  "
+"                                                                  ↵  open   F1  all keys  "

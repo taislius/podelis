@@ -700,6 +700,50 @@ fn ctrl_d_in_the_tab_list_closes_the_selected_tab() {
     assert!(app.popups.palette.is_none());
 }
 
+/// In the tab list, the key that closes a tab (Ctrl+W) closes the one
+/// selected, not the one shown, and the list says so.
+#[test]
+fn ctrl_w_in_the_tab_list_closes_the_selected_tab() {
+    let (mut app, _dir) = test_app();
+    app.screen = Screen::Query;
+    app.new_tab(None, "", None);
+    app.tab.editor.set_text("select 'second'");
+    app.run_action(Action::TabList);
+    let first = app.palette_items().iter().position(|c| *c == crate::app::commands::Command::SwitchTab(0)).unwrap();
+    app.popups.palette.as_mut().unwrap().selected = first;
+    // While a search is typed, Ctrl+W deletes a word, closing nothing.
+    for c in "select sec".chars() {
+        app.handle_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
+    }
+    app.handle_key(KeyEvent::new(KeyCode::Char('w'), KeyModifiers::CONTROL));
+    assert_eq!(app.tabs.len(), 2, "nothing closed while typing");
+    assert_eq!(app.popups.palette.as_ref().unwrap().query.text(), "select ");
+    app.handle_key(KeyEvent::new(KeyCode::Char('w'), KeyModifiers::CONTROL));
+    assert_eq!(app.popups.palette.as_ref().unwrap().query.text(), "");
+    let first = app.palette_items().iter().position(|c| *c == crate::app::commands::Command::SwitchTab(0)).unwrap();
+    app.popups.palette.as_mut().unwrap().selected = first;
+    app.handle_key(KeyEvent::new(KeyCode::Char('w'), KeyModifiers::CONTROL));
+    assert_eq!(app.tabs.len(), 1);
+    assert_eq!(app.tab.editor.text(), "select 'second'", "the shown one stays");
+    assert!(app.popups.palette.is_none());
+}
+
+/// Closing a tab rebound to a plain letter: in the tab list that letter is
+/// typed into the search, never taken for closing.
+#[test]
+fn a_plain_close_key_is_typed_in_the_tab_list() {
+    use crate::config::keys::{KeyMap, KeySpec};
+    let (mut app, _dir) = test_app();
+    app.screen = Screen::Query;
+    app.new_tab(None, "", None);
+    let overrides = std::collections::HashMap::from([("close_tab".to_string(), KeySpec::One("x".into()))]);
+    app.keymap = KeyMap::new(&overrides).0;
+    app.run_action(Action::TabList);
+    app.handle_key(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE));
+    assert_eq!(app.tabs.len(), 2, "nothing closed");
+    assert_eq!(app.popups.palette.as_ref().unwrap().query.text(), "x");
+}
+
 /// Keyboard first: `w` in the results goes to the shown result's
 /// statement in the editor, as a click on the line above it does (`g` is
 /// the first row's, as in vim).

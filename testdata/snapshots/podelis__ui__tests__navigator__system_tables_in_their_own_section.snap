@@ -1,10 +1,11 @@
 ---
 source: src/ui/tests/navigator.rs
+assertion_line: 55
 expression: "render(&mut app, 90, 16)"
 ---
 "   PODĖLIS v0.0.0     │  project:  shop  · connection:  prod                              "
-"┌ NAVIGATOR ────── 5 objects ┐┎ QUERY ──────┰────────────────────────────────────────────┐"
-"│ / filter by name…          │┃ SQL Query 1 ┃ +                    F5 Run   F6 Statement │"
+"┌ NAVIGATOR ────── 5 objects ┐┎ QUERY ──┰────────────────────────────────────────────────┐"
+"│ / filter by name…          │┃ Query 1 ┃ +                        F5 Run   F6 Statement │"
 "│ ▼ (default database)       ││  2  from users                                           │"
 "│ TABLES                   2 ││  3  where id < 4;                                        │"
 "│  + orders           942.0k ││                          Transaction:  auto-commit  ^K x │"

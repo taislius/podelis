@@ -55,6 +55,9 @@ pub struct TabState {
     pub run_error: Option<String>,
     /// …and whose fault it is, as the error said when it came…
     pub run_error_cause: ErrorCause,
+    /// …whether the server has answered a check since (the link's fault,
+    /// over now: no longer said in red)…
+    pub run_error_answered: bool,
     /// …and where in the editor it failed, if the server said.
     pub run_error_place: Option<(Pos, Pos)>,
     /// The parameters the shown result's query ran with, to run it again.

@@ -461,6 +461,7 @@ impl App {
         // (That it's lost, the supervisor reports.)
         let stuck = self.tab.run.executing && unreachable;
         self.tab.run.cancel_failed = stuck;
+        self.tab.run.session_lost = false;
         let again = if stuck { format!("{} · ", t!("run.esc_again")) } else { String::new() };
         let status = t!("run.cancel_failed", again = again, err = one_line(err));
         self.log(status.clone(), true);
@@ -580,6 +581,7 @@ impl App {
         let rows_affected = outcome.rows_affected.unwrap_or(0);
         self.connection.state.answered();
         self.tab.run.cancel_failed = false;
+        self.tab.run.session_lost = false;
         tracing::debug!(rows = outcome.rows.len(), elapsed_ms = outcome.elapsed.as_millis(), "query done");
         match std::mem::take(&mut self.tab.run.purpose) {
             RunPurpose::Query => {
@@ -748,6 +750,7 @@ impl App {
         // Whether the connection was lost is the supervisor's to say (its
         // `Health` report), not this message's.
         self.tab.run.cancel_failed = false;
+        self.tab.run.session_lost = false;
         tracing::debug!(error = err, "query failed");
         self.tab.run.task = None;
         let reviewing = std::mem::take(&mut self.tab.run.extra.reviewing);
@@ -827,6 +830,10 @@ impl App {
         // Said where its result would be.
         if query {
             self.tab.run_error = Some(status.clone());
+            // A new error: the statement's until its caller says whose, and
+            // not answered by any check yet (one before was another's).
+            self.tab.run_error_cause = ErrorCause::Sql;
+            self.tab.run_error_answered = false;
             self.tab.run_error_place = place.map(|(_, start, end)| (start, end));
         }
         self.notify_if_long(|took| t!("run.failed_after", took = format_elapsed(took), status = status));

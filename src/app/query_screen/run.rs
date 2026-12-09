@@ -466,6 +466,7 @@ impl App {
         };
         let ended = stop(db) | also.is_some_and(stop);
         self.tab.run.cancel_failed = false;
+        self.tab.run.session_lost = false;
         self.tab.run.cancelling = true;
         self.tab.run.queued_plan = None;
         let why = if ended { t!("run.session_ended_to_cancel") } else { t!("run.cancelled_unsent") };
@@ -481,6 +482,7 @@ impl App {
     /// query may still run on the server until it notices.
     pub(in crate::app) fn stop_waiting(&mut self) {
         self.tab.run.cancel_failed = false;
+        self.tab.run.session_lost = false;
         self.tab.run.cancelling = false;
         if let Some(task) = self.tab.run.task.take() {
             task.abort();
@@ -562,6 +564,9 @@ pub struct Run {
     pub cancelling: bool,
     /// Cancelling the running query failed: Esc again stops waiting.
     pub cancel_failed: bool,
+    /// Why Esc stops waiting now: the server no longer runs the session
+    /// (no cancel was refused), said so where the run's shown.
+    pub session_lost: bool,
     /// Further rows of the current (streamed) result, fetched on demand.
     pub stream: Option<RowStream>,
     /// More rows of the stream are on their way.

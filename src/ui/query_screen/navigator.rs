@@ -28,6 +28,9 @@ pub(in crate::ui) fn draw_schema(f: &mut Frame, app: &mut App, area: Rect) {
         .areas(inner);
 
     app.hits.schema_filter = filter;
+    // Set where the tree's drawn: none drawn, none to click (or open a
+    // menu at).
+    app.hits.schema_list = Rect::default();
     draw_database_line(f, app, database, focused);
 
     // Filter line.

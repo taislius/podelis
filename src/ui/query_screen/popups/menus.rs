@@ -179,7 +179,7 @@ pub(super) fn draw_which_key(f: &mut Frame, app: &App, area: Rect) {
             format!(" {}", t!("menu.tabs"))
         };
         // Its first key spelled out, as the menu's others are (none: no hint).
-        let close = app.keymap.first_label(Action::CloseTab);
+        let close = app.keymap.first_label(crate::config::keys::Action::CloseTab);
         let hint =
             if close.is_empty() { String::new() } else { format!("  {}", t!("menu.close_this_tab", key = close)) };
         lines.push(Line::from(vec![Span::styled(title, bold(t.accent)), Span::styled(hint, dim())]));
@@ -207,6 +207,34 @@ fn palette_title(palette: &crate::app::query_screen::palette::Palette) -> &'stat
         PaletteMode::Projects => t!("palette.projects_title"),
         PaletteMode::Saved => t!("palette.connections_title"),
         PaletteMode::Leader { .. } | PaletteMode::Commands => t!("palette.title"),
+    }
+}
+
+/// The keys under the tab list or the connections list. In the tabs, the
+/// key that closes a tab elsewhere closes the one selected (Ctrl+D too).
+fn list_help(app: &App, palette: &crate::app::query_screen::palette::Palette) -> String {
+    if !palette.tabs_only() {
+        return t!("conn_list.help").to_string();
+    }
+    // While a search is typed the key that closes a tab deletes a word (and
+    // a plain letter is typed): Ctrl+D then, which always closes.
+    let close = app.keymap.first_label(crate::config::keys::Action::CloseTab);
+    let usable = !close.is_empty() && palette.query.is_empty() && (close.contains("Ctrl+") || close.contains("Alt+"));
+    let close = if usable { close.to_string() } else { "Ctrl+D".to_string() };
+    t!("tab_list.help", close = close)
+}
+
+/// What an empty list says. The connection drop-down of a project with none
+/// saved: where they're made (it lists only them).
+fn empty_list(app: &App, palette: &crate::app::query_screen::palette::Palette) -> String {
+    match palette.mode {
+        crate::app::query_screen::palette::PaletteMode::Saved if app.profiles().is_empty() => {
+            match app.keymap.first_label(crate::config::keys::Action::OpenConnection) {
+                "" => t!("palette.no_saved_keyless").to_string(),
+                key => t!("palette.no_saved", key = key),
+            }
+        }
+        _ => t!("palette.none").to_string(),
     }
 }
 
@@ -248,10 +276,7 @@ pub(super) fn draw_palette(f: &mut Frame, app: &App, area: Rect) {
         .areas(inner);
     if help > 0 {
         f.render_widget(
-            Paragraph::new(Line::from(Span::styled(
-                format!(" {}", if palette.tabs_only() { t!("tab_list.help") } else { t!("conn_list.help") }),
-                dim(),
-            ))),
+            Paragraph::new(Line::from(Span::styled(format!(" {}", list_help(app, palette)), dim()))),
             Rect { y: keys.y + 1, height: 1, ..keys },
         );
     }
@@ -310,7 +335,8 @@ pub(super) fn draw_palette(f: &mut Frame, app: &App, area: Rect) {
         })
         .collect();
     let lines = if lines.is_empty() {
-        vec![Line::from(Span::styled(format!(" {}", t!("palette.none")), dim()))]
+        let none = empty_list(app, palette);
+        vec![Line::from(Span::styled(format!(" {none}"), dim()))]
     } else {
         lines
     };

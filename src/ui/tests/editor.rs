@@ -119,7 +119,7 @@ fn the_active_tab_shows_its_whole_name_and_stays_in_sight() {
     }
     assert_eq!(app.active_tab, 8);
     // Tabs after it that don't fit are said too, and the `+` stays.
-    let screen = render(&mut app, 109, 24);
+    let screen = render(&mut app, 105, 24);
     let row = screen.lines().nth(2).unwrap();
     assert!(row.contains("›") && row.contains(" + "), "{row}");
     assert!(app.hits.new_tab.is_some());
@@ -199,7 +199,7 @@ fn ctrl_k_menu_shows_its_letters_by_group() {
     app.notes.status.clear();
     let screen = render(&mut app, 90, 30);
     assert!(
-        screen.contains("^K  commands") && screen.contains("?  all keys") && !screen.contains("REFRESH"),
+        screen.contains("^K  commands") && screen.contains("F1  all keys") && !screen.contains("REFRESH"),
         "minimal hints, no pane footer:\n{screen}"
     );
     // Ctrl+K's menu here (Space opens it in the navigator too).

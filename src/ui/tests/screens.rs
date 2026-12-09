@@ -236,9 +236,8 @@ fn the_connection_form_says_its_keys_and_unsaved_changes() {
 }
 
 /// The top bar names the project and the tab's connection, each a
-/// drop-down: a click lists the projects to switch to (with the projects
-/// window after them), or the project's connections for this tab (with its
-/// databases and the connections window after them), hanging under it.
+/// drop-down: a click lists the projects to switch to, or the project's
+/// connections for this tab, hanging under it: only those, nothing else.
 #[test]
 fn the_top_bar_has_the_project_and_the_connection_as_buttons() {
     use crate::app::commands::Command;
@@ -251,8 +250,7 @@ fn the_top_bar_has_the_project_and_the_connection_as_buttons() {
     // A click on it, as the mouse does.
     app.open_connection_menu((conn.x, conn.y + 1));
     let items = app.palette_items();
-    assert!(items.iter().any(|c| matches!(c, Command::OpenSaved(_))), "{items:?}");
-    assert!(items.contains(&Command::PickDatabase));
+    assert!(!items.is_empty() && items.iter().all(|c| matches!(c, Command::OpenSaved(_))), "{items:?}");
     let screen = render(&mut app, 120, 24);
     let below = screen.lines().nth(1).unwrap();
     assert!(below.contains("CONNECTIONS"), "hangs under the bar: {below}");
@@ -263,8 +261,7 @@ fn the_top_bar_has_the_project_and_the_connection_as_buttons() {
     app.popups.palette = None;
     app.open_project_menu((app.hits.project.x, 1));
     let items = app.palette_items();
-    assert!(matches!(items[0], Command::SwitchProject(_)), "{items:?}");
-    assert_eq!(items.last(), Some(&Command::Action(crate::config::keys::Action::Projects)));
+    assert!(!items.is_empty() && items.iter().all(|c| matches!(c, Command::SwitchProject(_))), "{items:?}");
     let screen = render(&mut app, 120, 24);
     assert!(screen.contains("PROJECTS") && screen.contains("· open"), "{screen}");
 }
@@ -280,4 +277,44 @@ fn a_changed_password_is_unsaved_and_nothing_else_is() {
     assert!(!form.unsaved(Some(&saved)), "as saved");
     form.password = "new".into();
     assert!(form.unsaved(Some(&saved)), "a new password");
+}
+
+/// A project with no saved connections: its drop-down says where they're
+/// made, rather than opening empty.
+#[test]
+fn the_connection_drop_down_of_a_project_without_connections_says_where_to_add_one() {
+    let (mut app, _dir) = query_app();
+    if let Some(project) = app.current_project.clone()
+        && let Some(p) = app.store.projects.iter_mut().find(|p| p.id == project)
+    {
+        p.connections.clear();
+    }
+    assert!(app.profiles().is_empty());
+    render(&mut app, 120, 24);
+    let conn = app.hits.conn_menu;
+    app.open_connection_menu((conn.x, conn.y + 1));
+    let screen = render(&mut app, 120, 24);
+    assert!(screen.contains("No saved connections · Ctrl+K o adds one"), "{screen}");
+    // No key to open the connections: no key named.
+    let overrides =
+        std::collections::HashMap::from([("open_connection".to_string(), crate::config::keys::KeySpec::Many(vec![]))]);
+    app.keymap = crate::config::keys::KeyMap::new(&overrides).0;
+    let screen = render(&mut app, 120, 24);
+    assert!(screen.contains("No saved connections ") && !screen.contains("adds one"), "{screen}");
+}
+
+/// The tab list's last line names the key that closes the selected tab:
+/// Ctrl+W with nothing typed, Ctrl+D while a search is (Ctrl+W deletes a
+/// word then).
+#[test]
+fn the_tab_lists_close_key_is_the_one_that_works_now() {
+    let (mut app, _dir) = query_app();
+    app.handle_key(KeyEvent::new(KeyCode::Char('t'), KeyModifiers::CONTROL));
+    app.handle_key(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::CONTROL));
+    app.handle_key(KeyEvent::new(KeyCode::Char('g'), KeyModifiers::NONE));
+    let screen = render(&mut app, 120, 30);
+    assert!(screen.contains("Ctrl+W close it"), "{screen}");
+    app.handle_key(KeyEvent::new(KeyCode::Char('q'), KeyModifiers::NONE));
+    let screen = render(&mut app, 120, 30);
+    assert!(screen.contains("Ctrl+D close it"), "{screen}");
 }

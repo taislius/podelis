@@ -221,11 +221,13 @@ fn clicking_the_project_in_the_top_bar_switches_project() {
         row: r.y,
         modifiers: KeyModifiers::NONE,
     });
-    // The projects hang under it; the last entry is the whole window.
+    // The projects hang under it, only they; the whole window is Ctrl+K p.
     let items = app.palette_items();
     assert!(app.popups.palette.as_ref().is_some_and(|p| p.anchor.is_some()), "a drop-down");
-    app.popups.palette.as_mut().unwrap().selected = items.len() - 1;
-    app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    assert!(items.iter().all(|c| matches!(c, crate::app::commands::Command::SwitchProject(_))), "{items:?}");
+    app.handle_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+    app.handle_key(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::CONTROL));
+    app.handle_key(KeyEvent::new(KeyCode::Char('p'), KeyModifiers::NONE));
     // The projects pane, beside the project's connections and settings.
     assert!(matches!(app.screen, Screen::Projects));
     assert_snapshot!(render(&mut app, 120, 20));

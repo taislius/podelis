@@ -224,7 +224,7 @@ impl App {
     }
 
     /// The top bar's project ▼: the projects to switch to, the open one
-    /// picked, and the whole projects window after them.
+    /// picked (the projects window is Ctrl+K p).
     fn open_project_menu_at(&mut self, anchor: Option<(u16, u16)>) {
         let here = self.store.projects.iter().position(|p| Some(&p.id) == self.current_project.as_ref());
         let mut palette = Palette::listing(PaletteMode::Projects, here.unwrap_or(0));
@@ -254,7 +254,7 @@ impl App {
     }
 
     /// The top bar's connection ▼: the project's connections, for this tab
-    /// (its own picked), then its databases and the connections window.
+    /// (its own picked).
     fn open_connection_menu_at(&mut self, anchor: Option<(u16, u16)>) {
         let here = self
             .connection
@@ -394,15 +394,14 @@ impl App {
             return (self.store.projects.iter().enumerate())
                 .filter(|(_, p)| matches(&p.name))
                 .map(|(i, _)| Command::SwitchProject(i))
-                .chain(std::iter::once(Command::Action(Action::Projects)).filter(|_| query.is_empty()))
                 .collect();
         }
         if let Some(PaletteMode::Saved) = self.popups.palette.as_ref().map(|p| &p.mode) {
-            let more = [Command::PickDatabase, Command::Action(Action::OpenConnection)];
+            // Only the connections: the databases (`D`) and the connections
+            // window (Ctrl+O) have their own keys.
             return (self.profiles().iter().enumerate())
                 .filter(|(_, p)| matches(&p.name))
                 .map(|(i, _)| Command::OpenSaved(i))
-                .chain(more.into_iter().filter(|_| query.is_empty()))
                 .collect();
         }
         if let Some(PaletteMode::Databases(names)) = self.popups.palette.as_ref().map(|p| &p.mode) {
@@ -477,9 +476,14 @@ impl App {
             }
             return;
         }
-        // Ctrl+D in the tab list: close the one selected (as a middle
-        // click on it does).
-        if palette.tabs_only() && ctrl && key.code == KeyCode::Char('d') {
+        // In the tab list, the key that closes a tab (Ctrl+W), or Ctrl+D:
+        // close the one selected (as a middle click on it does). Ctrl+W
+        // only with nothing typed (in a search it deletes a word), and only
+        // with Ctrl or Alt: a key rebound to a plain letter is typed.
+        let closes_tab = self.keymap.action(key) == Some(Action::CloseTab)
+            && palette.query.is_empty()
+            && !crate::app::commands::is_plain(key);
+        if palette.tabs_only() && (closes_tab || ctrl && key.code == KeyCode::Char('d')) {
             let selected = palette.selected;
             if let Some(Command::SwitchTab(i)) = self.palette_items().get(selected).copied() {
                 self.popups.palette = None;

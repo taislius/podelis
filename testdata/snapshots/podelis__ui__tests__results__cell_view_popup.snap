@@ -4,8 +4,8 @@ assertion_line: 136
 expression: "render(&mut app, 70, 16)"
 ---
 "   PODĖLIS v0.0.0     │  project:  shop  · connection:  prod          "
-"┎ QUERY ──────┰──────────────────────────────────────────────────────┐"
-"┃ SQL Query 1 ┃ +                 F5 Run   F6 Statement   F7 Explain │"
+"┎ QUERY ──┰──────────────────────────────────────────────────────────┐"
+"┃ Query 1 ┃ +                     F5 Run   F6 Statement   F7 Explain │"
 "│  2  from users                                                     │"
 "│  3  where id < 4;                                                  │"
 "│         ┌ note ──────────────────────────────────────────┐it  ^K x │"

@@ -1,5 +1,6 @@
 ---
 source: src/ui/tests/screens.rs
+assertion_line: 16
 expression: "render(&mut app, 80, 14)"
 ---
 "   PODĖLIS v0.0.0     │  project:  shop  / connections                          "
@@ -15,4 +16,4 @@ expression: "render(&mut app, 80, 14)"
 "│ Delete 'prod' and its saved    ││        Mode  read-write                    │"
 "│ password? y/n                  ││ Transaction  auto-commit                   │"
 "└────────────────────────────────┘└────────────────────────────────────────────┘"
-"                                                      ↵  connect   ?  all keys  "
+"                                                     ↵  connect   F1  all keys  "

@@ -219,6 +219,11 @@ async fn live_cancel_behind_proxysql_ends_the_session() {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     assert!(seen, "the query runs on the server");
+    // The server lists its own sessions, not ProxySQL's: no word on this
+    // one, rather than "gone".
+    assert_eq!(db.own_session().await.unwrap(), None);
+    // Nor is any of them taken for this session in the running queries.
+    assert!(db.activity().await.unwrap().iter().all(|a| !a.own), "ProxySQL's number isn't the server's");
     run.abort();
     assert!(db.end_to_cancel(), "the query's on the server: its session's ended");
     let mut stopped = false;

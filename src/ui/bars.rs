@@ -326,7 +326,7 @@ fn manager_hints(screen: Screen) -> Vec<(String, &'static str)> {
                 (first_key(K, P::Delete), t!("hint.delete")),
                 (first_key(K, P::Connections), t!("hint.connections")),
                 (first_key(K, P::Back), t!("hint.back")),
-                ("?".to_string(), t!("hint.keys")),
+                ("F1".to_string(), t!("hint.keys")),
             ]
         }
         Screen::Connections => {
@@ -382,7 +382,7 @@ fn key_hints(app: &App, width: u16) -> Vec<Span<'static>> {
                     (key(Command::ExportMenu), t!("hint.export")),
                     (key(Command::Action(Action::Menu)), t!("hint.menu")),
                     ("[ ]".to_string(), t!("hint.tabs")),
-                    ("?".to_string(), t!("hint.keys")),
+                    ("F1".to_string(), t!("hint.keys")),
                 ]
             }
             Focus::Schema => {
@@ -395,7 +395,7 @@ fn key_hints(app: &App, width: u16) -> Vec<Span<'static>> {
                     (key(Command::OrderNames), t!("hint.order")),
                     (key(Command::RefreshSchema), t!("hint.refresh")),
                     (key(Command::Action(Action::Menu)), t!("hint.menu")),
-                    ("?".to_string(), t!("hint.keys")),
+                    ("F1".to_string(), t!("hint.keys")),
                 ]
             }
             Focus::Editor => editor_hints.to_vec(),
@@ -422,16 +422,9 @@ fn key_hints(app: &App, width: u16) -> Vec<Span<'static>> {
         if !matches!(app.screen, Screen::Query) {
             chips.extend(hints.iter().take(1).map(|(key, label)| chip(key, label, false)));
         }
-        // Every key (Ctrl+K is at the right edge): `?`, or F1 where `?`
-        // would be typed.
-        let help = if app.typing()
-            || (matches!(app.screen, Screen::Query) && app.focus == Focus::Editor && app.editor_inserting())
-        {
-            "F1"
-        } else {
-            "?"
-        };
-        chips.push(chip(help, t!("hint.all_keys"), false));
+        // Every key (Ctrl+K is at the right edge): one key shown in every
+        // pane, F1, which is never typed. (`?` works too, where it isn't.)
+        chips.push(chip("F1", t!("hint.all_keys"), false));
         // The pane's menu (what right-click opens), each item with its key.
         chips.extend(menu_chip(app));
     }
