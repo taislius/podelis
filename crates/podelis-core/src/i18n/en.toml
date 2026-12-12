@@ -3,6 +3,8 @@
 # (lt.toml…) has the same keys, or falls back to these.
 
 [action]
+export = "Export the rows: to a file or the clipboard, in a format"
+redraw = "Draw the whole screen again (after the terminal cleared it: Cmd+K on a Mac)"
 agents = "Agent activity: what AI agents ran (podelis mcp)"
 compare_rows = "Compare the query's rows with another connection"
 compare_schema = "Compare the schema with another connection"
@@ -60,6 +62,8 @@ zoom = "Zoom the pane to full screen, and back"
 zoom_statement = "Zoom the statement at the cursor (or the selection) in a pop-over, and back"
 
 [action_brief]
+export = "export…"
+redraw = "redraw"
 agents = "agents"
 compare_rows = "compare rows"
 compare_schema = "compare schema"

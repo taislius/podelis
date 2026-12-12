@@ -357,6 +357,9 @@ async fn run(terminal: &mut DefaultTerminal, app: &mut App, enhanced: bool, mut 
         }
 
         follow_app(app, &mut cursor_shape, &mut mouse);
+        if app.take_redraw() {
+            terminal.clear()?;
+        }
         if let Some(external) = app.take_external() {
             // Hand the terminal over, run it, and take the terminal back.
             paused.store(true, Ordering::SeqCst);

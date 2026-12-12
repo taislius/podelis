@@ -393,7 +393,10 @@ pub const ACTION_GROUPS: &[(Group, &[Action])] = &[
             Action::NextTab,
         ],
     ),
-    (Group::View, &[Action::ToggleSchema, Action::Zoom, Action::Messages, Action::Watch]),
+    (
+        Group::View,
+        &[Action::ToggleSchema, Action::Zoom, Action::Messages, Action::Watch, Action::Export, Action::Redraw],
+    ),
     (Group::App, &[Action::Menu, Action::Settings, Action::Palette]),
 ];
 
@@ -560,6 +563,7 @@ impl Command {
             Action::Library => t!("menu.library"),
             Action::CloseTab => t!("menu.close_tab"),
             Action::Zoom => t!("menu.zoom"),
+            Action::Export => t!("menu.export_rows"),
             other => other.describe(),
         }
     }
@@ -722,6 +726,14 @@ impl App {
     /// `can`, with what a whole menu's items share: whether the result can
     /// be edited, which parses its statement, asked once.
     pub(super) fn can_with(&self, command: Command, editable: &std::cell::OnceCell<Result<(), String>>) -> Can {
+        match command {
+            // From any pane: as the results' own key would.
+            Command::Action(Action::Export) => self.can_command(Command::ExportMenu, editable),
+            _ => self.can_command(command, editable),
+        }
+    }
+
+    fn can_command(&self, command: Command, editable: &std::cell::OnceCell<Result<(), String>>) -> Can {
         use Command as C;
         let editable = || editable.get_or_init(|| self.edit_table().map(drop));
         let results = self.tab.grid.results.as_ref().filter(|r| !r.columns.is_empty());

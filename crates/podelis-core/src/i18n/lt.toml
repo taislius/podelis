@@ -3,6 +3,8 @@
 # `{vardas}` skirtas kintamiesiems – jų keisti nereikia.
 
 [action]
+export = "Eksportuoti eilutes: į failą ar iškarpinę, pasirinktu formatu"
+redraw = "Iš naujo nupiešti visą ekraną (terminalui jį išvalius: Cmd+K „Mac“)"
 agents = "Agentų veikla: ką vykdė DI agentai (podelis mcp)"
 compare_rows = "Palyginti užklausos eilutes su kitu ryšiu"
 compare_schema = "Palyginti schemą su kitu ryšiu"
@@ -60,6 +62,8 @@ zoom = "Išdidinti/sumažinti langą"
 zoom_statement = "Rodyti tik redaguojamą užklausą"
 
 [action_brief]
+export = "eksportuoti…"
+redraw = "perpiešti"
 agents = "agentai"
 compare_rows = "palyginti eilutes"
 compare_schema = "palyginti schemą"

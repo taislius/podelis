@@ -238,3 +238,39 @@ fn the_menu_button_opens_the_window() {
     assert!(app.popups.menu.is_none());
     assert_eq!(tab(&app), WinTab::Results);
 }
+
+/// Ctrl+L draws the whole screen again, from anywhere, and does nothing
+/// else (Cmd+K on a Mac has the terminal clear it behind Podėlis's back).
+#[test]
+fn ctrl_l_redraws_and_changes_nothing() {
+    let (mut app, _dir) = query_app();
+    let ctrl_l = KeyEvent::new(KeyCode::Char('l'), KeyModifiers::CONTROL);
+    app.focus = Focus::Editor;
+    let text = app.tab.editor.text();
+    app.set_status_for_tests("kept");
+    app.handle_key(ctrl_l);
+    assert!(app.take_redraw() && !app.take_redraw(), "once");
+    assert_eq!(app.tab.editor.text(), text);
+    assert_eq!(app.notes.status, "kept");
+    // Over a window too, which stays.
+    app.handle_key(key(KeyCode::F(10)));
+    app.handle_key(ctrl_l);
+    assert!(app.take_redraw() && app.popups.palette.is_some());
+}
+
+/// Export has a Ctrl+K letter: from the editor too, and on the Keys tab.
+#[test]
+fn ctrl_k_capital_e_exports_from_anywhere() {
+    let (mut app, _dir) = query_app();
+    app.focus = Focus::Editor;
+    app.handle_key(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::CONTROL));
+    app.show_palette_menu();
+    let screen = render(&mut app, 100, 40);
+    assert!(screen.contains("E  export"), "{screen}");
+    app.handle_key(KeyEvent::new(KeyCode::Char('E'), KeyModifiers::SHIFT));
+    assert!(app.popups.export_form.is_some());
+    assert_eq!(app.focus, Focus::Results);
+    let export = app.win_items(WinTab::Results);
+    let export = export.iter().find(|i| i.entry == Entry::Item(Command::Action(Action::Export))).unwrap();
+    assert_eq!((export.letter.as_str(), export.keys.as_str()), ("E", "E"));
+}

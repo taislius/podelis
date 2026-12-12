@@ -186,7 +186,7 @@ const RESULTS: &[(Heading, &[Entry])] = &[
     ),
     (Heading::Find, &[I(C::Sort), I(C::FilterRows), I(C::Chart), I(C::Follow)]),
     (Heading::Copy, &[I(C::CopyCell), I(C::CopyRow), I(C::CopyMenu), I(C::CopyMessage), I(C::CopyMessages)]),
-    (Heading::Send, &[I(C::ExportMenu), I(C::OpenRows), I(C::PipeRows)]),
+    (Heading::Send, &[I(C::Action(A::Export)), I(C::OpenRows), I(C::PipeRows)]),
     (Heading::Other, &[I(C::LoadMore), I(C::OtherResults), I(C::GoToStatement), I(C::WholeMessage), I(C::GoToError)]),
     (Heading::Change, &[I(C::EditCell), I(C::AddRow), I(C::MarkRow), I(C::DeleteRows)]),
 ];
@@ -227,7 +227,13 @@ const CONNECTION: &[(Heading, &[Entry])] = &[(
 const VIEW: &[(Heading, &[Entry])] = &[
     (
         Heading::View,
-        &[I(C::Action(A::ToggleSchema)), I(C::Action(A::Zoom)), I(C::Action(A::Messages)), I(C::Action(A::Watch))],
+        &[
+            I(C::Action(A::ToggleSchema)),
+            I(C::Action(A::Zoom)),
+            I(C::Action(A::Messages)),
+            I(C::Action(A::Watch)),
+            I(C::Action(A::Redraw)),
+        ],
     ),
     (Heading::App, &[I(C::Action(A::Settings)), I(C::Help), I(C::AllCommands), I(C::CopyDiagnostics), I(C::Quit)]),
 ];
@@ -281,6 +287,8 @@ impl App {
     fn other_key(&self, command: C) -> String {
         let leader = format!("{} ", self.keymap.first_label(A::Palette));
         match command {
+            // Its pane's key, `E`, beside its Ctrl+K letter.
+            C::Action(A::Export) => C::ExportMenu.key_here(self, Here::Rows),
             C::Action(a) => {
                 let mut keys = self.keymap.label(a).split(" · ");
                 keys.find(|k| !k.starts_with(&leader)).unwrap_or_default().to_string()

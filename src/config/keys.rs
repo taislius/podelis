@@ -79,6 +79,12 @@ pub enum Action {
     SnapshotSchema,
     /// The saved snapshots to compare the schema with.
     CompareSnapshot,
+    /// The rows to a file or the clipboard: the export form (`E` in the
+    /// results), from any pane.
+    Export,
+    /// The whole screen drawn again: after the terminal cleared it (Cmd+K
+    /// on a Mac) or something else wrote over it.
+    Redraw,
 }
 
 /// Where a bound action is allowed to act on the query screen.
@@ -155,6 +161,8 @@ impl Action {
             Action::CompareRows => t!("action.compare_rows"),
             Action::SnapshotSchema => t!("action.snapshot_schema"),
             Action::CompareSnapshot => t!("action.compare_snapshot"),
+            Action::Export => t!("action.export"),
+            Action::Redraw => t!("action.redraw"),
         }
     }
 
@@ -202,6 +210,8 @@ impl Action {
             Action::CompareRows => t!("action_brief.compare_rows"),
             Action::SnapshotSchema => t!("action_brief.snapshot_schema"),
             Action::CompareSnapshot => t!("action_brief.compare_snapshot"),
+            Action::Export => t!("action_brief.export"),
+            Action::Redraw => t!("action_brief.redraw"),
             _ => self.describe(),
         }
     }
@@ -321,6 +331,10 @@ const ACTIONS: &[(Action, &str, &[&str])] = &[
     (Action::CompareRows, "compare_rows", &["Ctrl+K C r"]),
     (Action::SnapshotSchema, "snapshot_schema", &["Ctrl+K C s"]),
     (Action::CompareSnapshot, "compare_snapshot", &["Ctrl+K C o"]),
+    // Capital: `e` is explain.
+    (Action::Export, "export", &["Ctrl+K E"]),
+    // As vim, less and the shells.
+    (Action::Redraw, "redraw", &["Ctrl+L"]),
 ];
 
 /// One key or several, as written in config.toml.

@@ -349,6 +349,8 @@ struct ForTerminal {
     notification: Option<String>,
     /// A viewer to run with the terminal (`o`).
     external: Option<query_screen::pipes::External>,
+    /// The whole screen to be drawn again (Ctrl+L).
+    redraw: bool,
 }
 
 /// Every key's window (F1, `?`): whether it's open, how far it's scrolled.
@@ -860,6 +862,12 @@ impl App {
         }
     }
 
+    /// Whether the whole screen is to be drawn again (the main loop clears
+    /// the terminal's idea of it).
+    pub fn take_redraw(&mut self) -> bool {
+        std::mem::take(&mut self.for_terminal.redraw)
+    }
+
     pub fn handle_key(&mut self, key: KeyEvent) {
         self.panes.drag_out = None;
         // A key learnt is said until the next key.
@@ -868,6 +876,11 @@ impl App {
     }
 
     fn key(&mut self, key: KeyEvent) {
+        // On every screen, over everything, and changing nothing else.
+        if self.keymap.action(key) == Some(crate::config::keys::Action::Redraw) {
+            self.for_terminal.redraw = true;
+            return;
+        }
         // Messages last until the next key; the MESSAGES tab keeps outcomes.
         if !self.tab.run.executing {
             self.notes.status.clear();

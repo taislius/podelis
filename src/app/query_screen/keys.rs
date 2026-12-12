@@ -508,6 +508,8 @@ impl App {
             Action::CompareSchema => self.run_command(crate::app::commands::Command::CompareSchema(None)),
             Action::CompareRows => self.run_command(crate::app::commands::Command::CompareRows(None)),
             Action::SnapshotSchema => self.snapshot_schema(),
+            Action::Export => self.run_command(crate::app::commands::Command::ExportMenu),
+            Action::Redraw => self.for_terminal.redraw = true,
             // (`can` dims it in menus; a key of its own comes straight here.)
             Action::CompareSnapshot => {
                 let saved = self.snapshots();
