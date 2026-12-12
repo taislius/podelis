@@ -29,7 +29,7 @@ fn items(app: &App) -> String {
 fn the_results_menu_over_rows() {
     let (mut app, _dir) = query_app();
     app.focus = Focus::Results;
-    app.handle_key(key(KeyCode::Char('m')));
+    app.open_pane_menu_for_tests();
     assert_snapshot!(items(&app));
 }
 
@@ -238,7 +238,7 @@ fn the_results_menu_without_rows() {
     let (mut app, _dir) = query_app();
     app.focus = Focus::Results;
     app.handle_key(key(KeyCode::Char('3')));
-    app.handle_key(key(KeyCode::Char('m')));
+    app.open_pane_menu_for_tests();
     assert_snapshot!(items(&app));
 }
 
@@ -246,7 +246,7 @@ fn the_results_menu_without_rows() {
 fn the_editor_menu() {
     let (mut app, _dir) = query_app();
     app.focus = Focus::Editor;
-    app.handle_key(KeyEvent::new(KeyCode::F(10), KeyModifiers::NONE));
+    app.open_pane_menu_for_tests();
     assert_snapshot!(items(&app));
 }
 
@@ -254,7 +254,7 @@ fn the_editor_menu() {
 fn the_navigator_menu() {
     let (mut app, _dir) = query_app();
     app.focus = Focus::Schema;
-    app.handle_key(key(KeyCode::Char('m')));
+    app.open_pane_menu_for_tests();
     assert_snapshot!(items(&app));
 }
 
@@ -263,7 +263,7 @@ fn a_long_menu_scrolls_on_a_small_terminal() {
     use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
     let (mut app, _dir) = query_app();
     app.focus = Focus::Results;
-    app.handle_key(key(KeyCode::Char('m')));
+    app.open_pane_menu_for_tests();
     let last = app.popups.menu.as_ref().unwrap().items.last().unwrap().label.clone();
     let screen = render(&mut app, 80, 16);
     assert!(!screen.contains(&last), "{screen}");
@@ -290,7 +290,7 @@ fn a_long_menu_scrolls_on_a_small_terminal() {
 fn a_menu_fits_a_small_terminal_without_its_separators() {
     let (mut app, _dir) = query_app();
     app.focus = Focus::Results;
-    app.handle_key(key(KeyCode::Char('m')));
+    app.open_pane_menu_for_tests();
     let last = app.popups.menu.as_ref().unwrap().items.last().unwrap().label.clone();
     let screen = render(&mut app, 80, 24);
     assert!(screen.contains(&last) && screen.contains("Show the full value"), "{screen}");
@@ -300,7 +300,7 @@ fn a_menu_fits_a_small_terminal_without_its_separators() {
 fn a_dimmed_item_says_why_and_a_menu_item_does_what_its_key_does() {
     let (mut app, _dir) = query_app();
     app.focus = Focus::Results;
-    app.handle_key(key(KeyCode::Char('m')));
+    app.open_pane_menu_for_tests();
     let menu = app.popups.menu.as_ref().unwrap();
     assert!(menu.items.iter().any(|i| i.label == "Other results…" && i.dimmed));
     let at = menu.items.iter().position(|i| i.label == "Other results…").unwrap();
@@ -363,7 +363,7 @@ fn every_command_has_a_key() {
 fn every_menu_item_shows_its_key() {
     let (mut app, _dir) = query_app();
     let check = |app: &mut App, what: &str| {
-        app.handle_key(key(KeyCode::F(10)));
+        app.open_pane_menu_for_tests();
         let menu = app.popups.menu.take().expect("a menu");
         let bare: Vec<&str> = menu.items.iter().filter(|i| i.keys.is_empty()).map(|i| i.label.as_str()).collect();
         assert!(bare.is_empty(), "{what}: no key shown for {bare:?}");
@@ -386,64 +386,6 @@ fn every_menu_item_shows_its_key() {
     }
 }
 
-/// A menu opened by a key opens in the focused pane, by what it acts on:
-/// never at a place left from a pane drawn otherwise before (the results
-/// without rows, once at the screen's corner in the navigator).
-#[test]
-fn a_menu_by_its_key_opens_in_its_pane() {
-    let (mut app, _dir) = query_app();
-    let inside = |r: ratatui::layout::Rect, (x, y): (u16, u16)| x >= r.x && x < r.right() && y >= r.y && y < r.bottom();
-    for (focus, tab) in [(Focus::Results, '2'), (Focus::Results, '1'), (Focus::Editor, '1'), (Focus::Schema, '1')] {
-        app.focus = Focus::Results;
-        app.handle_key(key(KeyCode::Char(tab)));
-        app.focus = focus;
-        render(&mut app, 90, 30);
-        app.handle_key(key(KeyCode::F(10)));
-        let at = app.popups.menu.take().expect("a menu").at;
-        let pane = match focus {
-            Focus::Results => app.hits.results,
-            Focus::Editor => app.hits.editor,
-            Focus::Schema => app.hits.schema.expect("drawn"),
-        };
-        assert!(inside(pane, at), "{focus:?} {tab}: {at:?} not in {pane:?}");
-    }
-    // Rows one record a few lines (`X`): at the pane's top, not by a row's
-    // number taken for a line.
-    app.focus = Focus::Results;
-    app.handle_key(key(KeyCode::Char('1')));
-    app.tab.grid.vertical = true;
-    render(&mut app, 90, 30);
-    app.handle_key(key(KeyCode::F(10)));
-    let at = app.popups.menu.take().expect("a menu").at;
-    assert_eq!(at, (app.hits.results.x + 2, app.hits.results.y + 2));
-    app.tab.grid.vertical = false;
-    // The navigator hidden: no tree from before, the editor's place.
-    app.panes.schema_visible = false;
-    render(&mut app, 90, 30);
-    app.focus = Focus::Schema;
-    app.handle_key(key(KeyCode::F(10)));
-    let at = app.popups.menu.take().expect("a menu").at;
-    assert!(inside(app.hits.editor, at), "{at:?}");
-    app.panes.schema_visible = true;
-    // The editor's: under its cursor.
-    app.focus = Focus::Editor;
-    app.tab.editor.set_text("select 1\nfrom t");
-    render(&mut app, 90, 30);
-    app.handle_key(key(KeyCode::F(10)));
-    let at = app.popups.menu.take().expect("a menu").at;
-    let text = app.hits.editor_text;
-    assert_eq!(at.1, text.y + 2, "the line under the cursor's");
-    // The cursor on the pane's last line: on that line, inside the pane.
-    let long: Vec<String> = (1..=200).map(|i| format!("select {i};")).collect();
-    app.tab.editor.set_text(&long.join("\n"));
-    render(&mut app, 90, 30);
-    let text = app.hits.editor_text;
-    assert!(app.tab.editor.cursor_row - app.tab.editor.scroll_row == usize::from(text.height) - 1, "on the last line");
-    app.handle_key(key(KeyCode::F(10)));
-    let at = app.popups.menu.take().expect("a menu").at;
-    assert_eq!(at.1, text.bottom() - 1, "not past the pane");
-}
-
 /// The navigator has its own menu before its tables are there too (what
 /// needs them dimmed), not the editor's.
 #[test]
@@ -451,7 +393,7 @@ fn the_navigator_has_its_menu_without_its_tables() {
     let (mut app, _dir) = query_app();
     app.connection.schema = None;
     app.focus = Focus::Schema;
-    app.handle_key(key(KeyCode::F(10)));
+    app.open_pane_menu_for_tests();
     let menu = app.popups.menu.take().expect("a menu");
     assert_eq!(menu.title, t!("menu.navigator_title"));
 }
@@ -492,7 +434,7 @@ fn the_plans_table_has_its_own_menu() {
     let (mut app, _dir) = query_app();
     app.focus = Focus::Results;
     app.tab.plan_swapped = true;
-    app.handle_key(key(KeyCode::Char('m')));
+    app.open_pane_menu_for_tests();
     assert_snapshot!(items(&app));
     app.handle_key(key(KeyCode::Esc));
     // What changes data doesn't run over it.
@@ -584,8 +526,10 @@ fn a_groups_m_is_the_panes_menu() {
     app.handle_key(ctrl_k());
     app.handle_key(key(KeyCode::Char('y')));
     app.handle_key(key(KeyCode::Char('m')));
-    assert!(app.popups.palette.is_none());
-    assert_eq!(app.popups.menu.as_ref().unwrap().title, "RESULTS");
+    // The window, on the pane's tab.
+    let palette = app.popups.palette.as_ref().expect("the window");
+    assert!(palette.menu_shown() && palette.group().is_none());
+    assert_eq!(palette.win.tab, crate::app::query_screen::window::WinTab::Results);
 }
 
 #[test]
@@ -622,7 +566,7 @@ fn filtering_from_the_palette_takes_the_keys_there() {
 fn all_commands_opens_the_list_at_once() {
     let (mut app, _dir) = query_app();
     app.focus = Focus::Editor;
-    app.handle_key(KeyEvent::new(KeyCode::F(10), KeyModifiers::NONE));
+    app.open_pane_menu_for_tests();
     let menu = app.popups.menu.as_mut().unwrap();
     let at = menu.items.iter().position(|i| i.label == "All commands…").unwrap();
     assert_eq!(menu.items[at].keys, "Ctrl+K /");
@@ -635,13 +579,13 @@ fn all_commands_opens_the_list_at_once() {
 fn copy_applies_to_the_line_as_ctrl_c_does_cut_doesnt() {
     let (mut app, _dir) = query_app();
     app.focus = Focus::Editor;
-    app.handle_key(KeyEvent::new(KeyCode::F(10), KeyModifiers::NONE));
+    app.open_pane_menu_for_tests();
     let items = &app.popups.menu.as_ref().unwrap().items;
     assert!(!items[0].dimmed && items[1].dimmed);
     app.handle_key(key(KeyCode::Esc));
     // A blank line: nothing to copy.
     app.tab.editor.set_text("");
-    app.handle_key(KeyEvent::new(KeyCode::F(10), KeyModifiers::NONE));
+    app.open_pane_menu_for_tests();
     assert!(app.popups.menu.as_ref().unwrap().items[0].dimmed);
 }
 
@@ -656,7 +600,7 @@ fn compare_is_dimmed_with_no_other_connection() {
 fn space_in_a_menu_is_the_item_marked_space() {
     let (mut app, _dir) = query_app();
     app.focus = Focus::Results;
-    app.handle_key(key(KeyCode::Char('m')));
+    app.open_pane_menu_for_tests();
     app.handle_key(key(KeyCode::Char(' ')));
     assert!(app.popups.menu.is_none());
     assert_eq!(app.tab.grid.marked.len(), 1);
@@ -682,7 +626,7 @@ fn what_cant_change_data_is_dimmed_on_a_read_only_connection() {
     let (mut app, _dir) = query_app();
     app.focus = Focus::Results;
     app.connection.mode = ConnectionMode::ReadOnly;
-    app.handle_key(key(KeyCode::Char('m')));
+    app.open_pane_menu_for_tests();
     let menu = app.popups.menu.as_ref().unwrap();
     for label in ["Edit this cell", "Add a row", "Delete the marked rows…"] {
         assert!(menu.items.iter().any(|i| i.label == label && i.dimmed), "{label}");
@@ -704,7 +648,7 @@ fn ctrl_and_alt_arent_a_panes_plain_letter() {
     assert!(app.popups.export_form.is_some());
     app.handle_key(key(KeyCode::Esc));
     // In a menu too: Alt+C isn't its `C`.
-    app.handle_key(key(KeyCode::Char('m')));
+    app.open_pane_menu_for_tests();
     app.handle_key(KeyEvent::new(KeyCode::Char('C'), KeyModifiers::ALT));
     assert_eq!(app.popups.menu.as_ref().map(|m| m.title), Some(t!("menu.results_title")));
 }
@@ -909,7 +853,7 @@ fn the_wheel_moves_a_menu_and_the_keys() {
     let (mut app, _dir) = query_app();
     let wheel = |kind| MouseEvent { kind, column: 5, row: 5, modifiers: KeyModifiers::NONE };
     app.focus = Focus::Results;
-    app.handle_key(key(KeyCode::Char('m')));
+    app.open_pane_menu_for_tests();
     let last = app.popups.menu.as_ref().unwrap().items.len() - 1;
     app.handle_mouse(wheel(MouseEventKind::ScrollUp));
     assert_eq!(app.popups.menu.as_ref().unwrap().selected, 0, "stops at the top");

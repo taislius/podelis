@@ -208,7 +208,7 @@ fn ctrl_k_menu_shows_its_letters_by_group() {
     let screen = render(&mut app, 90, 30);
     assert!(screen.contains("TRANSACTION") && screen.contains("z  zoom"), "{screen}");
     // The pane's own keys are in its menu, not here.
-    assert!(!screen.contains("REFRESH") && screen.contains("m  this pane's menu"), "{screen}");
+    assert!(!screen.contains("REFRESH") && screen.contains("m  this pane's tab"), "{screen}");
     // The editor's own keys are there from everywhere, dimmed, in their place.
     assert!(screen.contains("format SQL") && screen.contains("rename tab"), "{screen}");
     assert_snapshot!(screen);

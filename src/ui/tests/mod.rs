@@ -38,6 +38,7 @@ mod navigator;
 mod plans;
 mod results;
 mod screens;
+mod window;
 
 pub(super) fn render(app: &mut App, width: u16, height: u16) -> String {
     let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();

@@ -301,7 +301,7 @@ fn owned<'a>(hints: &[(&str, &'a str)]) -> Vec<(String, &'a str)> {
     hints.iter().map(|(k, l)| ((*k).to_string(), *l)).collect()
 }
 
-/// The pane's menu (what right-click opens): its key on the query screen.
+/// Ctrl+K's window, on the pane's tab: its key on the query screen.
 /// Not while a plain `m` would type into a filter or cell being edited.
 fn menu_chip(app: &App) -> Option<Vec<Span<'static>>> {
     let key = match app.focus {

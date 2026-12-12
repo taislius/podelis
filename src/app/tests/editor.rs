@@ -396,7 +396,7 @@ async fn menus_offer_what_each_pane_can_do() {
     let (mut app, _dir) = connected_app(ConnectionMode::Normal).await;
     run_sql(&mut app, "select 1 as a, 'x' as b union all select 2, 'y'").await;
     app.focus = Focus::Results;
-    app.handle_key(key(KeyCode::Char('m')));
+    app.open_pane_menu_for_tests();
     let menu = app.popups.menu.as_ref().expect("results menu");
     assert_eq!(menu.title, "RESULTS");
     assert!(menu.items.iter().any(|i| i.label == "Copy the rows as…" && i.keys == "C"));
@@ -406,7 +406,7 @@ async fn menus_offer_what_each_pane_can_do() {
     assert_eq!(app.take_clipboard().as_deref(), Some("1\tx"));
     // Esc closes; the editor menu lists actions with their keys.
     app.focus = Focus::Editor;
-    app.handle_key(KeyEvent::new(KeyCode::F(10), KeyModifiers::SHIFT));
+    app.open_pane_menu_for_tests();
     let menu = app.popups.menu.as_ref().unwrap();
     let labels: Vec<_> = menu.items.iter().map(|i| (i.label.as_str(), i.keys.as_str(), i.dimmed)).collect();
     assert_eq!(menu.title, "EDITOR");
@@ -423,7 +423,7 @@ async fn menus_offer_what_each_pane_can_do() {
     assert!(app.popups.menu.is_none());
     // With a selection, Copy and Cut apply; Copy copies it.
     app.handle_key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::CONTROL));
-    app.handle_key(KeyEvent::new(KeyCode::F(10), KeyModifiers::SHIFT));
+    app.open_pane_menu_for_tests();
     let labels: Vec<_> = app.popups.menu.as_ref().unwrap().items.iter().map(|i| i.label.as_str()).collect();
     assert_eq!(labels[..3], ["Copy", "Cut", "Paste"]);
     app.handle_key(key(KeyCode::Enter));
@@ -431,7 +431,7 @@ async fn menus_offer_what_each_pane_can_do() {
     // The results pane without rows on show has its own menu, not the editor's.
     app.focus = Focus::Results;
     app.handle_key(key(KeyCode::Char('2')));
-    app.handle_key(key(KeyCode::Char('m')));
+    app.open_pane_menu_for_tests();
     let menu = app.popups.menu.as_ref().unwrap();
     assert_eq!((menu.title, menu.items[0].label.as_str()), ("RESULTS", "Show the rows"));
 }

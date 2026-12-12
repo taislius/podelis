@@ -479,7 +479,7 @@ impl App {
             Action::Activity => self.open_activity(),
             Action::ExplainAnalyze => self.explain_analyze_current(),
             Action::InsertSnippet => self.open_snippets(),
-            Action::Menu => self.open_menu(None),
+            Action::Menu => self.open_window(),
             Action::Zoom => self.toggle_zoom(),
             Action::ZoomStatement => self.toggle_statement_zoom(),
             Action::TabList => self.open_tab_list(),

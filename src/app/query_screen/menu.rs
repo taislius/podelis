@@ -1,6 +1,6 @@
-//! Pop-up menus: right-click a pane, or press `m` (results, schema) or
-//! Shift+F10 / F10 (anywhere), to see what you can do there, each with its
-//! key. Each menu is data: groups of commands. What doesn't apply stays in
+//! Pop-up menus: right-click a pane (or its `menu ▾`) to see what you can
+//! do there, each with its key. (`m`, F10 and Ctrl+K m open Ctrl+K's window
+//! on the pane's tab: `window`.) Each menu is data: groups of commands. What doesn't apply stays in
 //! its place, dimmed, and says why when chosen; destructive items are last,
 //! apart.
 
@@ -147,43 +147,16 @@ impl App {
         self.popups.menu = Some(Menu { title, items, gaps, selected: 0, scroll: 0, at });
     }
 
-    /// Where a menu opened by a key goes: below what it acts on (the
-    /// editor's cursor, the navigator's item, the selected row), in the
-    /// focused pane; else at the top of that pane's inside. (A pane's
-    /// parts not drawn now are empty: never taken for where it is.)
+    /// Where a menu goes with no click to open at: the top of the focused
+    /// pane's inside (by the editor where that pane isn't drawn). A key
+    /// opens Ctrl+K's window instead; only a click places a menu.
     fn menu_anchor(&self) -> (u16, u16) {
-        let below = |area: ratatui::layout::Rect, row: Option<usize>| {
-            let row = row.filter(|r| *r < usize::from(area.height)).unwrap_or(0);
-            (area.x + 2, (area.y + row as u16 + 1).min(area.bottom().saturating_sub(1)))
+        let pane = match self.focus {
+            Focus::Editor => self.hits.editor,
+            Focus::Schema => self.hits.schema.unwrap_or(self.hits.editor),
+            Focus::Results => self.hits.results,
         };
-        let pane_top = |pane: ratatui::layout::Rect| (pane.x + 2, pane.y + 2);
-        match self.focus {
-            Focus::Editor if !self.hits.editor_text.is_empty() => {
-                let area = self.hits.editor_text;
-                let editor = &self.tab.editor;
-                if !editor.cursor_in_view(usize::from(area.height)) {
-                    return below(area, None);
-                }
-                let col = editor.cursor_display_col().saturating_sub(editor.scroll_col);
-                let x = area.x + (col.min(usize::from(area.width.saturating_sub(1)))) as u16;
-                (x, (area.y + (editor.cursor_row - editor.scroll_row) as u16 + 1).min(area.bottom().saturating_sub(1)))
-            }
-            Focus::Editor => pane_top(self.hits.editor),
-            Focus::Schema if !self.hits.schema_list.is_empty() => {
-                let row = self.connection.schema.as_ref().and_then(|p| p.selected.checked_sub(self.hits.schema_offset));
-                below(self.hits.schema_list, row)
-            }
-            // The navigator not drawn (hidden, too narrow): by the editor.
-            Focus::Schema => pane_top(self.hits.schema.unwrap_or(self.hits.editor)),
-            // A row a screen line (not a record of several, as `X` shows).
-            Focus::Results
-                if !self.hits.result_rows.is_empty() && self.here() == Here::Rows && !self.tab.grid.vertical =>
-            {
-                let row = self.tab.grid.table_state.selected().and_then(|s| s.checked_sub(self.tab.grid.row_offset));
-                below(self.hits.result_rows, row)
-            }
-            Focus::Results => pane_top(self.hits.results),
-        }
+        (pane.x + 2, pane.y + 2)
     }
 
     /// The focused pane's menu, at `at` (a click) or next to the pane.
@@ -202,6 +175,12 @@ impl App {
             _ => &[],
         };
         self.show_menu(title, groups.iter().chain(last).map(|group| group.iter().copied()), at);
+    }
+
+    /// The focused pane's menu, as a right-click there opens it.
+    #[cfg(test)]
+    pub fn open_pane_menu_for_tests(&mut self) {
+        self.open_menu(None);
     }
 
     /// The formats the marked rows (or those shown) can go `to`: the

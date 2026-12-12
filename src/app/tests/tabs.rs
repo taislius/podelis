@@ -783,7 +783,7 @@ fn a_command_reached_without_its_key_says_it_and_comes_first_next_time() {
     let (mut app, _dir) = test_app();
     app.screen = Screen::Query;
     app.focus = Focus::Editor;
-    app.handle_key(KeyEvent::new(KeyCode::F(10), KeyModifiers::NONE));
+    app.open_pane_menu_for_tests();
     let menu = app.popups.menu.as_ref().expect("the editor's menu");
     let at = menu.items.iter().position(|i| i.command == Command::Action(Action::Format)).unwrap();
     app.popups.menu.as_mut().unwrap().selected = at;
@@ -865,7 +865,7 @@ fn a_refused_menu_key_isnt_kept() {
     let (mut app, _dir) = test_app();
     app.screen = Screen::Query;
     app.focus = Focus::Results;
-    app.handle_key(KeyEvent::new(KeyCode::Char('m'), KeyModifiers::NONE));
+    app.open_pane_menu_for_tests();
     assert!(app.popups.menu.is_some(), "the results' menu");
     app.handle_key(KeyEvent::new(KeyCode::Char('w'), KeyModifiers::NONE));
     assert!(!app.ran_lately(Command::GoToStatement), "nothing ran here: refused");

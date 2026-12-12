@@ -47,6 +47,8 @@ pub struct Palette {
     /// A list to pick from (a connection, a snapshot, an interval): only
     /// its kind of entry, not the command that opened it nor other kinds.
     picks: Option<fn(Command) -> bool>,
+    /// The window's tab and selection, once it's shown.
+    pub win: super::window::WinState,
 }
 
 impl Palette {
@@ -59,6 +61,7 @@ impl Palette {
             anchor: None,
             snapshots,
             picks: None,
+            win: super::window::WinState::default(),
         }
     }
 
@@ -529,6 +532,9 @@ impl App {
 
     /// A key in the menu of letters: run its action, or start searching.
     fn handle_leader_key(&mut self, key: KeyEvent, ctrl: bool) {
+        if !ctrl && self.handle_window_key(key) {
+            return;
+        }
         let again = self.keymap.action(key) == Some(Action::Palette);
         let Some(palette) = &mut self.popups.palette else { return };
         let group = palette.group();
@@ -582,6 +588,7 @@ impl App {
             LeaderStep::Group => {
                 // Its menu after the same pause, or at once with the letters' up.
                 palette.mode = PaletteMode::Leader { menu: palette.menu_shown(), group: Some(c) };
+                palette.win.sub_selected = 0;
                 palette.opened = Instant::now();
                 if !palette.menu_shown() {
                     let key = self.keymap.short_label(Action::Palette);
@@ -610,16 +617,14 @@ impl App {
             return;
         }
         match c {
-            'm' => {
-                self.popups.palette = None;
-                self.open_menu(None);
-            }
+            'm' => self.open_window(),
             '?' if palette.menu_shown() => {
                 self.popups.palette = None;
                 self.help.visible = true;
             }
             _ => {
                 palette.mode = PaletteMode::Leader { menu: true, group: Some(group) };
+                palette.win.sub_selected = 0;
                 self.notes.status.clear();
             }
         }

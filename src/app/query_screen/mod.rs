@@ -31,6 +31,7 @@ mod run;
 pub(in crate::app) mod sandbox;
 pub mod tabs;
 pub mod watch;
+pub mod window;
 
 pub use results::export::{Dest, Format};
 pub use run::{Run, RunPurpose};

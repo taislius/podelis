@@ -92,12 +92,10 @@ fn leader_group_name(letter: char) -> &'static str {
 
 /// Ctrl+K's menu: its letters by group (those not at hand here dimmed: they
 /// say why instead), the open tabs by number.
-pub(super) fn draw_which_key(f: &mut Frame, app: &App, area: Rect) {
+fn which_key_lines(app: &App, inner: usize) -> Vec<Line<'static>> {
     use crate::app::commands::{ACTION_GROUPS, Group};
     use crate::config::keys::Action;
     let t = theme();
-    let width = fit(84, 30, area.width);
-    let inner = usize::from(width.saturating_sub(2));
     let col = inner / 2;
     let dimmed = |a: Action| {
         (app.focus == Focus::Schema && a == Action::TxMode)
@@ -188,13 +186,146 @@ pub(super) fn draw_which_key(f: &mut Frame, app: &App, area: Rect) {
     }
     let help = if group_open.is_some() { t!("menu.group_help") } else { t!("menu.search") };
     lines.push(Line::from(Span::styled(format!(" {help}"), dim())));
+    lines
+}
 
+/// The tabs along the window's top, the shown one marked; when they don't
+/// all fit, the others are shortened.
+fn window_tab_row(shown: crate::app::query_screen::window::WinTab, inner: usize) -> Line<'static> {
+    use crate::app::query_screen::window::WinTab;
+    let t = theme();
+    let titles: Vec<(WinTab, &str)> = WinTab::ALL.iter().map(|tab| (*tab, tab.title())).collect();
+    let full: usize = titles.iter().map(|(_, title)| title.chars().count() + 2).sum::<usize>() + 1;
+    let others = titles.len().saturating_sub(1);
+    let shown_w = titles.iter().find(|(tab, _)| *tab == shown).map_or(0, |(_, title)| title.chars().count() + 2);
+    // Too wide: each other tab gets an even share (at least 3 letters).
+    let share = if full > inner && others > 0 {
+        (inner.saturating_sub(shown_w + 1) / others).saturating_sub(2).max(3)
+    } else {
+        usize::MAX
+    };
+    let mut spans = vec![Span::raw(" ")];
+    for (tab, title) in titles {
+        if tab == shown {
+            spans.push(Span::styled(format!(" {title} "), bold(t.on_accent).bg(t.accent)));
+        } else {
+            spans.push(Span::styled(format!(" {} ", truncate(title, share)), muted()));
+        }
+    }
+    Line::from(spans)
+}
+
+/// One item's line: its Ctrl+K letter, its words, its other key.
+fn window_item_line(
+    item: &crate::app::query_screen::window::WinItem,
+    width: usize,
+    letter_w: usize,
+    selected: bool,
+) -> Line<'static> {
+    let t = theme();
+    let bg = |style: Style| if selected { style.bg(t.active) } else { style };
+    let (letter_style, label_style, key_style) = match (item.dimmed, selected) {
+        (true, _) => (dim(), dim(), dim()),
+        (false, true) => (bold(t.accent), bold(t.text_bright), muted()),
+        (false, false) => (bold(t.accent), fg(t.text), muted()),
+    };
+    let letter = format!(" {:<letter_w$} ", item.letter);
+    let keys_w = item.keys.chars().count();
+    let label = truncate(&item.label, width.saturating_sub(letter.chars().count() + keys_w + 3));
+    let pad = width.saturating_sub(letter.chars().count() + label.chars().count() + keys_w + 1);
+    Line::from(vec![
+        Span::styled(letter, bg(letter_style)),
+        Span::styled(format!("{label}{}", " ".repeat(pad)), bg(label_style)),
+        Span::styled(format!("{} ", item.keys), bg(key_style)),
+    ])
+}
+
+/// Ctrl+K's window: the tabs, then the shown one (Keys: every letter; the
+/// others: their groups), what the selected item does, and an open group's
+/// letters beside it.
+fn draw_window(f: &mut Frame, app: &App, area: Rect) {
+    use crate::app::query_screen::window::{Row, WinTab};
+    use crate::config::keys::Action;
+    let t = theme();
+    let Some(palette) = &app.popups.palette else { return };
+    let win = palette.win;
+    let group_open = palette.group();
+    let width = fit(84, 30, area.width);
+    let inner = usize::from(width.saturating_sub(2));
+    let mut lines = vec![window_tab_row(win.tab, inner), Line::default()];
+    let mut item_rows: Vec<(usize, usize)> = Vec::new();
+    // Not all in sight: where the selection is, in the title.
+    let mut place = String::new();
+    let room = usize::from(area.height.saturating_sub(4)).max(3);
+    if win.tab == WinTab::Keys {
+        lines.extend(which_key_lines(app, inner));
+    } else {
+        let (rows, items) = app.win_layout(win.tab);
+        let letter_w = items.iter().map(|i| i.letter.chars().count()).max().unwrap_or(0).max(2) + 1;
+        let at = rows.iter().position(|r| matches!(r, Row::Item(i) if *i == win.selected)).unwrap_or(0);
+        // The body's own room: the tab row, the hint and the help under it.
+        let body = room.saturating_sub(5).max(1);
+        let first = at.saturating_sub(body.saturating_sub(1));
+        if rows.len() > body {
+            place = format!("  {}/{}", win.selected + 1, items.len());
+        }
+        for row in rows.iter().skip(first).take(body) {
+            lines.push(match row {
+                Row::Heading(title) => Line::from(Span::styled(format!(" {title}"), dim())),
+                Row::Gap => Line::default(),
+                Row::Item(i) => {
+                    item_rows.push((lines.len(), *i));
+                    window_item_line(&items[*i], inner, letter_w, *i == win.selected && group_open.is_none())
+                }
+            });
+        }
+        let hint = match group_open {
+            Some(g) => app.group_items(g).get(win.sub_selected).map(|i| i.hint.clone()),
+            None => items.get(win.selected).map(|i| i.hint.clone()),
+        };
+        lines.push(Line::default());
+        lines.push(Line::from(Span::styled(
+            format!(" {}", truncate(&hint.unwrap_or_default(), inner.saturating_sub(2))),
+            fg(t.text),
+        )));
+        let help = if group_open.is_some() { t!("window.group_help") } else { t!("window.help") };
+        lines.push(Line::from(Span::styled(format!(" {}", truncate(help, inner.saturating_sub(2))), dim())));
+    }
     let height = (lines.len() as u16 + 2).min(area.height);
     let rect = Rect { y: area.y + area.height.saturating_sub(height).min(2), ..centered_box(area, width, height) };
     f.render_widget(Clear, rect);
     let leader = app.keymap.first_label(Action::Palette).to_uppercase();
-    let title = group_open.map_or(leader.clone(), |c| format!("{leader} {}", c.to_uppercase()));
+    let title = group_open.map_or(leader.clone(), |c| format!("{leader} {}", c.to_uppercase())) + &place;
     f.render_widget(Paragraph::new(lines).block(popup(&title, t.accent)), rect);
+    // An open group's letters beside the item that opened it.
+    if let (Some(g), true) = (group_open, win.tab != WinTab::Keys) {
+        let items = app.group_items(g);
+        let widest = items.iter().map(|i| i.label.chars().count() + i.keys.chars().count()).max().unwrap_or(0);
+        let sub_w = (widest + 10).min(60).min(usize::from(area.width)) as u16;
+        let sub_h = (items.len() as u16 + 2).min(area.height);
+        let row = item_rows.iter().find(|(_, i)| {
+            app.win_items(win.tab)
+                .get(*i)
+                .is_some_and(|it| it.entry == crate::app::query_screen::window::Entry::Group(g))
+        });
+        let y = row.map_or(rect.y + 3, |(line, _)| rect.y + 1 + *line as u16);
+        let sub = Rect {
+            // Over the window's right edge, as a submenu hangs off its item.
+            x: rect.right().saturating_sub(6).min(area.right().saturating_sub(sub_w)),
+            y: y.min(area.bottom().saturating_sub(sub_h)),
+            width: sub_w,
+            height: sub_h,
+        };
+        let sub_inner = usize::from(sub_w.saturating_sub(2));
+        let sub_lines: Vec<Line> = items
+            .iter()
+            .enumerate()
+            .map(|(i, item)| window_item_line(item, sub_inner, 2, i == win.sub_selected))
+            .collect();
+        f.render_widget(Clear, sub);
+        let name = crate::app::query_screen::window::group_name(g);
+        f.render_widget(Paragraph::new(sub_lines).block(popup(name, t.accent)), sub);
+    }
 }
 
 /// The list's title: what it lists.
@@ -244,7 +375,7 @@ pub(super) fn draw_palette(f: &mut Frame, app: &App, area: Rect) {
     if !palette.searching() {
         // Until the menu is due, only the status bar says Ctrl+K is waiting.
         if palette.menu_shown() {
-            draw_which_key(f, app, area);
+            draw_window(f, app, area);
         }
         return;
     }

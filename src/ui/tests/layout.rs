@@ -211,7 +211,7 @@ fn clicking_the_project_in_the_top_bar_switches_project() {
     assert!(screen.lines().next().unwrap().contains("project:  shop "), "{screen}");
     // The editor's menu is about the editor: no project switching there.
     app.focus = Focus::Editor;
-    app.handle_key(KeyEvent::new(KeyCode::F(10), KeyModifiers::NONE));
+    app.open_pane_menu_for_tests();
     assert!(app.popups.menu.as_ref().is_some_and(|m| m.items.iter().all(|i| !i.label.contains("project"))));
     app.popups.menu = None;
     let r = app.hits.project;
