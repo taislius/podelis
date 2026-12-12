@@ -4,6 +4,10 @@
 
 ## The command menu
 
+On a Mac it's **Control**+K: Cmd+K is the terminal's own *Clear*, which
+Podėlis never sees. If the screen was cleared (or something wrote over it),
+**`Ctrl+L`** draws it all again, on every screen.
+
 Most actions are behind one key: **`Ctrl+K`** (or `Space` in the schema
 pane and vim's Normal mode; Space twice with `leader_double_space`), then a
 letter — `Ctrl+K x r` switches to rollback-only. If you pause
@@ -55,6 +59,7 @@ before groups: `Ctrl+K s s`, `Ctrl+K y y`.
 | `p` | Projects and connections: see [Projects and connections](connections.md) |
 | `P` / `O` | The top bar's lists, as a click on them opens them: the projects to switch to / the project's connections, for this tab |
 | `W` | Watch: run the query again every few seconds (the intervals to pick); while watching, stops |
+| `E` | Export the rows: the export form (to a file or the clipboard), from any pane, as `E` in the results |
 | `C`, then `c` / `r` / `s` / `o` | Compare: the schema / the query's rows with another connection; save a schema snapshot / compare with one saved |
 | `y`, then `a` | What AI agents ran through `podelis mcp` (also a click on the agents note in the status bar) |
 | `s`, then `s` / `i` / `h` | The server: its sessions / connection info / connection heartbeat on or off |

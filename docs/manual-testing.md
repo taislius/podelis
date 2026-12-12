@@ -481,6 +481,9 @@ Run the basics (connect, run, scroll, a popup, the mouse, copying with
 - [ ] MESSAGES: `↑` selects the newest message, `Enter` shows it whole
   (`y` there copies it), `y` / `Ctrl+C` copy it, `Y` copies all; a click
   selects one, a double click opens it.
+- [ ] macOS Terminal: Cmd+K clears the screen; `Ctrl+L` draws it all again
+  (on the query screen, the projects and connections screens, over a
+  window). `Ctrl+K E` from the editor opens the export form.
 - [ ] Ctrl+K's window: `F10` in the editor opens it on Query, in the
   results on Results, in the navigator on Schema, always in the same place.
   `←` `→` / `Tab` change tabs; `↑` `↓` move, `Enter` runs (its key said once
