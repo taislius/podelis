@@ -481,7 +481,15 @@ Run the basics (connect, run, scroll, a popup, the mouse, copying with
 - [ ] MESSAGES: `↑` selects the newest message, `Enter` shows it whole
   (`y` there copies it), `y` / `Ctrl+C` copy it, `Y` copies all; a click
   selects one, a double click opens it.
-- [ ] Menus: in each pane `m` (`F10` in the editor) lists groups with
+- [ ] Ctrl+K's window: `F10` in the editor opens it on Query, in the
+  results on Results, in the navigator on Schema, always in the same place.
+  `←` `→` / `Tab` change tabs; `↑` `↓` move, `Enter` runs (its key said once
+  in the status bar); a dimmed item says why under the list and stays. A
+  letter runs its Ctrl+K command (`n` in the Results tab toggles the
+  navigator, not a results key). `y ►` in Query opens AI beside it; `←`
+  closes. At 80×24 a long tab scrolls and its title says where you are.
+  Lithuanian: the tabs fit.
+- [ ] Menus: a right-click in each pane lists groups with
   separators, Delete last and apart; an item's key works in it, `Space` too;
   a dimmed item says why when chosen. On a read-only connection Edit, Add
   and Delete are dimmed. At 80×24 the longest menu still shows every item

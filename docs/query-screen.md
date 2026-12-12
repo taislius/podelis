@@ -7,12 +7,29 @@
 Most actions are behind one key: **`Ctrl+K`** (or `Space` in the schema
 pane and vim's Normal mode; Space twice with `leader_double_space`), then a
 letter — `Ctrl+K x r` switches to rollback-only. If you pause
-after `Ctrl+K`, a menu shows the letters by group; what's not at hand in
-this pane is dimmed and says why when pressed: the editor's own (saving
-the statement, the next warning, AI explain…) work while the editor has
-the keys. `/` or `Enter` searches every command
-by name, the panes' too. `F1` (or `?` outside the editor) shows every
-key; `m` is the focused pane's menu.
+after `Ctrl+K`, its window shows: **Keys**, the letters by group (what's
+not at hand in this pane is dimmed and says why when pressed: the editor's
+own — saving the statement, the next warning, AI explain… — work while the
+editor has the keys), then one tab per kind of work: **Query, Edit,
+Results, Schema, Tabs, Connection, View** (`←` `→` or `Tab`). `/` or
+`Enter` searches every command by name, the panes' too. `F1` (or `?`
+outside the editor) shows every key; `Ctrl+K m`, `F10`, `Shift+F10` (and
+`m` in the results and navigator) open the window at once, on the focused
+pane's tab.
+
+**The window is the menu.** Each tab lists its commands in named groups,
+the ones run lately first; each shows its Ctrl+K letter on the left and
+its other key (an F-key, a chord, the pane's own letter) on the right.
+Inside the window **a letter is its Ctrl+K letter and nothing else**, so
+`Ctrl+K f` formats whether typed quickly or picked from the menu; a
+command without a letter (Run is `F5`, the results' `s` sorts there) is
+picked with `↑` `↓` and `Enter`, and its key is said once, to learn it.
+Groups show `►`: their letter, `→` or `Enter` opens them beside the menu,
+`←` or `Backspace` closes. What doesn't apply stays in its place, dimmed,
+and the line under the list says why (otherwise what the selected command
+does). Typed quickly, `Ctrl+K` and letters run without the window, as
+always; nothing about the keys changed. A right-click still opens the
+pane's own menu at the pointer: the only menu that isn't in one place.
 
 A letter can open a group: `Ctrl+K s` for the server, `Ctrl+K y` for AI, then
 another letter. The group's menu shows after the same pause, or with `?`;
@@ -31,7 +48,7 @@ before groups: `Ctrl+K s s`, `Ctrl+K y y`.
 | `z` | Zoom the focused pane to the whole screen; again or `Esc` returns (a zoom goes before a running query or watch mode: the next `Esc` stops that, as the status bar then says). Tab still moves between panes (also `z` in results/schema, or double-click a pane's title) |
 | `v` | Select the statement at the cursor (a right-click puts the cursor under the pointer: *Select the statement* in its menu) |
 | `b` | The statement at the cursor (or the selected lines) alone, in a taller pop-over over the editor, the results under it (also `Shift+F12`). It's the tab's own text, edited in place; moving out of the statement shows the next one, and `F5` runs the one in sight. It stays while another pane has the keys (an Explain's plan, the results under it); again, or `Esc` in the editor, shows the whole text |
-| `m` | Menu of what you can do in the focused pane (also right-click) |
+| `m` | The window at once, on the focused pane's tab (`F10`, `Shift+F10`; a right-click opens the pane's menu at the pointer) |
 | `l` / `t` | Search saved queries and history / rename the tab |
 | `g` | Every tab, with its connection and what runs there (see *Tabs and the query library*) |
 | `o` / `d` | Pick a connection: `Enter` makes it this tab's, `t` opens it in a new tab / disconnect this tab (asks first, and says so when that rolls back a transaction or cancels the query running here) |
@@ -345,12 +362,10 @@ and `· asks to share` when that model isn't on this machine and the
 project keeps its schemas to local ones, so `Ctrl+K q` would ask first
 (see [AI models](ai.md)).
 
-**Menus.** Right-click a pane, or press `m` in the results or schema
-(`Ctrl+K m`, `F10` or `Shift+F10` anywhere), for a menu of what you can do
-there, in groups, each item with its key — a quick way to learn the
-shortcuts. A right-click opens it at the pointer; a key opens it by what it
-acts on (under the editor's cursor, the navigator's item, the selected row).
-Each of the results' tabs has its own menu, of what its keys do. An item's
+**Menus.** Right-click a pane for a menu of what you can do there, at
+the pointer, in groups, each item with its key — a quick way to learn the
+shortcuts (a key opens Ctrl+K's window instead, on that pane's tab; see
+*The command menu*). Each of the results' tabs has its own menu, of what its keys do. An item's
 key works while the menu is open. What doesn't apply
 stays in its place, dimmed, and says why when it's chosen (`Edit this cell` on
 a read-only connection, `Roll back` with no transaction); what deletes is last,

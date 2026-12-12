@@ -38,6 +38,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- Ctrl+K's window is the menu: after the pause (or at once by `Ctrl+K m`, `F10`, `Shift+F10`, `m` in the results and navigator) it has tabs — Keys (every letter, as before), Query, Edit, Results, Schema, Tabs, Connection, View — each its commands in named groups, those run lately first, each with its Ctrl+K letter and its other key. In the window a letter is its Ctrl+K letter only; a command without one is picked with the arrows and `Enter`. Groups (`y` AI, `s` server, `C` compare) open beside it. What doesn't apply is dimmed and the line under the list says why. It opens in one place whatever the pane: the pane menus that opened under the cursor or a row are now only for a right-click, at the pointer. No key changed.
 - Editor tabs show their name alone, bright on the active tab and dim on the others: no `SQL` label (orange while the tab wasn't in the library).
 - `F1` is the key for every key, shown so in every footer (`?` still works where it isn't typed).
 - The results have a menu for each tab, with only what that tab's keys do, so each item shows its key (*Show the whole message* had none over an empty result). A menu opened with its key (`m`, `F10`) opens by what it acts on: under the editor's cursor, the navigator's item or the selected row; the results' menu without rows opened in the navigator's corner. The navigator has its own menu before its tables are there too (it showed the editor's).
