@@ -205,6 +205,7 @@ impl App {
                 if let Some(view) = self.popups.library_view.as_mut().filter(|v| !v.confirm_delete) {
                     view.query.insert_str(text);
                     view.selected = 0;
+                    view.preview_sel = None;
                 }
             }
             Some(Overlay::ParamForm) => self.paste_param(text),
@@ -256,6 +257,10 @@ impl App {
     pub(in crate::app) fn copy_focused(&mut self) {
         if self.popups.cell_view.is_some() {
             return self.copy_cell();
+        }
+        // The library: its query, not its search.
+        if self.top_overlay() == Some(Overlay::Library) {
+            return self.copy_from_library();
         }
         // A one-line prompt in front: its text (it has no selection).
         if let Some(text) = self.prompt_text() {

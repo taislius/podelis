@@ -292,7 +292,8 @@ impl App {
             // History keeps the placeholders, not the values, and no
             // statement that sets a password.
             if !sql::sets_password(original, self.engine()) {
-                self.history.push(original);
+                let conn = self.connection.form.label();
+                self.history.push(original, Some(&conn));
             }
             self.tab.last_run_text = self.tab.editor.text();
         } else {

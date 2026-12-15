@@ -83,6 +83,10 @@ pub struct Hits {
     pub menu_rows: Vec<(u16, usize)>,
     /// The library window's rows, and the index of the first one shown.
     pub library_list: (Rect, usize),
+    /// The library's preview lines, to pick a part of with the mouse.
+    pub library_preview: Rect,
+    /// The library's tab row, and each tab's columns on it.
+    pub library_tabs: (u16, Vec<(u16, u16, crate::app::windows::library::LibraryTab)>),
     /// The projects and connections panes: each list's rows and the
     /// index of the first one shown, and the settings pane.
     pub manager_projects: (Rect, usize),

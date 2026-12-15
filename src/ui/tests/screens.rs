@@ -318,3 +318,112 @@ fn the_tab_lists_close_key_is_the_one_that_works_now() {
     let screen = render(&mut app, 120, 30);
     assert!(screen.contains("Ctrl+D close it"), "{screen}");
 }
+
+/// The library's two tabs: saved queries first (the history while nothing's
+/// saved), `[` `]` to the other with the search kept, as in the results,
+/// each with what it finds.
+#[test]
+fn the_library_has_a_saved_tab_and_a_history_tab() {
+    use crate::app::windows::library::{LibraryItem, LibraryTab};
+    let (mut app, _dir) = query_app();
+    app.push_history_for_tests("select 42 as answer");
+    // Nothing saved: on the history, and the saved tab says how to save.
+    assert!(app.library.is_empty());
+    app.handle_key(KeyEvent::new(KeyCode::F(3), KeyModifiers::NONE));
+    assert_eq!(app.popups.library_view.as_ref().unwrap().tab, LibraryTab::History);
+    app.handle_key(KeyEvent::new(KeyCode::Char('['), KeyModifiers::NONE));
+    let screen = render(&mut app, 120, 30);
+    assert!(screen.contains("Nothing saved yet"), "{screen}");
+    app.handle_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+    // Something saved: on it, the history a `]` away, the search kept.
+    app.library.add("reports/answer", "select 42").unwrap();
+    app.handle_key(KeyEvent::new(KeyCode::F(3), KeyModifiers::NONE));
+    for c in "answer".chars() {
+        app.handle_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
+    }
+    let screen = render(&mut app, 120, 30);
+    assert!(screen.contains(" Saved 1 ") && screen.contains(" History 1 "), "{screen}");
+    // The project's: its name in the title.
+    assert!(screen.contains("QUERY LIBRARY · shop"), "{screen}");
+    assert!(matches!(app.library_items().as_slice(), [LibraryItem::Saved(_)]));
+    assert!(!screen.contains("select 42 as answer"), "{screen}");
+    app.handle_key(KeyEvent::new(KeyCode::Char(']'), KeyModifiers::NONE));
+    let screen = render(&mut app, 120, 30);
+    assert_eq!(app.popups.library_view.as_ref().unwrap().query.text(), "answer");
+    assert!(screen.contains("select 42 as answer") && !screen.contains("rename"), "{screen}");
+    // `]` again stays there; neither bracket is typed into the search.
+    app.handle_key(KeyEvent::new(KeyCode::Char(']'), KeyModifiers::NONE));
+    assert_eq!(app.popups.library_view.as_ref().unwrap().tab, LibraryTab::History);
+    assert_eq!(app.popups.library_view.as_ref().unwrap().query.text(), "answer");
+    // A click on a tab shows it.
+    let (y, tabs) = app.hits.library_tabs.clone();
+    let &(x, _, _) = tabs.iter().find(|(_, _, t)| *t == LibraryTab::Saved).unwrap();
+    app.handle_mouse(crossterm::event::MouseEvent {
+        kind: crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left),
+        column: x + 1,
+        row: y,
+        modifiers: KeyModifiers::NONE,
+    });
+    assert_eq!(app.popups.library_view.as_ref().unwrap().tab, LibraryTab::Saved);
+}
+
+/// In a narrow window the query keeps its room: the connection column
+/// narrows, then the columns go.
+#[test]
+fn a_narrow_library_still_shows_the_query() {
+    let (mut app, _dir) = query_app();
+    app.push_history_for_tests_on("select 42 as answer", "a-connection-with-a-long-name");
+    app.handle_key(KeyEvent::new(KeyCode::F(3), KeyModifiers::NONE));
+    for width in [50, 70, 120] {
+        let screen = render(&mut app, width, 24);
+        assert!(screen.contains("select 42"), "{width}: {screen}");
+    }
+}
+
+/// The connection column shows wherever there's room for it, however
+/// short the names and its heading (Lithuanian's "Ryšys").
+#[test]
+fn the_connection_column_shows_with_short_names() {
+    let _language = crate::i18n::on_this_thread("lt");
+    let (mut app, _dir) = query_app();
+    app.push_history_for_tests_on("select 1", "pg");
+    app.handle_key(KeyEvent::new(KeyCode::F(3), KeyModifiers::NONE));
+    let screen = render(&mut app, 160, 30);
+    assert!(screen.contains("Ryšys") && screen.contains(" pg "), "{screen}");
+}
+
+/// The preview under the library's list: a drag picks a part of it, `^C`
+/// copies that; with nothing picked `^C` copies the whole query.
+#[test]
+fn a_part_of_the_librarys_preview_is_picked_with_the_mouse_and_copied() {
+    let (mut app, _dir) = query_app();
+    app.library.add("reports/top", "select id,\n  name from users").unwrap();
+    app.handle_key(KeyEvent::new(KeyCode::F(3), KeyModifiers::NONE));
+    render(&mut app, 120, 30);
+    let preview = app.hits.library_preview;
+    assert!(preview.height >= 2, "{preview:?}");
+    let mouse = |app: &mut App, kind, x, y| {
+        app.handle_mouse(crossterm::event::MouseEvent { kind, column: x, row: y, modifiers: KeyModifiers::NONE });
+    };
+    use crossterm::event::{MouseButton, MouseEventKind};
+    // From "id," on the first line to "name" on the second.
+    mouse(&mut app, MouseEventKind::Down(MouseButton::Left), preview.x + 7, preview.y);
+    mouse(&mut app, MouseEventKind::Drag(MouseButton::Left), preview.x + 6, preview.y + 1);
+    let screen = render(&mut app, 120, 30);
+    assert!(screen.contains("select id,"), "{screen}");
+    app.handle_key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL));
+    assert_eq!(app.take_clipboard().as_deref(), Some("id,\n  name"));
+    // Another key lets go: then the whole query.
+    app.handle_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
+    app.handle_key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL));
+    assert_eq!(app.take_clipboard().as_deref(), Some("select id,\n  name from users"));
+    assert!(app.popups.library_view.is_some(), "copying keeps it open");
+    // A part picked, then a paste that leaves no rows: nothing to copy, said.
+    render(&mut app, 120, 30);
+    let preview = app.hits.library_preview;
+    mouse(&mut app, MouseEventKind::Down(MouseButton::Left), preview.x + 1, preview.y);
+    mouse(&mut app, MouseEventKind::Drag(MouseButton::Left), preview.x + 4, preview.y);
+    app.handle_paste("matches nothing at all");
+    app.handle_key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL));
+    assert!(app.take_clipboard().is_none());
+}

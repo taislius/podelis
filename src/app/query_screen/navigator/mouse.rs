@@ -18,7 +18,7 @@ impl App {
         }
         if inside(hits.schema_database, x, y) {
             self.open_database_list();
-            return self.teach(crate::app::commands::Command::PickDatabase);
+            return;
         }
         if inside(hits.schema_filter, x, y) {
             if let Some(panel) = &mut self.connection.schema {

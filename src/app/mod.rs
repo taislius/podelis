@@ -870,8 +870,6 @@ impl App {
 
     pub fn handle_key(&mut self, key: KeyEvent) {
         self.panes.drag_out = None;
-        // A key learnt is said until the next key.
-        self.notes.taught = None;
         self.on_input(|app| app.key(key));
     }
 

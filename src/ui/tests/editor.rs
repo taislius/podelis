@@ -606,3 +606,20 @@ fn the_write_mode_gives_a_shown_problem_room_where_the_footer_is_narrow() {
     let other = footer(&mut app, 90);
     assert!(!other.contains("SERVER") && other.contains("Transaction"), "{other}");
 }
+
+/// In Lithuanian the modes agree with *transakcija*: the footer says
+/// "Transakcija: automatinė ▾", then the one picked.
+#[test]
+fn the_lithuanian_modes_agree_with_transakcija() {
+    use crate::app::TxMode;
+    let _language = crate::i18n::on_this_thread("lt");
+    let (mut app, _dir) = query_app();
+    app.focus = Focus::Editor;
+    let screen = render(&mut app, 120, 30);
+    assert!(screen.contains("Transakcija: automatinė ▾"), "{screen}");
+    for (mode, word) in [(TxMode::Manual, "rankinė ▾"), (TxMode::RollbackOnly, "visada atšaukiama ▾")] {
+        app.connection.tx_mode = mode;
+        let screen = render(&mut app, 120, 30);
+        assert!(screen.contains(word), "{screen}");
+    }
+}

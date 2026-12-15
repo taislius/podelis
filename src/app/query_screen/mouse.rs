@@ -144,18 +144,18 @@ impl App {
         let hits = self.hits.clone();
         if inside(hits.connection, x, y) && self.connected() {
             self.show_connection_info();
-            return self.teach_action(crate::config::keys::Action::ConnectionInfo);
+            return;
         }
         if inside(hits.agent_note, x, y) {
             self.open_agents();
-            return self.teach_action(crate::config::keys::Action::Agents);
+            return;
         }
         if self.click_results_top(&hits, x, y) || self.click_syntax_hint(&hits, x, y) {
             return;
         }
         if inside(hits.editor_note, x, y) || inside(hits.results_note, x, y) {
             self.open_messages();
-            return self.teach_action(crate::config::keys::Action::Messages);
+            return;
         }
         if self.click_tx_footer(&hits, x, y) {
             return;
@@ -173,7 +173,6 @@ impl App {
             self.focus = pane;
             if double {
                 self.toggle_zoom();
-                self.teach_action(crate::config::keys::Action::Zoom);
             }
             return;
         }

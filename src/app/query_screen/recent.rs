@@ -6,7 +6,7 @@
 
 use std::path::PathBuf;
 
-use crate::app::commands::{Command, Here};
+use crate::app::commands::Command;
 use crate::app::*;
 use crate::config::keys::Action;
 
@@ -111,59 +111,29 @@ impl Recent {
 
 impl App {
     /// A command reached without its key from a menu or the palette: run,
-    /// its key said once in the status bar (as long as it has one), and
-    /// kept in the history.
+    /// and kept in the history.
     pub(in crate::app) fn run_command_reached(&mut self, command: Command) {
         self.reach(command, true);
     }
 
-    /// A click that runs `command`: its key said once, as from a menu, but
-    /// not kept (the history is what was run from the palette, the menus
-    /// and Ctrl+K's letters).
+    /// A click that runs `command`: run as its key would, not kept (the
+    /// history is what was run from the palette, the menus and Ctrl+K's
+    /// letters).
     pub(in crate::app) fn run_command_clicked(&mut self, command: Command) {
         self.reach(command, false);
     }
 
     fn reach(&mut self, command: Command, keep: bool) {
-        // One picked from a list by its place has no key: the list's was
-        // said when it opened. One refused says why, and isn't kept.
+        // One picked from a list by its place isn't kept. One refused says
+        // why, and isn't kept.
         if name(command).is_none() {
             return self.run_command(command);
         }
-        let before = self.here();
         if !self.run_command_ran(command) {
             return;
         }
         if keep {
             self.recent.push(command);
-        }
-        self.notes.taught = self.key_to_learn(command, before).map(|key| (key, self.command_brief(command)));
-    }
-
-    /// A click that did what `command` does: its key said once.
-    pub(in crate::app) fn teach(&mut self, command: Command) {
-        self.notes.taught = self.key_to_learn(command, self.here()).map(|key| (key, self.command_brief(command)));
-    }
-
-    /// A click that did what `action` does: its key said once.
-    pub(in crate::app) fn teach_action(&mut self, action: Action) {
-        self.teach(Command::Action(action));
-    }
-
-    /// The key that does `command`: the pane's it was done in, or the one's
-    /// it took the focus to, else its shortcut, with the pane it's for (a
-    /// letter alone would do nothing, or type itself, elsewhere).
-    fn key_to_learn(&self, command: Command, before: Here) -> Option<String> {
-        let key = [before, self.here()].into_iter().map(|here| command.key_here(self, here)).find(|k| !k.is_empty());
-        let key = key.unwrap_or_else(|| command.keys(self).split(" · ").next().unwrap_or_default().to_string());
-        (!key.is_empty()).then_some(key)
-    }
-
-    /// A few words for `command`, beside its key.
-    fn command_brief(&self, command: Command) -> String {
-        match command {
-            Command::Action(a) => a.brief().to_string(),
-            other => other.label(self),
         }
     }
 }

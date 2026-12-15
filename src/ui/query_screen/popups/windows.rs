@@ -6,88 +6,207 @@ use crate::app::windows::memory::MemoryLine;
 use podelis_ai::memory::Fact;
 use podelis_ai::ontology::outline::SectionKind;
 
-/// The F3 window: search box, then saved queries (★) and history (↺).
-pub(super) fn draw_library(f: &mut Frame, app: &mut App, area: Rect) {
+/// The library's tabs, the shown one marked, each with how many the search
+/// finds there; their columns, to click.
+fn library_tab_row(
+    shown: crate::app::windows::library::LibraryTab,
+    (saved, history): (usize, usize),
+    x: u16,
+) -> (Line<'static>, Vec<(u16, u16, crate::app::windows::library::LibraryTab)>) {
+    use crate::app::windows::library::LibraryTab;
     let t = theme();
-    let Some(view) = &app.popups.library_view else { return };
-    let rect = centered_box(area, fit(area.width * 4 / 5, 30, area.width), fit(area.height * 4 / 5, 8, area.height));
-    f.render_widget(Clear, rect);
-    let block = popup(t!("library.title"), t.accent);
-    let inner = block.inner(rect);
-    f.render_widget(block, rect);
-    let items = app.library_items();
-    let selected = view.selected.min(items.len().saturating_sub(1));
-    // The selected query's first lines, under the list: what it is,
-    // without opening it (only with room left for the list).
-    let preview: Vec<String> = items
-        .get(selected)
-        .and_then(|item| app.library_item_sql(item))
-        .map(|sql| sql.trim().lines().take(PREVIEW_LINES).map(str::to_string).collect())
-        .unwrap_or_default();
-    let preview_h = if preview.is_empty() || inner.height < 12 { 0 } else { preview.len() as u16 + 1 };
-    let [search, list, preview_area, hints] = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([Constraint::Length(1), Constraint::Min(0), Constraint::Length(preview_h), Constraint::Length(1)])
-        .areas(inner);
+    let mut spans = vec![Span::raw(" ")];
+    let mut at = x + 1;
+    let mut columns = Vec::new();
+    for (tab, title, n) in
+        [(LibraryTab::Saved, t!("library.saved_tab"), saved), (LibraryTab::History, t!("library.history_tab"), history)]
+    {
+        let style = if tab == shown { bold(t.on_accent).bg(t.accent) } else { muted() };
+        let text = format!(" {title} {n} ");
+        let w = text.chars().count() as u16;
+        columns.push((at, at + w, tab));
+        at += w + 1;
+        spans.push(Span::styled(text, style));
+        spans.push(Span::raw(" "));
+    }
+    (Line::from(spans), columns)
+}
 
-    let saved = items.iter().filter(|i| matches!(i, LibraryItem::Saved(_))).count();
-    f.render_widget(
-        Paragraph::new(Line::from(
-            [
-                vec![Span::styled(" / ", bold(t.accent))],
-                input_spans(&view.query, fg(t.text_bright)),
-                vec![Span::styled(
-                    format!("   {}", t!("library.counts", saved = saved, history = items.len() - saved)),
-                    dim(),
-                )],
-            ]
-            .concat(),
-        ))
-        .style(Style::default().bg(t.inset)),
-        search,
-    );
+/// A preview line, the part of it picked with the mouse (`sel`, from and
+/// to as line and character) marked.
+fn preview_line(text: &str, line: usize, sel: Option<((usize, usize), (usize, usize))>) -> Line<'static> {
+    let t = theme();
+    let chars: Vec<char> = text.chars().collect();
+    let Some((a, b)) = sel.map(|(a, b)| if a <= b { (a, b) } else { (b, a) }) else {
+        return Line::from(Span::styled(text.to_string(), muted()));
+    };
+    if line < a.0 || line > b.0 {
+        return Line::from(Span::styled(text.to_string(), muted()));
+    }
+    let from = if line == a.0 { a.1.min(chars.len()) } else { 0 };
+    let to = if line == b.0 { b.1.min(chars.len()) } else { chars.len() }.max(from);
+    let part = |r: std::ops::Range<usize>| chars[r].iter().collect::<String>();
+    Line::from(vec![
+        Span::styled(part(0..from), muted()),
+        Span::styled(part(from..to), fg(t.text_bright).bg(t.selection)),
+        Span::styled(part(to..chars.len()), muted()),
+    ])
+}
 
-    let width = list.width as usize;
+/// When a library row was saved or ran: `changed`, for a saved one.
+fn library_when(item: &LibraryItem, changed: Option<i64>, now: chrono::DateTime<chrono::Local>) -> String {
+    let at = match item {
+        LibraryItem::Saved(_) => changed,
+        LibraryItem::History(_, at, _) => *at,
+    };
+    at.map(|at| when_label(at, now)).unwrap_or_default()
+}
+
+/// The library's rows as a table in `width` columns, and its header: the
+/// query (a saved one's group and name first), then on History the
+/// connection it ran on, then when.
+fn library_rows(
+    app: &App,
+    items: &[LibraryItem],
+    width: usize,
+    tab: crate::app::windows::library::LibraryTab,
+) -> (Line<'static>, Vec<ListItem<'static>>) {
+    let t = theme();
     let now = chrono::Local::now();
+    let history = tab == crate::app::windows::library::LibraryTab::History;
     // Each saved query by id, once: not a search of the library per row.
     let saved: std::collections::HashMap<_, _> = app.library.iter().map(|q| (&q.id, q)).collect();
-    let rows: Vec<ListItem> = items
+    let whens: Vec<String> = items
         .iter()
         .map(|item| {
-            let at = match item {
-                LibraryItem::Saved(id) => saved.get(id).and_then(|q| q.changed),
-                LibraryItem::History(_, at) => *at,
-            };
-            let when = at.map(|at| when_label(at, now)).unwrap_or_default();
+            let changed = if let LibraryItem::Saved(id) = item { saved.get(id).and_then(|q| q.changed) } else { None };
+            library_when(item, changed, now)
+        })
+        .collect();
+    let conns: Vec<String> = items
+        .iter()
+        .map(|item| match item {
+            LibraryItem::History(_, _, Some(conn)) => conn.clone(),
+            // Run before connections were kept.
+            _ => "—".to_string(),
+        })
+        .collect();
+    let (conn_head, when_head) = (t!("library.col_connection"), t!("library.col_when"));
+    let widest =
+        |texts: &[String], head: &str| texts.iter().map(|s| s.chars().count()).chain([head.chars().count()]).max();
+    let when_w = widest(&whens, when_head).unwrap_or(0);
+    // The query keeps at least half the width: the connection column is
+    // narrowed for it, and left out where that's too narrow to say much.
+    let room = (width / 4).min(24);
+    let conn_w = widest(&conns, conn_head).unwrap_or(0).min(room);
+    let history = history && room >= 6;
+    // The columns after the query, two spaces before each, and a space at the edge.
+    let right_w = when_w + 2 + if history { conn_w + 2 } else { 0 } + 1;
+    let main_w = width.saturating_sub(right_w + 2);
+    // Too narrow even for the time: the query alone.
+    let narrow = main_w < width / 2;
+    let (history, main_w) = if narrow { (false, width.saturating_sub(3)) } else { (history, main_w) };
+    let column = |text: &str, w: usize| format!("  {:<w$}", truncate(text, w));
+    let mut head = vec![Span::raw(" ".repeat(main_w + 2))];
+    if history {
+        head.push(Span::styled(column(conn_head, conn_w), dim()));
+    }
+    if !narrow {
+        head.push(Span::styled(column(when_head, when_w), dim()));
+    }
+    let rows = items
+        .iter()
+        .enumerate()
+        .map(|(i, item)| {
             let (icon, icon_style, group, name, sql) = match item {
                 LibraryItem::Saved(id) => {
                     let Some(q) = saved.get(id) else { return ListItem::new("") };
                     let group = if q.group.is_empty() { String::new() } else { format!("{}/", q.group) };
                     ("★ ", fg(t.warn), group, q.name.clone(), q.sql.clone())
                 }
-                LibraryItem::History(sql, _) => ("↺ ", dim(), String::new(), String::new(), sql.clone()),
+                LibraryItem::History(sql, ..) => ("↺ ", dim(), String::new(), String::new(), sql.clone()),
             };
-            let preview = one_line(&sql);
-            // The icon, group and name, and two spaces after a name.
-            let gap = if name.is_empty() { 0 } else { 2 };
-            let head_len = 2 + group.chars().count() + name.chars().count() + gap;
-            let when_w = if when.is_empty() { 0 } else { when.chars().count() + 2 };
-            let preview = truncate(&preview, width.saturating_sub(head_len + when_w + 1));
-            // The time at the right edge.
-            let pad = width.saturating_sub(head_len + preview.chars().count() + when_w + 1);
-            ListItem::new(Line::from(vec![
+            // The group and name, two spaces, then as much of the SQL as fits.
+            let gap = if name.is_empty() { "" } else { "  " };
+            let head_len = group.chars().count() + name.chars().count() + gap.len();
+            let sql = truncate(&one_line(&sql), main_w.saturating_sub(head_len));
+            let pad = main_w.saturating_sub(head_len + sql.chars().count());
+            let mut spans = vec![
                 Span::styled(icon, icon_style),
                 Span::styled(group, muted()),
                 Span::styled(name.clone(), bold(t.text_bright)),
-                Span::raw(if name.is_empty() { "" } else { "  " }),
-                Span::styled(preview, if name.is_empty() { fg(t.text) } else { dim() }),
-                Span::raw(" ".repeat(pad + 2)),
-                Span::styled(when, dim()),
-            ]))
+                Span::raw(gap),
+                Span::styled(sql, if name.is_empty() { fg(t.text) } else { dim() }),
+                Span::raw(" ".repeat(pad)),
+            ];
+            if history {
+                spans.push(Span::styled(column(&conns[i], conn_w), muted()));
+            }
+            if !narrow {
+                spans.push(Span::styled(column(&whens[i], when_w), dim()));
+            }
+            ListItem::new(Line::from(spans))
         })
         .collect();
+    (Line::from(head), rows)
+}
+
+/// The F3 window: its tabs (saved queries ★, history ↺), the search box,
+/// then the shown tab's rows.
+pub(super) fn draw_library(f: &mut Frame, app: &mut App, area: Rect) {
+    let t = theme();
+    let Some(view) = &app.popups.library_view else { return };
+    let rect = centered_box(area, fit(area.width * 4 / 5, 30, area.width), fit(area.height * 4 / 5, 8, area.height));
+    f.render_widget(Clear, rect);
+    // Whose: the project's (each project has its own).
+    let title = match app.project() {
+        Some(p) => format!("{} · {}", t!("library.title"), p.name),
+        None => t!("library.title").to_string(),
+    };
+    let block = popup(&title, t.accent);
+    let inner = block.inner(rect);
+    f.render_widget(block, rect);
+    let (saved_found, history_found) = app.library_matches();
+    let counts = (saved_found.len(), history_found.len());
+    let items = if view.tab == crate::app::windows::library::LibraryTab::Saved { saved_found } else { history_found };
+    let selected = view.selected.min(items.len().saturating_sub(1));
+    // The selected query's first lines, under the list: what it is,
+    // without opening it (only with room left for the list).
+    let preview = app.library_preview();
+    let preview_h = if preview.is_empty() || inner.height < 12 { 0 } else { preview.len() as u16 + 1 };
+    let [tabs, search, header_area, list, preview_area, hints] = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(2),
+            Constraint::Length(1),
+            Constraint::Length(1),
+            Constraint::Min(0),
+            Constraint::Length(preview_h),
+            Constraint::Length(1),
+        ])
+        .areas(inner);
+    let (tab_row, columns) = library_tab_row(view.tab, counts, tabs.x);
+    f.render_widget(Paragraph::new(tab_row), tabs);
+    let tab = view.tab;
+    f.render_widget(
+        Paragraph::new(Line::from(
+            [vec![Span::styled(" / ", bold(t.accent))], input_spans(&view.query, fg(t.text_bright))].concat(),
+        ))
+        .style(Style::default().bg(t.inset)),
+        search,
+    );
+
+    let (header, rows) = library_rows(app, &items, usize::from(list.width), tab);
+    f.render_widget(Paragraph::new(header), header_area);
+    app.hits.library_tabs = (tabs.y, columns);
     if rows.is_empty() {
-        f.render_widget(Paragraph::new(format!(" {}", t!("agents.no_matches"))).style(dim()), list);
+        // Nothing saved yet: how to save, not "no matches".
+        let none = if tab == crate::app::windows::library::LibraryTab::Saved && app.library.is_empty() {
+            t!("library.none_saved")
+        } else {
+            t!("agents.no_matches")
+        };
+        f.render_widget(Paragraph::new(format!(" {none}")).style(dim()), list);
     } else {
         let offset = view.offset.min(selected);
         let mut state = ListState::default().with_selected(Some(selected)).with_offset(offset);
@@ -97,35 +216,43 @@ pub(super) fn draw_library(f: &mut Frame, app: &mut App, area: Rect) {
             view.offset = state.offset();
         }
     }
+    app.hits.library_preview = Rect::default();
     if preview_h > 0 {
         let w = usize::from(preview_area.width);
+        let sel = app.popups.library_view.as_ref().and_then(|v| v.preview_sel);
         let mut lines = vec![Line::from(Span::styled("─".repeat(w), fg(t.line)))];
-        lines.extend(preview.iter().map(|l| Line::from(Span::styled(truncate(&l.replace('\t', "    "), w), muted()))));
+        lines.extend(preview.iter().enumerate().map(|(i, l)| preview_line(&truncate(l, w), i, sel)));
         f.render_widget(Paragraph::new(lines), preview_area);
+        app.hits.library_preview =
+            Rect { y: preview_area.y + 1, height: preview_area.height.saturating_sub(1), ..preview_area };
     }
     let Some(view) = &app.popups.library_view else { return };
 
-    let hint = library_hint(view.confirm_delete);
+    let hint = library_hint(view.confirm_delete, view.tab);
     f.render_widget(Paragraph::new(hint).style(Style::default().bg(t.inset)), hints);
 }
 
 /// The library's line of keys, or its question while deleting.
-fn library_hint(confirm_delete: bool) -> Line<'static> {
+fn library_hint(confirm_delete: bool, tab: crate::app::windows::library::LibraryTab) -> Line<'static> {
     let t = theme();
     if confirm_delete {
         return Line::from(Span::styled(format!(" {}", t!("library.delete")), bold(t.warn)));
     }
-    use crate::app::windows::library::{DELETE_KEY, RENAME_KEY};
+    use crate::app::windows::library::{COPY_KEY, DELETE_KEY, LibraryTab, RENAME_CTRL};
+    // A past run is opened (then saved, if it's to be kept), not renamed.
+    if tab == LibraryTab::History {
+        let keys = t!("library.history_keys", copy = crate::app::key_table::ctrl_label(COPY_KEY));
+        return Line::from(Span::styled(format!(" {keys}"), dim()));
+    }
+    let rename = crate::app::key_table::ctrl_label(RENAME_CTRL);
     let keys = t!(
         "library.keys",
-        rename = crate::app::commands::key_label(RENAME_KEY),
-        delete = crate::app::key_table::ctrl_label(DELETE_KEY)
+        rename = rename,
+        delete = crate::app::key_table::ctrl_label(DELETE_KEY),
+        copy = crate::app::key_table::ctrl_label(COPY_KEY)
     );
     Line::from(Span::styled(format!(" {keys}"), dim()))
 }
-
-/// How many of the selected query's lines the library shows under the list.
-const PREVIEW_LINES: usize = 5;
 
 /// When a library row was saved or ran, short: the time today, the day
 /// this year, else the date.

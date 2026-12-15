@@ -425,3 +425,27 @@ fn dragging_past_the_editors_top_scrolls_it_and_selects_on() {
     app.handle_mouse(at(MouseEventKind::Up(MouseButton::Left), area.y - 1));
     assert!(app.drag_scroll_due().is_none());
 }
+
+/// A click and its key end the same: clicking the plan's tab says nothing
+/// more in the footer than `3` does.
+#[test]
+fn a_click_on_a_result_tab_says_no_more_than_its_key() {
+    let (mut app, _dir) = query_app();
+    app.focus = Focus::Results;
+    app.handle_key(KeyEvent::new(KeyCode::Char('3'), KeyModifiers::NONE));
+    let keyed = render(&mut app, 120, 30);
+    let keyed_footer = keyed.lines().last().unwrap().to_string();
+    app.handle_key(KeyEvent::new(KeyCode::Char('1'), KeyModifiers::NONE));
+    render(&mut app, 120, 30);
+    let &(x, _, _) =
+        app.hits.result_tabs.iter().find(|(_, _, t)| *t == crate::app::ResultTab::Plan).expect("the plan's tab");
+    app.handle_mouse(crossterm::event::MouseEvent {
+        kind: crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left),
+        column: x + 1,
+        row: app.hits.result_tabs_y,
+        modifiers: KeyModifiers::NONE,
+    });
+    let clicked = render(&mut app, 120, 30);
+    assert_eq!(app.tab.result_tab, crate::app::ResultTab::Plan);
+    assert_eq!(clicked.lines().last().unwrap(), keyed_footer);
+}

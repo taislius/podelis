@@ -550,7 +550,7 @@ fn esc_then_tab_leaves_the_editor_after_a_word() {
     app.popups.completion = None;
 
     app.handle_key(key(KeyCode::Esc));
-    assert!(!app.tab_completes(), "the hint now says Tab moves on");
+    assert!(!app.tab_completes(), "after Esc Tab moves on");
     app.handle_key(key(KeyCode::Tab));
     assert_eq!(app.focus, Focus::Results);
 
@@ -788,7 +788,7 @@ fn going_back_through_the_history_keeps_its_place() {
     app.screen = Screen::Query;
     app.focus = Focus::Editor;
     for sql in ["select 1", "select 2", "select 3"] {
-        app.history.push(sql);
+        app.history.push(sql, None);
     }
     app.on_input(App::history_older);
     app.on_input(App::history_older);

@@ -304,7 +304,6 @@ impl Library {
         self.queries.len()
     }
 
-    #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.queries.is_empty()
     }

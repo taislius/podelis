@@ -1,5 +1,6 @@
-//! The library (F3): saved queries and the history, searched as you type;
-//! `Enter` opens one in a tab, `Tab` inserts it at the cursor.
+//! The library (F3): saved queries and, a `]` away, the history,
+//! searched as you type; `Enter` opens one in a tab (inserts it at the
+//! cursor, from Ctrl+E).
 
 use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 
@@ -11,12 +12,21 @@ use crate::config::library::{self, LibraryError, LoadWarning, SavedQueryId};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LibraryItem {
     Saved(SavedQueryId),
-    /// A history entry, and when it ran (if that's known).
-    History(String, Option<i64>),
+    /// A history entry, when it ran and on which connection (if known).
+    History(String, Option<i64>, Option<String>),
+}
+
+/// The library's two tabs: what was saved, and what ran.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LibraryTab {
+    Saved,
+    History,
 }
 
 pub struct LibraryView {
     pub query: LineInput,
+    /// Which tab is shown: the search is of it.
+    pub tab: LibraryTab,
     pub selected: usize,
     /// Asking "delete this saved query?".
     pub confirm_delete: bool,
@@ -24,33 +34,80 @@ pub struct LibraryView {
     pub insert: bool,
     /// The first row in sight (kept from frame to frame).
     pub offset: usize,
+    /// A part of the preview picked with the mouse: from where the drag
+    /// began to where it is (line, character), to copy.
+    pub preview_sel: Option<((usize, usize), (usize, usize))>,
 }
 
+/// How many of the selected query's lines the library shows under the list.
+pub const PREVIEW_LINES: usize = 5;
+
+/// With Ctrl: copies the selected query's SQL.
+pub const COPY_KEY: char = 'c';
 /// With Ctrl: deletes the selected saved query.
 pub const DELETE_KEY: char = 'd';
-/// Renames or moves it (to another group).
-pub const RENAME_KEY: KeyCode = KeyCode::F(4);
+/// With Ctrl: renames or moves it (to another group). Not F4, which a
+/// Mac's system can take (Launchpad, Spotlight).
+pub const RENAME_CTRL: char = 'r';
+
+impl LibraryView {
+    /// On the saved queries, or on the history while nothing's saved.
+    pub fn new(query: &str, insert: bool, anything_saved: bool) -> Self {
+        LibraryView {
+            query: LineInput::new(query),
+            tab: if anything_saved { LibraryTab::Saved } else { LibraryTab::History },
+            selected: 0,
+            confirm_delete: false,
+            insert,
+            offset: 0,
+            preview_sel: None,
+        }
+    }
+
+    /// The other tab, from its top, the search kept.
+    pub fn switch_tab(&mut self) {
+        self.tab = if self.tab == LibraryTab::Saved { LibraryTab::History } else { LibraryTab::Saved };
+        self.selected = 0;
+        self.offset = 0;
+        self.confirm_delete = false;
+        self.preview_sel = None;
+    }
+}
 
 impl App {
     pub(in crate::app) fn open_library(&mut self) {
         // What another Podėlis on the project saved meanwhile, shown too.
         self.refresh_library();
-        self.popups.library_view = Some(LibraryView {
-            query: LineInput::default(),
-            selected: 0,
-            confirm_delete: false,
-            insert: false,
-            offset: 0,
-        });
+        self.popups.library_view = Some(LibraryView::new("", false, !self.library.is_empty()));
     }
 
-    /// Rows of the library window for its search text: matching saved
-    /// queries, then matching history (newest first, without duplicates).
+    #[cfg(test)]
+    pub fn push_history_for_tests(&mut self, sql: &str) {
+        self.history.push(sql, None);
+    }
+
+    #[cfg(test)]
+    pub fn push_history_for_tests_on(&mut self, sql: &str, conn: &str) {
+        self.history.push(sql, Some(conn));
+    }
+
+    /// The shown tab's rows for the search text.
     pub fn library_items(&self) -> Vec<LibraryItem> {
+        let (saved, history) = self.library_matches();
+        match self.popups.library_view.as_ref().map_or(LibraryTab::Saved, |v| v.tab) {
+            LibraryTab::Saved => saved,
+            LibraryTab::History => history,
+        }
+    }
+
+    /// What the search text finds on each tab: saved queries, and the
+    /// history (newest first, without duplicates).
+    pub fn library_matches(&self) -> (Vec<LibraryItem>, Vec<LibraryItem>) {
         let query = self.popups.library_view.as_ref().map_or("", |v| v.query.text());
         let (words, when) = library::split_dates(query, chrono::Local::now());
-        let mut items: Vec<LibraryItem> =
+        let saved: Vec<LibraryItem> =
             self.library.search_in(&words, when).into_iter().map(|q| LibraryItem::Saved(q.id.clone())).collect();
+        let mut items = Vec::new();
         let mut seen = std::collections::HashSet::new();
         let mut from_history = 0;
         for (i, sql) in self.history.entries().iter().enumerate().rev() {
@@ -58,28 +115,87 @@ impl App {
                 break;
             }
             let in_span = when.is_none_or(|w| w.holds(self.history.time(i)));
-            if in_span && library::matches(&words, &[sql]) && seen.insert(sql.as_str()) {
-                items.push(LibraryItem::History(sql.clone(), self.history.time(i)));
+            let conn = self.history.conn(i);
+            // Found by its connection's name too; the same query on another
+            // connection is a row of its own.
+            let found = library::matches(&words, &[sql, conn.unwrap_or_default()]);
+            if in_span && found && seen.insert((sql.as_str(), conn)) {
+                items.push(LibraryItem::History(sql.clone(), self.history.time(i), conn.map(str::to_string)));
                 from_history += 1;
             }
         }
-        items
+        (saved, items)
+    }
+
+    /// The selected query's first lines, as the preview under the list
+    /// shows them (tabs as four spaces).
+    pub fn library_preview(&self) -> Vec<String> {
+        let Some(view) = &self.popups.library_view else { return Vec::new() };
+        let items = self.library_items();
+        let selected = view.selected.min(items.len().saturating_sub(1));
+        let sql = items.get(selected).and_then(|item| self.library_item_sql(item)).unwrap_or_default();
+        sql.trim().lines().take(PREVIEW_LINES).map(|l| l.replace('\t', "    ")).collect()
+    }
+
+    /// The part of the preview picked with the mouse, if any.
+    fn library_preview_picked(&self) -> Option<String> {
+        let ((l0, c0), (l1, c1)) = self.popups.library_view.as_ref()?.preview_sel?;
+        let ((l0, c0), (l1, c1)) = if (l0, c0) <= (l1, c1) { ((l0, c0), (l1, c1)) } else { ((l1, c1), (l0, c0)) };
+        let lines = self.library_preview();
+        if lines.is_empty() {
+            return None;
+        }
+        let picked: Vec<String> = (l0..=l1.min(lines.len().saturating_sub(1)))
+            .map(|l| {
+                let chars: Vec<char> = lines[l].chars().collect();
+                let from = if l == l0 { c0.min(chars.len()) } else { 0 };
+                let to = if l == l1 { c1.min(chars.len()) } else { chars.len() };
+                chars[from..to.max(from)].iter().collect()
+            })
+            .collect();
+        let text = picked.join("\n");
+        (!text.is_empty()).then_some(text)
+    }
+
+    /// Ctrl+`COPY_KEY` (Ctrl+C) in the library: what's picked in the
+    /// preview, else the selected query's SQL.
+    pub(in crate::app) fn copy_from_library(&mut self) {
+        if let Some(text) = self.library_preview_picked() {
+            return self.copy_text(text, t!("copy.selection"));
+        }
+        let items = self.library_items();
+        let selected = self.popups.library_view.as_ref().map_or(0, |v| v.selected);
+        match items.get(selected).and_then(|item| self.library_item_sql(item)) {
+            Some(sql) => self.copy_text(sql, t!("copy.sql")),
+            None => self.set_status(t!("copy.nothing").to_string(), false),
+        }
     }
 
     /// A library row's SQL.
     pub fn library_item_sql(&self, item: &LibraryItem) -> Option<String> {
         match item {
             LibraryItem::Saved(id) => self.library.get(id).map(|q| q.sql.clone()),
-            LibraryItem::History(sql, _) => Some(sql.clone()),
+            LibraryItem::History(sql, ..) => Some(sql.clone()),
         }
     }
 
     /// Its letters go to the search: Ctrl+`DELETE_KEY` deletes the selected
-    /// query, `RENAME_KEY` renames or moves it.
+    /// query, Ctrl+`RENAME_CTRL` renames or moves it.
     pub(in crate::app) fn handle_library_key(&mut self, key: KeyEvent) {
         let items = self.library_items();
+        // `[` and `]` change the tab, as in the results (so they aren't
+        // searched for).
+        let tab_to = match key.code {
+            KeyCode::Char('[') if !ctrl_or_alt(key) => Some(LibraryTab::Saved),
+            KeyCode::Char(']') if !ctrl_or_alt(key) => Some(LibraryTab::History),
+            _ => None,
+        };
         let Some(view) = &mut self.popups.library_view else { return };
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        // What's picked in the preview is for copying: any other key lets go.
+        if !(ctrl && key.code == KeyCode::Char(COPY_KEY)) {
+            view.preview_sel = None;
+        }
         if view.confirm_delete {
             view.confirm_delete = false;
             if crate::app::confirm::is_yes(key)
@@ -98,16 +214,25 @@ impl App {
         }
         match key.code {
             KeyCode::Esc => self.popups.library_view = None,
+            _ if tab_to.is_some_and(|to| to != view.tab) => view.switch_tab(),
+            _ if tab_to.is_some() => {}
             KeyCode::Char(c) if ctrl && c == DELETE_KEY => {
                 if matches!(items.get(view.selected), Some(LibraryItem::Saved(_))) {
                     view.confirm_delete = true;
                 }
             }
-            code if code == RENAME_KEY => {
-                if let Some(LibraryItem::Saved(id)) = items.get(view.selected) {
-                    let text = self.library.get(id).map(library::SavedQuery::path).unwrap_or_default();
-                    self.popups.tab_prompt =
-                        Some(TabPrompt { kind: TabPromptKind::RenameSaved(id.clone()), text: LineInput::new(text) });
+            KeyCode::Char(c) if ctrl && c == RENAME_CTRL => {
+                match items.get(view.selected) {
+                    Some(LibraryItem::Saved(id)) => {
+                        let text = self.library.get(id).map(library::SavedQuery::path).unwrap_or_default();
+                        self.popups.tab_prompt = Some(TabPrompt {
+                            kind: TabPromptKind::RenameSaved(id.clone()),
+                            text: LineInput::new(text),
+                        });
+                    }
+                    // A run, not a saved query: why nothing happens.
+                    Some(LibraryItem::History(..)) => self.set_status(t!("library.rename_history").to_string(), false),
+                    None => {}
                 }
             }
             KeyCode::Enter => {
@@ -188,7 +313,7 @@ impl App {
                 Some(q) => q.sql.clone(),
                 None => return,
             },
-            LibraryItem::History(sql, _) => sql.clone(),
+            LibraryItem::History(sql, ..) => sql.clone(),
         };
         self.tab.editor.insert_str(sql.trim_end());
         self.edited();
@@ -197,7 +322,8 @@ impl App {
 
     /// Opens a saved query (or history entry): in the current tab if it's
     /// empty and unsaved, otherwise in a new tab. A saved query that's
-    /// already open is switched to instead.
+    /// already open is switched to instead; a history entry run on another
+    /// open connection opens in a tab on that one.
     pub(in crate::app) fn open_library_item(&mut self, item: &LibraryItem) {
         let (name, sql, saved_id) = match item {
             LibraryItem::Saved(id) => {
@@ -207,21 +333,97 @@ impl App {
                 let Some(q) = self.library.get(id) else { return };
                 (Some(q.name.clone()), q.sql.clone(), Some(id.clone()))
             }
-            LibraryItem::History(sql, _) => (None, sql.clone(), None),
+            LibraryItem::History(sql, _, conn) => {
+                // On the connection it ran on, while that's open and isn't
+                // the tab's; an empty tab left for it goes.
+                // Only one called that: two, and it isn't known which.
+                let named = conn.as_deref().map(|name| self.conns_named(name)).unwrap_or_default();
+                let on = if let [one] = named.as_slice() { Some(*one) } else { None };
+                if let Some(id) = on.filter(|id| self.tabs[self.active_tab].conn != Some(*id)) {
+                    // Given way only when it holds nothing: no text, and
+                    // nothing run there.
+                    let untouched = self.tab.grid.results.is_none() && self.tab.last_sql.is_none();
+                    // And not the last tab on its connection: closing it
+                    // would close that too.
+                    let own = self.tabs[self.active_tab].conn;
+                    let shared = own.is_none_or(|c| self.tabs.iter().filter(|t| t.conn == Some(c)).count() > 1);
+                    let (was, blank) = (self.active_tab, self.tab_is_blank() && untouched && shared);
+                    let count = self.tabs.len();
+                    self.open_tab_on(id, sql);
+                    // Only once the query has its tab (one may not open yet).
+                    if blank && self.tabs.len() > count {
+                        self.close_tab_at(was);
+                    }
+                    return;
+                }
+                (None, sql.clone(), None)
+            }
         };
         self.open_sql_in_tab(name, &sql, saved_id);
+        // A run from a connection that isn't open: said, so it isn't run
+        // here unawares.
+        // Two open ones called that: which it was isn't known, even when
+        // this is one of them.
+        if let LibraryItem::History(_, _, Some(ran_on)) = item {
+            let here = self.connection.form.label();
+            let said = match self.conns_named(ran_on).len() {
+                0 if *ran_on != here => Some(t!("library.ran_elsewhere", conn = ran_on, here = here)),
+                0 | 1 => None,
+                _ => Some(t!("library.ran_on_one_of", conn = ran_on, here = here)),
+            };
+            if let Some(said) = said {
+                self.set_status(said, true);
+            }
+        }
     }
 
     pub(in crate::app) fn library_mouse(&mut self, ev: MouseEvent) {
         let (x, y) = (ev.column, ev.row);
         let (list, first) = self.hits.library_list;
+        // A tab: shown.
+        let (tabs_y, tabs) = &self.hits.library_tabs;
+        if matches!(ev.kind, MouseEventKind::Down(MouseButton::Left)) && y == *tabs_y {
+            let to = tabs.iter().find(|(a, b, _)| (*a..*b).contains(&x)).map(|(_, _, tab)| *tab);
+            if let (Some(to), Some(view)) = (to, &mut self.popups.library_view)
+                && view.tab != to
+            {
+                view.switch_tab();
+            }
+            return;
+        }
+        // The preview: a drag picks a part of it, to copy.
+        let preview = self.hits.library_preview;
+        let at = |x: u16, y: u16| {
+            let line = usize::from(y.clamp(preview.y, preview.bottom().saturating_sub(1)) - preview.y);
+            (line, usize::from(x.saturating_sub(preview.x)))
+        };
+        match ev.kind {
+            MouseEventKind::Down(MouseButton::Left) if inside(preview, x, y) => {
+                if let Some(view) = &mut self.popups.library_view {
+                    view.preview_sel = Some((at(x, y), at(x, y)));
+                }
+                return;
+            }
+            MouseEventKind::Drag(MouseButton::Left) => {
+                if let Some((from, _)) = self.popups.library_view.as_ref().and_then(|v| v.preview_sel) {
+                    let to = at(x, y);
+                    if let Some(view) = &mut self.popups.library_view {
+                        view.preview_sel = Some((from, to));
+                    }
+                }
+                return;
+            }
+            _ => {}
+        }
         // (Counted only for what moves or picks: not on every mouse move.)
         let moves = matches!(ev.kind, MouseEventKind::ScrollDown | MouseEventKind::ScrollUp | MouseEventKind::Down(_));
         let count = if moves { self.library_items().len() } else { 0 };
         let Some(view) = &mut self.popups.library_view else { return };
-        // A delete asked about is for the row it was asked on.
-        if matches!(ev.kind, MouseEventKind::ScrollDown | MouseEventKind::ScrollUp) {
+        // A delete asked about is for the row it was asked on; a part
+        // picked, for the query it was picked in.
+        if moves {
             view.confirm_delete = false;
+            view.preview_sel = None;
         }
         match ev.kind {
             MouseEventKind::ScrollDown => view.selected = (view.selected + 1).min(count.saturating_sub(1)),
@@ -244,6 +446,10 @@ impl App {
             _ => {}
         }
     }
+}
+
+fn ctrl_or_alt(key: KeyEvent) -> bool {
+    key.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
 }
 
 /// What a library change that wasn't made says, in the user's language.

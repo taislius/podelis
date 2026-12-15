@@ -314,8 +314,11 @@ async fn save_rename_group_and_search_queries() {
     run_sql(&mut app, "select 42 as answer").await;
     app.handle_key(key(KeyCode::F(3)));
     type_text(&mut app, "answer");
+    // On the saved queries first: the run is a `]` away.
+    assert!(app.library_items().is_empty());
+    app.handle_key(key(KeyCode::Char(']')));
     assert!(
-        matches!(app.library_items().as_slice(), [LibraryItem::History(sql, Some(_))] if sql == "select 42 as answer")
+        matches!(app.library_items().as_slice(), [LibraryItem::History(sql, Some(_), _)] if sql == "select 42 as answer")
     );
     app.handle_key(key(KeyCode::Enter));
     assert_eq!((app.tabs.len(), app.tab.editor.text().as_str()), (3, "select 42 as answer"));
@@ -546,13 +549,16 @@ fn the_library_finds_by_date() {
     app.library.add("today", "select 1").unwrap();
     let old = app.library.add("old", "select 2").unwrap();
     app.library.set_changed_for_tests(&old, 1_600_000_000);
-    app.history.push("select 3");
+    app.history.push("select 3", None);
     app.open_library();
     type_text(&mut app, "@today");
     let items = app.library_items();
-    assert_eq!(items.len(), 2, "{items:?}");
-    assert!(items.iter().any(|i| matches!(i, LibraryItem::History(sql, Some(_)) if sql == "select 3")));
-    assert!(matches!(&items[0], LibraryItem::Saved(id) if app.library.get(id).is_some_and(|q| q.changed.is_some())));
+    assert!(
+        matches!(items.as_slice(), [LibraryItem::Saved(id)] if app.library.get(id).is_some_and(|q| q.changed.is_some())),
+        "{items:?}"
+    );
+    app.handle_key(key(KeyCode::Char(']')));
+    assert!(matches!(app.library_items().as_slice(), [LibraryItem::History(sql, Some(_), _)] if sql == "select 3"));
     app.popups.library_view = None;
     app.open_library();
     type_text(&mut app, "@2020-09 select");
@@ -774,11 +780,10 @@ fn the_top_bars_lists_open_from_the_keyboard() {
     assert!(matches!(app.popups.palette.as_ref().map(|p| &p.mode), Some(PaletteMode::Saved)));
 }
 
-/// A menu item picked (not by its key) says its key once in the status
-/// bar, until the next key; the palette lists it first next time, as a
-/// shell's history does.
+/// A menu item picked (not by its key) runs as its key would, nothing more
+/// said; the palette lists it first next time, as a shell's history does.
 #[test]
-fn a_command_reached_without_its_key_says_it_and_comes_first_next_time() {
+fn a_command_reached_without_its_key_comes_first_next_time() {
     use crate::app::commands::Command;
     let (mut app, _dir) = test_app();
     app.screen = Screen::Query;
@@ -788,16 +793,12 @@ fn a_command_reached_without_its_key_says_it_and_comes_first_next_time() {
     let at = menu.items.iter().position(|i| i.command == Command::Action(Action::Format)).unwrap();
     app.popups.menu.as_mut().unwrap().selected = at;
     app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
-    let (key, _) = app.notes.taught.clone().expect("its key said");
-    assert_eq!(key, app.keymap.first_label(Action::Format));
-    app.handle_key(KeyEvent::new(KeyCode::Right, KeyModifiers::NONE));
-    assert!(app.notes.taught.is_none(), "until the next key");
     app.open_command_list("");
     assert_eq!(app.palette_items().first(), Some(&Command::Action(Action::Format)));
     assert!(app.ran_lately(Command::Action(Action::Format)));
 }
 
-/// A refused command says why, and isn't kept or taught; a list to pick
+/// A refused command says why, and isn't kept; a list to pick
 /// from (the watch's intervals) has only its picks, not the command that
 /// opened it again; with no snapshots, Ctrl+K C o says how to save one.
 #[test]
@@ -806,7 +807,6 @@ fn refused_commands_arent_kept_and_pick_lists_have_only_picks() {
     let (mut app, _dir) = test_app();
     app.screen = Screen::Query;
     app.run_command_reached(Command::GoToStatement);
-    assert!(app.notes.taught.is_none(), "nothing to go to: no key taught");
     assert!(!app.ran_lately(Command::GoToStatement));
     app.run_action(Action::Watch);
     let items = app.palette_items();
@@ -871,16 +871,15 @@ fn a_refused_menu_key_isnt_kept() {
     assert!(!app.ran_lately(Command::GoToStatement), "nothing ran here: refused");
 }
 
-/// A click that runs a command teaches its key but isn't kept in the
-/// history (that's the palette's, the menus' and Ctrl+K's).
+/// A click that runs a command isn't kept in the history (that's the
+/// palette's, the menus' and Ctrl+K's).
 #[test]
-fn a_click_teaches_but_isnt_kept() {
+fn a_click_isnt_kept() {
     use crate::app::commands::Command;
     let (mut app, _dir) = test_app();
     app.screen = Screen::Query;
     app.focus = Focus::Results;
     app.run_command_clicked(Command::Action(Action::Zoom));
-    assert!(app.notes.taught.is_some(), "its key said");
     assert!(!app.ran_lately(Command::Action(Action::Zoom)));
 }
 
@@ -910,4 +909,34 @@ fn a_pick_list_keeps_to_its_kind() {
     app.popups.palette.as_mut().unwrap().query.clear();
     let items = app.palette_items();
     assert!(!items.is_empty() && items.iter().all(|c| matches!(c, Command::Watch(_))), "{items:?}");
+}
+
+#[cfg(feature = "sqlite")]
+#[tokio::test]
+async fn ctrl_r_in_the_library_renames_the_query_picked() {
+    let (mut app, dir) = connected_app(ConnectionMode::Normal).await;
+    app.data_dir = Some(dir.path().to_path_buf());
+    let project = project_id(&app);
+    app.load_tabs(&project);
+    app.tab.editor.set_text("select 1");
+    app.handle_key(ctrl('s'));
+    type_text(&mut app, "reports/one");
+    app.handle_key(key(KeyCode::Enter));
+    app.handle_key(ctrl('k'));
+    app.handle_key(key(KeyCode::Char('l')));
+    assert!(app.popups.library_view.is_some());
+    app.handle_key(ctrl('r'));
+    assert!(app.popups.tab_prompt.is_some());
+    app.handle_key(key(KeyCode::Esc));
+    // A past run can't be renamed: it says so.
+    app.popups.library_view = None;
+    run_sql(&mut app, "select 2").await;
+    app.handle_key(ctrl('k'));
+    app.handle_key(key(KeyCode::Char('l')));
+    type_text(&mut app, "select 2");
+    app.handle_key(key(KeyCode::Char(']')));
+    assert!(matches!(app.library_items().first(), Some(LibraryItem::History(..))));
+    app.handle_key(ctrl('r'));
+    assert!(app.popups.tab_prompt.is_none());
+    assert!(app.notes.status.contains("Ctrl+S"), "{}", app.notes.status);
 }

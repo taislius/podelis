@@ -27,24 +27,12 @@ impl App {
                 self.step_result_set(true);
             } else {
                 self.set_result_tab(tab);
-                self.teach(match tab {
-                    ResultTab::Rows => commands::Command::ShowRows,
-                    ResultTab::Messages => commands::Command::ShowMessages,
-                    ResultTab::Plan => commands::Command::ShowPlan,
-                });
             }
         } else if hits.run_tabs_y == Some(y)
             && let Some((_, _, i)) = find(&hits.run_tabs)
         {
             self.focus = Focus::Results;
-            let from = self.tab.run_at;
             self.show_run(i);
-            // A step's key: `,` and `.` go one result at a time.
-            if i + 1 == from {
-                self.teach(commands::Command::EarlierResult);
-            } else if i == from + 1 {
-                self.teach(commands::Command::LaterResult);
-            }
         } else if inside(hits.run_source, x, y) || inside(hits.plan_source, x, y) {
             // The line above a result or a plan: to its statement, as `w`.
             self.run_command_clicked(commands::Command::GoToStatement);

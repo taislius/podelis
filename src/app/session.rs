@@ -424,6 +424,13 @@ impl App {
         self.connection.slots.parked.get(&id).map(|slot| slot.form.label())
     }
 
+    /// The open connections (shown or parked) called `name`.
+    pub(super) fn conns_named(&self, name: &str) -> Vec<ConnId> {
+        let active = self.connection.slots.active.filter(|_| self.connection.form.label() == name);
+        let parked = self.connection.slots.parked.iter().filter(|(_, s)| s.form.label() == name).map(|(id, _)| *id);
+        active.into_iter().chain(parked).collect()
+    }
+
     /// Where connection `id` goes (`PostgreSQL db.example.com:5432/shop`),
     /// for the connections list.
     pub(super) fn conn_address(&self, id: ConnId) -> String {

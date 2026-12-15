@@ -84,10 +84,8 @@ impl App {
             self.switch_tab(tab);
         } else if hits.tab_more.iter().any(|&(x0, x1)| at(x0, x1)) {
             self.open_tab_list();
-            self.teach_action(crate::config::keys::Action::TabList);
         } else if hits.new_tab.is_some_and(|(x0, x1)| at(x0, x1)) {
             self.new_tab(None, "", None);
-            self.teach_action(crate::config::keys::Action::NewTab);
         } else if let Some(&(_, _, action)) = hits.run_buttons.iter().find(|(x0, x1, _)| at(*x0, *x1)) {
             self.focus = Focus::Editor;
             self.run_action(action);
@@ -117,7 +115,6 @@ impl App {
             return false;
         }
         self.open_tx_picker();
-        self.teach_action(crate::config::keys::Action::TxMode);
         true
     }
 

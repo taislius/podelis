@@ -756,21 +756,20 @@ impl App {
     pub(in crate::app) fn open_snippets(&mut self) {
         self.refresh_library();
         let snippets = self.library.has_snippets();
-        self.popups.library_view = Some(LibraryView {
-            query: LineInput::new(if snippets { library::SNIPPETS } else { "" }),
-            selected: 0,
-            confirm_delete: false,
-            insert: true,
-            offset: 0,
-        });
+        let query = if snippets { library::SNIPPETS } else { "" };
+        self.popups.library_view = Some(LibraryView::new(query, true, !self.library.is_empty()));
         self.focus = Focus::Editor;
     }
 
     /// Puts `sql` in the current tab if it's empty and unsaved, otherwise
     /// in a new tab.
+    /// The shown tab is empty, unsaved and idle: something opened can take it.
+    pub(in crate::app) fn tab_is_blank(&self) -> bool {
+        self.tab.editor.is_empty() && self.tabs[self.active_tab].saved_id.is_none() && !self.running_here()
+    }
+
     pub(in crate::app) fn open_sql_in_tab(&mut self, name: Option<String>, sql: &str, saved_id: Option<SavedQueryId>) {
-        let current_blank = self.tab.editor.is_empty() && self.tabs[self.active_tab].saved_id.is_none();
-        if current_blank && !self.running_here() {
+        if self.tab_is_blank() {
             let name = name.unwrap_or_else(|| self.tabs[self.active_tab].name.clone());
             self.tabs[self.active_tab] = TabMeta { name, saved_id, ..self.tabs[self.active_tab].clone() };
             self.tab.editor.set_text(sql);

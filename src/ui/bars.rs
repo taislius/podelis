@@ -345,12 +345,9 @@ fn key_hints(app: &App, width: u16) -> Vec<Span<'static>> {
             && app.focus == Focus::Editor
             && app.hits.run_buttons.iter().any(|(_, _, b)| *b == a)
     };
-    // Tab to the next pane, as Ctrl+K, is the key to learn: not said,
-    // unless after a word it completes (then Esc first moves on).
-    let next_pane = app.tab_completes().then(|| ("ESC TAB".to_string(), t!("hint.next_pane")));
+    // Tab to the next pane, as Ctrl+K, is the key to learn: never said.
     let editor_hints: Vec<(Option<Action>, (String, &str))> = [
         (Some(Action::RunStatement), Some((keys.short_label(Action::RunStatement), t!("hint.statement")))),
-        (None, next_pane),
         (None, Some((keys.short_label(Action::NewTab), t!("hint.new_tab")))),
         (None, Some((keys.short_label(Action::SaveTab), t!("hint.save")))),
         (None, Some((keys.short_label(Action::Library), t!("hint.library")))),
@@ -403,10 +400,6 @@ fn key_hints(app: &App, width: u16) -> Vec<Span<'static>> {
     if matches!(app.screen, Screen::Query) && app.panes.zoomed {
         let back = if app.focus == Focus::Editor { keys.short_label(Action::Zoom) } else { "z".to_string() };
         chips.push(chip(&back, t!("hint.unzoom"), true));
-    }
-    // A command just reached without its key: its key, to learn it.
-    if let Some((key, what)) = &app.notes.taught {
-        chips.push(chip(key, &format!("{what}, {}", t!("hint.next_time")), false));
     }
     if app.settings.hints == Hints::Full {
         // Run works only from the editor: its key, there, when its bar

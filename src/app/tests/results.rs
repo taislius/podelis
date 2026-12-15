@@ -1958,6 +1958,7 @@ fn a_selection_of_messages_stays_as_old_ones_go() {
 }
 
 /// No key writes a file: `J` and `i` do nothing, `e` opens the form.
+#[cfg(feature = "sqlite")]
 #[tokio::test]
 async fn no_key_exports_without_the_form() {
     let (mut app, dir) = connected_app(ConnectionMode::Normal).await;

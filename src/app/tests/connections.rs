@@ -287,7 +287,7 @@ fn projects_keep_separate_connections_and_history() {
 
     app.open_project_by_name("A").unwrap();
     assert_eq!(app.profiles().len(), 1);
-    app.history.push("select 'a'");
+    app.history.push("select 'a'", None);
     app.open_project_by_name("b").unwrap();
     assert_eq!(app.profiles().len(), 2);
     assert_eq!(app.history.older(""), None);
@@ -2387,4 +2387,76 @@ async fn alt_r_checks_the_connection_from_the_editor() {
     app.handle_key(KeyEvent::new(KeyCode::Char('r'), KeyModifiers::ALT));
     assert!(app.connection.checking, "{}", said(&app));
     assert_eq!(app.tab.editor.text(), "select 1", "nothing typed");
+}
+
+/// History says which connection ran each query: the library shows it,
+/// finds by it, and opens the query on that connection while it's open.
+#[cfg(feature = "sqlite")]
+#[tokio::test]
+async fn a_past_run_opens_on_its_connection() {
+    use crate::app::windows::library::LibraryItem;
+    let (mut app, dir) = test_app();
+    let project = project_id(&app);
+    let (a, b) = (file_profile("alpha", &dir.path().join("a.db")), file_profile("beta", &dir.path().join("b.db")));
+    app.store.upsert(&project, None, a.clone()).unwrap();
+    app.store.upsert(&project, None, b.clone()).unwrap();
+    connect_profile(&mut app, &a).await;
+    run_sql(&mut app, "select 'from alpha'").await;
+    open_in_new_tab(&mut app);
+    connect_profile(&mut app, &b).await;
+    let beta = app.tabs[app.active_tab].conn;
+    // Found by its connection's name, and said on its row.
+    // Nothing saved: on the history.
+    app.handle_key(key(KeyCode::F(3)));
+    type_text(&mut app, "alpha");
+    let items = app.library_items();
+    assert!(
+        matches!(items.as_slice(), [LibraryItem::History(sql, _, Some(conn))] if sql == "select 'from alpha'" && conn == "alpha"),
+        "{items:?}"
+    );
+    // Opened from beta's empty tab: in a tab on alpha. The empty tab is
+    // beta's only one, so it stays (closing it would close beta).
+    assert!(app.tab.editor.is_empty());
+    let (beta_tab, tabs) = (app.active_tab, app.tabs.len());
+    app.handle_key(key(KeyCode::Enter));
+    assert_eq!(app.tab.editor.text(), "select 'from alpha'");
+    assert_eq!(app.connection.form.name, "alpha");
+    assert_ne!(app.tabs[app.active_tab].conn, beta);
+    assert_eq!(app.tabs.len(), tabs + 1, "beta's only tab stays");
+    assert_eq!(app.conns_named("beta").len(), 1, "beta is still open");
+    // Another empty tab on beta: that one gives way.
+    app.switch_tab(beta_tab);
+    app.handle_key(ctrl('t'));
+    assert_eq!(app.tabs[app.active_tab].conn, beta);
+    let tabs = app.tabs.len();
+    app.handle_key(key(KeyCode::F(3)));
+    if app.popups.library_view.as_ref().unwrap().tab != crate::app::windows::library::LibraryTab::History {
+        app.handle_key(key(KeyCode::Char(']')));
+    }
+    type_text(&mut app, "from alpha");
+    app.handle_key(key(KeyCode::Enter));
+    assert_eq!(app.tabs.len(), tabs, "the empty tab didn't stay behind");
+    assert_eq!(app.conns_named("beta").len(), 1, "beta is still open");
+    // A tab with results, its text cleared, isn't empty: it stays.
+    app.switch_tab(beta_tab);
+    run_sql(&mut app, "select 'on beta'").await;
+    app.tab.editor.set_text("");
+    let tabs = app.tabs.len();
+    app.handle_key(key(KeyCode::F(3)));
+    if app.popups.library_view.as_ref().unwrap().tab != crate::app::windows::library::LibraryTab::History {
+        app.handle_key(key(KeyCode::Char(']')));
+    }
+    type_text(&mut app, "from alpha");
+    app.handle_key(key(KeyCode::Enter));
+    assert_eq!(app.tabs.len(), tabs + 1, "the tab with results stays");
+    // A run on a connection that isn't open: opened here, and said.
+    app.push_history_for_tests_on("select 'elsewhere'", "gamma");
+    app.handle_key(key(KeyCode::F(3)));
+    if app.popups.library_view.as_ref().unwrap().tab != crate::app::windows::library::LibraryTab::History {
+        app.handle_key(key(KeyCode::Char(']')));
+    }
+    type_text(&mut app, "elsewhere");
+    app.handle_key(key(KeyCode::Enter));
+    assert!(app.tab.editor.text().contains("select 'elsewhere'"));
+    assert!(said(&app).contains("gamma"), "{}", said(&app));
 }

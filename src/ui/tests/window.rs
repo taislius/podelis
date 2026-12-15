@@ -488,21 +488,19 @@ fn ctrl_l_redraws_on_the_projects_screen_too() {
     assert!(matches!(app.screen, Screen::Projects));
 }
 
-/// Right after a word Tab completes: then the footer says how to move on
-/// (Esc, Tab), the one time Tab is shown.
+/// Tab isn't in the footer, not even after a word, where it completes.
 #[test]
-fn the_footer_says_esc_tab_after_a_word() {
+fn the_footer_never_says_tab() {
     let (mut app, _dir) = query_app();
     app.settings.hints = crate::config::settings::Hints::Full;
     app.focus = Focus::Editor;
-    app.notes.status.clear();
     app.tab.editor.set_text("sel");
     app.handle_key(key(KeyCode::End));
     app.notes.status.clear();
     assert!(app.tab_completes(), "after a word");
     let screen = render(&mut app, 140, 30);
     let footer = screen.lines().last().unwrap();
-    assert!(footer.contains("ESC TAB"), "{footer}");
+    assert!(!footer.contains("ESC TAB") && !footer.contains(" Tab "), "{footer}");
 }
 
 /// The results have no `menu ▾` any more: only `export ▾`, with rows.
