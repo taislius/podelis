@@ -182,12 +182,31 @@ const EDIT: &[(Heading, &[Entry])] = &[
 const RESULTS: &[(Heading, &[Entry])] = &[
     (
         Heading::Look,
-        &[I(C::ShowRows), I(C::ShowMessages), I(C::ShowPlan), I(C::FullValue), I(C::RecordView), I(C::Vertical)],
+        &[
+            I(C::ShowRows),
+            I(C::ShowMessages),
+            I(C::ShowPlan),
+            I(C::FullValue),
+            I(C::RecordView),
+            I(C::Vertical),
+            I(C::WholeMessage),
+        ],
     ),
     (Heading::Find, &[I(C::Sort), I(C::FilterRows), I(C::Chart), I(C::Follow)]),
-    (Heading::Copy, &[I(C::CopyCell), I(C::CopyRow), I(C::CopyMenu), I(C::CopyMessage), I(C::CopyMessages)]),
+    (
+        Heading::Copy,
+        &[
+            I(C::CopyCell),
+            I(C::CopyRow),
+            I(C::CopyMenu),
+            I(C::CopyMessage),
+            I(C::CopyMessages),
+            I(C::CopyPlanLines),
+            I(C::CopyWholePlan),
+        ],
+    ),
     (Heading::Send, &[I(C::Action(A::Export)), I(C::OpenRows), I(C::PipeRows)]),
-    (Heading::Other, &[I(C::LoadMore), I(C::OtherResults), I(C::GoToStatement), I(C::WholeMessage), I(C::GoToError)]),
+    (Heading::Other, &[I(C::LoadMore), I(C::OtherResults), I(C::GoToStatement), I(C::GoToError)]),
     (Heading::Change, &[I(C::EditCell), I(C::AddRow), I(C::MarkRow), I(C::DeleteRows)]),
 ];
 
@@ -245,6 +264,10 @@ pub struct WinState {
     pub tab: WinTab,
     pub selected: usize,
     pub sub_selected: usize,
+    /// Whether an item is picked: none until ↑ ↓, the mouse or a group,
+    /// so Enter on a window just shown searches (as Ctrl+K Enter always
+    /// has) and never runs whatever happens to come first.
+    pub picked: bool,
 }
 
 /// A row of a tab, as drawn.
@@ -287,7 +310,7 @@ impl App {
     fn other_key(&self, command: C) -> String {
         let leader = format!("{} ", self.keymap.first_label(A::Palette));
         match command {
-            // Its pane's key, `E`, beside its Ctrl+K letter.
+            // Its pane's key, `e`, beside its Ctrl+K letter `E`.
             C::Action(A::Export) => C::ExportMenu.key_here(self, Here::Rows),
             C::Action(a) => {
                 let mut keys = self.keymap.label(a).split(" · ");
@@ -312,7 +335,8 @@ impl App {
                     Can::No { why, .. } => (true, why),
                     Can::Yes => (false, command.text(self)),
                 };
-                WinItem { entry, letter, label: command.label(self), keys: self.other_key(command), dimmed, hint }
+                let label = short_label(&command.label(self));
+                WinItem { entry, letter, label, keys: self.other_key(command), dimmed, hint }
             }
             Entry::Group(c) => {
                 let label = group_name(c).to_string();
@@ -378,10 +402,6 @@ impl App {
     /// Ctrl+K m, F10: the window at once, on the focused pane's tab.
     pub(in crate::app) fn open_window(&mut self) {
         self.open_palette(true);
-        let tab = WinTab::of(self.here());
-        if let Some(palette) = &mut self.popups.palette {
-            palette.win = WinState { tab, ..WinState::default() };
-        }
     }
 
     /// A key in the shown window that isn't a letter: tabs, moving, Enter.
@@ -409,10 +429,35 @@ impl App {
             KeyCode::Right | KeyCode::Left if !shown => {
                 to_tab(self, if key.code == KeyCode::Right { 1 } else { -1 });
             }
-            // On the letters, ↑ ↓ and Enter search, as they always have.
+            // Before it shows nothing is selected to act on: ↑ ↓ and Enter
+            // search, as typed quickly they always have.
+            _ if !shown => return false,
+            // The letters aren't a list: there the moving keys and Enter do
+            // nothing (`/` searches); the letters go on as always.
+            KeyCode::Up
+            | KeyCode::Down
+            | KeyCode::PageUp
+            | KeyCode::PageDown
+            | KeyCode::Home
+            | KeyCode::End
+            | KeyCode::Enter
+                if win.tab == WinTab::Keys => {}
             _ if win.tab == WinTab::Keys && !matches!(key.code, KeyCode::Left | KeyCode::Right) => return false,
             KeyCode::Left if group.is_some() => self.close_window_group(),
             KeyCode::Left => to_tab(self, -1),
+            // Nothing picked yet: Enter searches, the first ↑ or ↓ picks
+            // the first item, → goes on to the next tab.
+            KeyCode::Enter if group.is_none() && !win.picked => {
+                if let Some(p) = &mut self.popups.palette {
+                    p.search();
+                }
+            }
+            KeyCode::Up | KeyCode::Down | KeyCode::PageUp | KeyCode::PageDown | KeyCode::Home | KeyCode::End
+                if group.is_none() && !win.picked =>
+            {
+                set(self, WinState { selected: 0, picked: true, ..win });
+            }
+            KeyCode::Right if group.is_none() && !win.picked => to_tab(self, 1),
             KeyCode::Right if group.is_none() => {
                 if let Some(Entry::Group(c)) = self.win_items(win.tab).get(win.selected).map(|i| i.entry) {
                     self.open_window_group(c);
@@ -467,6 +512,72 @@ impl App {
         }
     }
 
+    /// The mouse over the window: a click on a tab shows it, on an item
+    /// runs it as Enter would (a group opens), outside closes the window;
+    /// the wheel moves the selection.
+    pub(in crate::app) fn window_mouse(&mut self, kind: crossterm::event::MouseEventKind, x: u16, y: u16) {
+        use crossterm::event::{KeyCode, KeyEvent, MouseButton, MouseEventKind as M};
+        let hits = self.hits.window.clone();
+        let inside = super::super::mouse::inside;
+        let Some(palette) = &self.popups.palette else { return };
+        let (tab, group) = (palette.win.tab, palette.group());
+        // Not yet drawn as it is: nothing known to click on.
+        if hits.drawn != Some((tab, group)) {
+            return;
+        }
+        match kind {
+            M::ScrollDown | M::ScrollUp if tab != WinTab::Keys => {
+                self.handle_window_key(KeyEvent::from(if kind == M::ScrollDown { KeyCode::Down } else { KeyCode::Up }));
+            }
+            M::Down(MouseButton::Left) => {
+                if let Some(g) = group.filter(|_| inside(hits.sub, x, y)) {
+                    let Some(&(_, i)) = hits.sub_rows.iter().find(|(row, _)| *row == y) else { return };
+                    if let Some(p) = &mut self.popups.palette {
+                        p.win.sub_selected = i;
+                    }
+                    if let Some(item) = self.group_items(g).get(i).cloned() {
+                        self.run_window_item(&item);
+                    }
+                } else if !inside(hits.rect, x, y) {
+                    self.popups.palette = None;
+                } else if y == hits.tabs_y {
+                    let Some(&(_, _, to)) = hits.tabs.iter().find(|(a, b, _)| (*a..*b).contains(&x)) else { return };
+                    if let Some(p) = &mut self.popups.palette {
+                        p.win = WinState { tab: to, ..WinState::default() };
+                        p.mode = super::palette::PaletteMode::Leader { menu: true, group: None };
+                    }
+                    self.notes.status.clear();
+                } else if let Some(&(_, i)) = hits.rows.iter().find(|(row, _)| *row == y) {
+                    if let Some(p) = &mut self.popups.palette {
+                        p.win.selected = i;
+                        p.win.picked = true;
+                        p.mode = super::palette::PaletteMode::Leader { menu: true, group: None };
+                    }
+                    if let Some(item) = self.win_items(tab).get(i).cloned() {
+                        self.run_window_item(&item);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// A group opened by its letter: the window on the tab that holds it,
+    /// its item selected, so its box hangs beside it (the Keys tab stays).
+    pub(in crate::app) fn show_group_tab(&mut self, c: char) {
+        let Some(win) = self.popups.palette.as_ref().map(|p| p.win) else { return };
+        if win.tab == WinTab::Keys {
+            return;
+        }
+        let holds = |tab: &WinTab| tab.sections().iter().any(|(_, entries)| entries.contains(&Entry::Group(c)));
+        let Some(tab) = WinTab::ALL.iter().copied().find(holds) else { return };
+        let at = self.win_items(tab).iter().position(|i| i.entry == Entry::Group(c)).unwrap_or(0);
+        if let Some(p) = &mut self.popups.palette {
+            p.win.tab = tab;
+            p.win.selected = at;
+        }
+    }
+
     pub(in crate::app) fn open_window_group(&mut self, c: char) {
         if let Some(p) = &mut self.popups.palette {
             p.mode = super::palette::PaletteMode::Leader { menu: true, group: Some(c) };
@@ -478,8 +589,49 @@ impl App {
     fn close_window_group(&mut self) {
         if let Some(p) = &mut self.popups.palette {
             p.mode = super::palette::PaletteMode::Leader { menu: true, group: None };
+            // Back on the item that opened it: picked.
+            p.win.picked = true;
         }
     }
+}
+
+impl App {
+    /// A Ctrl+K group's commands, in their order: `None` while its letter
+    /// doesn't open a group (rebound to run something).
+    pub(in crate::app) fn group_commands(&self, group: char) -> Option<Vec<C>> {
+        (self.keymap.leader_step(&[group]) == LeaderStep::Group).then(|| {
+            let keys = self.keymap.leader_keys();
+            keys.into_iter().filter(|(k, _)| k.len() == 2 && k[0] == group).map(|(_, a)| C::Action(a)).collect()
+        })
+    }
+
+    /// Where `command` is in the window: its tab, and the group it's in
+    /// there, if any (for the list of every command).
+    pub fn command_place(&self, command: C) -> Option<(WinTab, Option<char>)> {
+        // Export from the results' own key is Ctrl+K E's place.
+        let command = if command == C::ExportMenu { C::Action(A::Export) } else { command };
+        WinTab::ALL.iter().find_map(|tab| {
+            tab.sections().iter().flat_map(|(_, entries)| entries.iter()).find_map(|entry| match *entry {
+                Entry::Item(c) if c == command => Some((*tab, None)),
+                Entry::Group(g) if self.group_commands(g).is_some_and(|cs| cs.contains(&command)) => {
+                    Some((*tab, Some(g)))
+                }
+                _ => None,
+            })
+        })
+    }
+}
+
+/// A command's name in the window: a long description up to its first
+/// `: ` or ` (` (*Tabs: every open tab…* is *Tabs*). The line under the
+/// list says the whole of the selected one.
+fn short_label(label: &str) -> String {
+    const LONG: usize = 44;
+    if label.chars().count() <= LONG {
+        return label.to_string();
+    }
+    let cut = [": ", " ("].iter().filter_map(|sep| label.find(sep)).min();
+    cut.map_or(label, |at| &label[..at]).to_string()
 }
 
 /// A Ctrl+K group's name, by its letter.

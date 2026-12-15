@@ -152,7 +152,6 @@ const RESULTS_KEYS: Keys = &[
     (KeyCode::Char('1'), Command::ShowRows),
     (KeyCode::Char('2'), Command::ShowMessages),
     (KeyCode::Char('3'), Command::ShowPlan),
-    (KeyCode::Char('m'), Command::Action(Action::Menu)),
     (KeyCode::Char(','), Command::EarlierResult),
     (KeyCode::Char('.'), Command::LaterResult),
     (KeyCode::Char('p'), Command::Pin),
@@ -161,10 +160,6 @@ const RESULTS_KEYS: Keys = &[
 
 /// Where a result would be, with none (a failed run's error shown there).
 const EMPTY_KEYS: Keys = &[(KeyCode::Char('y'), Command::CopyMessage), (KeyCode::Char('w'), Command::GoToStatement)];
-
-const fn shown(format: Format) -> Command {
-    Command::Rows { to: Dest::ExportShown, format }
-}
 
 /// Over a grid of rows.
 const GRID_KEYS: Keys = &[
@@ -181,10 +176,9 @@ const GRID_KEYS: Keys = &[
     (KeyCode::Char('y'), Command::CopyCell),
     (KeyCode::Char('Y'), Command::CopyRow),
     (KeyCode::Char('C'), Command::CopyMenu),
+    // Export only through its form: no key writes a file without asking.
+    (KeyCode::Char('e'), Command::ExportMenu),
     (KeyCode::Char('E'), Command::ExportMenu),
-    (KeyCode::Char('e'), shown(Format::Csv)),
-    (KeyCode::Char('J'), shown(Format::Json)),
-    (KeyCode::Char('i'), shown(Format::Sql)),
     (KeyCode::Char('o'), Command::OpenRows),
     (KeyCode::Char('|'), Command::PipeRows),
     (KeyCode::Char('M'), Command::LoadMore),
@@ -224,7 +218,6 @@ const NAVIGATOR_KEYS: Keys = &[
     (KeyCode::Char('.'), Command::SystemTables),
     (KeyCode::Char('r'), Command::RefreshSchema),
     (KeyCode::Char('z'), Command::Action(Action::Zoom)),
-    (KeyCode::Char('m'), Command::Action(Action::Menu)),
     (KeyCode::Char(' '), Command::Action(Action::Palette)),
 ];
 
@@ -556,6 +549,9 @@ impl Command {
             Action::Explain => t!("menu.explain"),
             Action::ExplainAnalyze => t!("menu.explain_analyze"),
             Action::AiExplain => t!("menu.ai_explain"),
+            Action::Ask => t!("menu.ask"),
+            Action::Memory => t!("menu.memory"),
+            Action::Agents => t!("menu.agents"),
             Action::TxMode => t!("menu.tx_mode"),
             Action::InsertSnippet => t!("menu.snippet"),
             Action::SaveStatement => t!("menu.save_statement"),

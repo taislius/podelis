@@ -1,6 +1,5 @@
 ---
 source: src/ui/tests/menus.rs
-assertion_line: 242
 expression: items(&app)
 ---
 RESULTS
@@ -12,6 +11,6 @@ Copy the message  [y]  (dimmed)
 ---
 Other results…  [r]  (dimmed)
 Go to its statement  [w]  (dimmed)
-Zoom this pane (and back)  [Ctrl+K z]
 ---
+Zoom this pane (and back)  [Ctrl+K z]
 Check or reconnect the connection  [Alt+R]  (dimmed)

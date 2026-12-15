@@ -163,3 +163,10 @@ pub(super) fn monkey_results(round: u64) -> QueryOutcome {
         ..QueryOutcome::default()
     }
 }
+
+/// Ctrl+K's window on its Keys tab (it opens on the pane's): the letters.
+pub(super) fn keys_tab(app: &mut App) {
+    if let Some(palette) = &mut app.popups.palette {
+        palette.win.tab = crate::app::query_screen::window::WinTab::Keys;
+    }
+}

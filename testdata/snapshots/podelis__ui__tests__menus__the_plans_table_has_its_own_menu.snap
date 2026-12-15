@@ -3,10 +3,12 @@ source: src/ui/tests/menus.rs
 expression: items(&app)
 ---
 QUERY PLAN
+Show the rows  [1]
+Show the messages  [2]
+Show the plan  [3]
 Show the full value  [↵]
 Show the row vertically  [x]
 All rows, one column a line (\G)  [X]
-Zoom this pane (and back)  [z]
 ---
 Sort by this column  [s]
 Filter the rows  [/]
@@ -16,6 +18,8 @@ Copy the cell  [y]
 Copy the row (or the marked rows)  [Y]
 Copy the rows as…  [C]
 ---
-Export…  [E]
+Export…  [e]
 Open in an app…  [o]
 Pipe through a command…  [|]
+---
+Zoom this pane (and back)  [z]

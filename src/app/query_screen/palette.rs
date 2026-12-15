@@ -49,9 +49,23 @@ pub struct Palette {
     picks: Option<fn(Command) -> bool>,
     /// The window's tab and selection, once it's shown.
     pub win: super::window::WinState,
+    /// The search was opened from the shown window: Esc goes back to it.
+    back_to_window: bool,
 }
 
 impl Palette {
+    /// The letters become the search of every command; Esc comes back to
+    /// the window if it was shown.
+    pub(super) fn search(&mut self) {
+        self.back_to_window = self.menu_shown();
+        self.mode = PaletteMode::Commands;
+    }
+
+    /// The search was opened from the shown window: it's drawn in it.
+    pub fn searched_in_window(&self) -> bool {
+        self.back_to_window && matches!(self.mode, PaletteMode::Commands)
+    }
+
     fn new(mode: PaletteMode, selected: usize, snapshots: Vec<crate::transfer::snapshots::Saved>) -> Self {
         Palette {
             query: LineInput::default(),
@@ -62,6 +76,7 @@ impl Palette {
             snapshots,
             picks: None,
             win: super::window::WinState::default(),
+            back_to_window: false,
         }
     }
 
@@ -122,8 +137,11 @@ impl Palette {
 impl App {
     /// Waits for a letter; `menu_now` shows the menu at once (for `?`).
     pub(in crate::app) fn open_palette(&mut self, menu_now: bool) {
-        self.popups.palette =
-            Some(Palette::new(PaletteMode::Leader { menu: menu_now, group: None }, 0, self.snapshots()));
+        let mut palette = Palette::new(PaletteMode::Leader { menu: menu_now, group: None }, 0, self.snapshots());
+        // The window, when it shows, opens where you are: the focused
+        // pane's tab (every item there shows its letter; Keys is a Tab away).
+        palette.win.tab = super::window::WinTab::of(self.here());
+        self.popups.palette = Some(palette);
         if !menu_now {
             let key = self.keymap.short_label(Action::Palette);
             // With no menu coming by itself, how to get it.
@@ -495,6 +513,13 @@ impl App {
             return;
         }
         match key.code {
+            // From the window: back to it, as it was.
+            KeyCode::Esc if palette.back_to_window => {
+                palette.back_to_window = false;
+                palette.query = LineInput::default();
+                palette.selected = 0;
+                palette.mode = PaletteMode::Leader { menu: true, group: None };
+            }
             KeyCode::Esc => self.popups.palette = None,
             // Back to the letters.
             // (Not from the tab list: it has no letters to go back to.)
@@ -545,10 +570,14 @@ impl App {
                 palette.mode = PaletteMode::Leader { menu: true, group };
             }
             // Ctrl+K again, or arrows/Enter: the full list.
-            _ if again => palette.mode = PaletteMode::Commands,
-            KeyCode::Up | KeyCode::Down | KeyCode::Enter => palette.mode = PaletteMode::Commands,
+            _ if again => palette.search(),
+            KeyCode::Up | KeyCode::Down | KeyCode::Enter => palette.search(),
             // Out of a group: the letters again.
-            KeyCode::Backspace if group.is_some() => palette.mode = PaletteMode::Leader { menu: true, group: None },
+            // Back on the item that opened it, picked (as ← does).
+            KeyCode::Backspace if group.is_some() => {
+                palette.mode = PaletteMode::Leader { menu: true, group: None };
+                palette.win.picked = true;
+            }
             KeyCode::Char(c) if !ctrl => match group {
                 Some(group) => self.handle_group_letter(group, c),
                 None => self.handle_top_letter(c),
@@ -594,9 +623,10 @@ impl App {
                     let key = self.keymap.short_label(Action::Palette);
                     self.set_status(format!("{key} {c}…"), false);
                 }
+                self.show_group_tab(c);
             }
             LeaderStep::Nothing => {
-                palette.mode = PaletteMode::Commands;
+                palette.search();
                 if c != '/' && c != ' ' {
                     palette.query.insert_str(&c.to_string());
                 }
@@ -626,6 +656,7 @@ impl App {
                 palette.mode = PaletteMode::Leader { menu: true, group: Some(group) };
                 palette.win.sub_selected = 0;
                 self.notes.status.clear();
+                self.show_group_tab(group);
             }
         }
     }

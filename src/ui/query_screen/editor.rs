@@ -745,9 +745,9 @@ fn tx_help_width(app: &App) -> u16 {
 /// The footer's right: the transaction modes to pick from, or, while a
 /// transaction is open, what to do about it (the status bar shows the
 /// connection's production or read-only mode). `saying`: the footer's left
-/// says something (a note, a problem it shows): every mode isn't listed
-/// then, and under 100 columns an idle one's is said without its label (an
-/// open or failed transaction is said whole: it's what matters most).
+/// says something (a note, a problem it shows): under 100 columns an idle
+/// mode is said without its label then (an open or failed transaction is
+/// said whole: it's what matters most).
 fn tx_status(app: &App, width: u16, saying: bool) -> Vec<Span<'static>> {
     let compact = saying && width < 100;
     let t = theme();
@@ -768,19 +768,14 @@ fn tx_status(app: &App, width: u16, saying: bool) -> Vec<Span<'static>> {
         TxnState::Idle if app.connection.mode == ConnectionMode::ReadOnly => {
             vec![Span::styled(t!("tx.label"), muted()), Span::styled(format!(" {}", t!("tx.read_only")), dim())]
         }
-        // All four modes when there's room next to the run key, else the current one.
+        // Only the current one: the picker (a click, or its key) lists and
+        // explains them all. Automatic is the usual, said plainly; the others
+        // in orange, to be noticed.
         TxnState::Idle => {
             let mut spans = if compact { Vec::new() } else { vec![Span::styled(t!("tx.label"), muted())] };
-            let all = width >= 100 && !saying;
-            for mode in TxMode::ALL {
-                if mode == app.connection.tx_mode {
-                    spans.push(Span::raw(" "));
-                    // The current mode in bold orange, without a filled background.
-                    spans.push(Span::styled(format!(" {} ", mode.short()), bold(t.warn)));
-                } else if all {
-                    spans.push(Span::styled(format!("  {} ", mode.short()), dim()));
-                }
-            }
+            let mode = app.connection.tx_mode;
+            let style = if mode == TxMode::AutoCommit { fg(t.text) } else { bold(t.warn) };
+            spans.push(Span::styled(format!(" {} ▾", mode.short()), style));
             spans.push(Span::styled(tx_help(app), muted()));
             spans
         }

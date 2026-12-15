@@ -1,6 +1,5 @@
 ---
 source: src/ui/tests/navigator.rs
-assertion_line: 55
 expression: "render(&mut app, 90, 16)"
 ---
 "   PODĖLIS v0.0.0     │  project:  shop  · connection:  prod                              "
@@ -8,10 +7,10 @@ expression: "render(&mut app, 90, 16)"
 "│ / filter by name…          │┃ Query 1 ┃ +                        F5 Run   F6 Statement │"
 "│ ▼ (default database)       ││  2  from users                                           │"
 "│ TABLES                   2 ││  3  where id < 4;                                        │"
-"│  + orders           942.0k ││                          Transaction:  auto-commit  ^K x │"
+"│  + orders           942.0k ││                          Transaction: auto-commit ▾ ^K x │"
 "│  − users             24.8k │└──────────────────────────────────────────────────────────┘"
 "│      ◇ id       integer PK │┌ QUERY RESULT ────────────────────────────────────────────┐"
-"│      ◇ email          text ││ RESULT 3 rows │ MESSAGES │ QUERY PLAN │                  │"
+"│      ◇ email          text ││ RESULT 3 rows │ MESSAGES │ QUERY PLAN │       e export ▾ │"
 "│      ◇ note           text ││ #     id email            note                           │"
 "│ VIEWS                    1 ││ ─── ──── ──────────────── ─────────────────              │"
 "│  ◇ active_users       view ││ 01     1 ana@example.com  ∅                              │"

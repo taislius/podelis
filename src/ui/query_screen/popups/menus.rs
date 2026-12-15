@@ -191,7 +191,11 @@ fn which_key_lines(app: &App, inner: usize) -> Vec<Line<'static>> {
 
 /// The tabs along the window's top, the shown one marked; when they don't
 /// all fit, the others are shortened.
-fn window_tab_row(shown: crate::app::query_screen::window::WinTab, inner: usize) -> Line<'static> {
+/// The tab row, and each tab's columns in it (from the row's start).
+fn window_tab_row(
+    shown: crate::app::query_screen::window::WinTab,
+    inner: usize,
+) -> (Line<'static>, Vec<(u16, u16, crate::app::query_screen::window::WinTab)>) {
     use crate::app::query_screen::window::WinTab;
     let t = theme();
     let titles: Vec<(WinTab, &str)> = WinTab::ALL.iter().map(|tab| (*tab, tab.title())).collect();
@@ -205,14 +209,53 @@ fn window_tab_row(shown: crate::app::query_screen::window::WinTab, inner: usize)
         usize::MAX
     };
     let mut spans = vec![Span::raw(" ")];
+    let mut at = 1u16;
+    let mut columns = Vec::new();
     for (tab, title) in titles {
-        if tab == shown {
-            spans.push(Span::styled(format!(" {title} "), bold(t.on_accent).bg(t.accent)));
+        let span = if tab == shown {
+            Span::styled(format!(" {title} "), bold(t.on_accent).bg(t.accent))
         } else {
-            spans.push(Span::styled(format!(" {} ", truncate(title, share)), muted()));
+            Span::styled(format!(" {} ", truncate(title, share)), muted())
+        };
+        let w = span.content.chars().count() as u16;
+        columns.push((at, at + w, tab));
+        at += w;
+        spans.push(span);
+    }
+    (Line::from(spans), columns)
+}
+
+/// `text` in lines of at most `width` characters, broken between words
+/// (a word longer than a line is cut into pieces).
+fn wrap_words(text: &str, width: usize) -> Vec<String> {
+    let width = width.max(1);
+    let mut lines = vec![String::new()];
+    for word in text.split_whitespace() {
+        let mut word: Vec<char> = word.chars().collect();
+        loop {
+            let line = lines.last_mut().expect("a line");
+            let used = line.chars().count();
+            let gap = usize::from(used > 0);
+            if used + gap + word.len() <= width {
+                if gap == 1 {
+                    line.push(' ');
+                }
+                line.extend(word.iter());
+                break;
+            }
+            if used == 0 {
+                line.extend(word.drain(..width));
+                lines.push(String::new());
+            } else {
+                lines.push(String::new());
+            }
         }
     }
-    Line::from(spans)
+    lines.retain(|l| !l.is_empty());
+    if lines.is_empty() {
+        lines.push(String::new());
+    }
+    lines
 }
 
 /// One item's line: its Ctrl+K letter, its words, its other key.
@@ -243,16 +286,32 @@ fn window_item_line(
 /// Ctrl+K's window: the tabs, then the shown one (Keys: every letter; the
 /// others: their groups), what the selected item does, and an open group's
 /// letters beside it.
-fn draw_window(f: &mut Frame, app: &App, area: Rect) {
+/// The window's width: as wide as its tab's longest line, up to the
+/// screen's.
+fn window_width(app: &App, tab: crate::app::query_screen::window::WinTab, area: Rect) -> u16 {
+    let widest = if tab == crate::app::query_screen::window::WinTab::Keys {
+        0
+    } else {
+        let items = app.win_items(tab);
+        let letter_w = items.iter().map(|i| i.letter.chars().count()).max().unwrap_or(0).max(2) + 1;
+        items.iter().map(|i| letter_w + i.label.chars().count() + i.keys.chars().count() + 8).max().unwrap_or(0)
+    };
+    fit(u16::try_from(widest).unwrap_or(u16::MAX).max(84), 30, area.width)
+}
+
+fn draw_window(f: &mut Frame, app: &App, area: Rect) -> crate::app::WindowHits {
     use crate::app::query_screen::window::{Row, WinTab};
     use crate::config::keys::Action;
     let t = theme();
-    let Some(palette) = &app.popups.palette else { return };
+    let mut hits = crate::app::WindowHits::default();
+    let Some(palette) = &app.popups.palette else { return hits };
     let win = palette.win;
     let group_open = palette.group();
-    let width = fit(84, 30, area.width);
+    hits.drawn = Some((win.tab, group_open));
+    let width = window_width(app, win.tab, area);
     let inner = usize::from(width.saturating_sub(2));
-    let mut lines = vec![window_tab_row(win.tab, inner), Line::default()];
+    let (tab_row, tab_columns) = window_tab_row(win.tab, inner);
+    let mut lines = vec![tab_row, Line::default()];
     let mut item_rows: Vec<(usize, usize)> = Vec::new();
     // Not all in sight: where the selection is, in the title.
     let mut place = String::new();
@@ -263,8 +322,13 @@ fn draw_window(f: &mut Frame, app: &App, area: Rect) {
         let (rows, items) = app.win_layout(win.tab);
         let letter_w = items.iter().map(|i| i.letter.chars().count()).max().unwrap_or(0).max(2) + 1;
         let at = rows.iter().position(|r| matches!(r, Row::Item(i) if *i == win.selected)).unwrap_or(0);
+        // The line under the list says the selected one whole, wrapped: as
+        // many lines as the tab's longest needs, so the window doesn't jump.
+        let hint_w = inner.saturating_sub(2);
+        let sub_items = group_open.map(|g| app.group_items(g)).unwrap_or_default();
+        let hint_rows = items.iter().chain(&sub_items).map(|i| wrap_words(&i.hint, hint_w).len()).max().unwrap_or(1);
         // The body's own room: the tab row, the hint and the help under it.
-        let body = room.saturating_sub(5).max(1);
+        let body = room.saturating_sub(4 + hint_rows).max(1);
         let first = at.saturating_sub(body.saturating_sub(1));
         if rows.len() > body {
             place = format!("  {}/{}", win.selected + 1, items.len());
@@ -275,19 +339,21 @@ fn draw_window(f: &mut Frame, app: &App, area: Rect) {
                 Row::Gap => Line::default(),
                 Row::Item(i) => {
                     item_rows.push((lines.len(), *i));
-                    window_item_line(&items[*i], inner, letter_w, *i == win.selected && group_open.is_none())
+                    let selected = win.picked && *i == win.selected && group_open.is_none();
+                    window_item_line(&items[*i], inner, letter_w, selected)
                 }
             });
         }
         let hint = match group_open {
-            Some(g) => app.group_items(g).get(win.sub_selected).map(|i| i.hint.clone()),
-            None => items.get(win.selected).map(|i| i.hint.clone()),
+            Some(_) => sub_items.get(win.sub_selected).map(|i| i.hint.clone()),
+            None => items.get(win.selected).filter(|_| win.picked).map(|i| i.hint.clone()),
         };
         lines.push(Line::default());
-        lines.push(Line::from(Span::styled(
-            format!(" {}", truncate(&hint.unwrap_or_default(), inner.saturating_sub(2))),
-            fg(t.text),
-        )));
+        let mut parts = wrap_words(&hint.unwrap_or_default(), hint_w);
+        parts.resize(hint_rows.max(parts.len()), String::new());
+        for part in parts {
+            lines.push(Line::from(Span::styled(format!(" {part}"), fg(t.text))));
+        }
         let help = if group_open.is_some() { t!("window.group_help") } else { t!("window.help") };
         lines.push(Line::from(Span::styled(format!(" {}", truncate(help, inner.saturating_sub(2))), dim())));
     }
@@ -297,11 +363,15 @@ fn draw_window(f: &mut Frame, app: &App, area: Rect) {
     let leader = app.keymap.first_label(Action::Palette).to_uppercase();
     let title = group_open.map_or(leader.clone(), |c| format!("{leader} {}", c.to_uppercase())) + &place;
     f.render_widget(Paragraph::new(lines).block(popup(&title, t.accent)), rect);
+    hits.rect = rect;
+    hits.tabs_y = rect.y + 1;
+    hits.tabs = tab_columns.into_iter().map(|(a, b, tab)| (rect.x + 1 + a, rect.x + 1 + b, tab)).collect();
+    hits.rows = item_rows.iter().map(|(line, i)| (rect.y + 1 + *line as u16, *i)).collect();
     // An open group's letters beside the item that opened it.
     if let (Some(g), true) = (group_open, win.tab != WinTab::Keys) {
         let items = app.group_items(g);
         let widest = items.iter().map(|i| i.label.chars().count() + i.keys.chars().count()).max().unwrap_or(0);
-        let sub_w = (widest + 10).min(60).min(usize::from(area.width)) as u16;
+        let sub_w = (widest + 10).min(usize::from(area.width)) as u16;
         let sub_h = (items.len() as u16 + 2).min(area.height);
         let row = item_rows.iter().find(|(_, i)| {
             app.win_items(win.tab)
@@ -325,7 +395,13 @@ fn draw_window(f: &mut Frame, app: &App, area: Rect) {
         f.render_widget(Clear, sub);
         let name = crate::app::query_screen::window::group_name(g);
         f.render_widget(Paragraph::new(sub_lines).block(popup(name, t.accent)), sub);
+        hits.sub = sub;
+        hits.sub_rows = (0..items.len())
+            .map(|i| (sub.y + 1 + i as u16, i))
+            .take_while(|(y, _)| *y < sub.bottom().saturating_sub(1))
+            .collect();
     }
+    hits
 }
 
 /// The list's title: what it lists.
@@ -369,16 +445,39 @@ fn empty_list(app: &App, palette: &crate::app::query_screen::palette::Palette) -
     }
 }
 
-pub(super) fn draw_palette(f: &mut Frame, app: &App, area: Rect) {
+/// In the list of every command, where `cmd` is in Ctrl+K's window (its
+/// tab, and group there), when there's room.
+fn search_place(
+    app: &App,
+    palette: &crate::app::query_screen::palette::Palette,
+    cmd: Command,
+    width: usize,
+) -> Option<String> {
+    if !matches!(palette.mode, crate::app::query_screen::palette::PaletteMode::Commands) || width < 64 {
+        return None;
+    }
+    app.command_place(cmd).map(|(tab, group)| match group {
+        Some(g) => format!("{} › {}", tab.title(), crate::app::query_screen::window::group_name(g)),
+        None => tab.title().to_string(),
+    })
+}
+
+pub(super) fn draw_palette(f: &mut Frame, app: &mut App, area: Rect) {
     let t = theme();
+    app.hits.window = crate::app::WindowHits::default();
     let Some(palette) = &app.popups.palette else { return };
     if !palette.searching() {
         // Until the menu is due, only the status bar says Ctrl+K is waiting.
         if palette.menu_shown() {
-            draw_window(f, app, area);
+            app.hits.window = draw_window(f, app, area);
+            app.hits.window_box = app.hits.window.rect;
         }
         return;
     }
+    if palette.searched_in_window() {
+        return draw_search_in_window(f, app, area);
+    }
+    let app = &*app;
     let items = app.palette_items();
     let width = if palette.anchor.is_some() { fit(52, 30, area.width) } else { fit(76, 30, area.width) };
     // The connections and tabs lists say their keys under them (Ctrl+D
@@ -417,19 +516,71 @@ pub(super) fn draw_palette(f: &mut Frame, app: &App, area: Rect) {
         )),
         search,
     );
+    let lines = palette_lines(app, palette, &items, rows, list.width as usize);
+    f.render_widget(Paragraph::new(lines), list);
+}
+
+/// The search opened from Ctrl+K's window, in it: its box where it was,
+/// its tabs on top, the filter under them, then every command matching.
+fn draw_search_in_window(f: &mut Frame, app: &App, area: Rect) {
+    let t = theme();
+    let Some(palette) = &app.popups.palette else { return };
+    let items = app.palette_items();
+    let shown = app.hits.window_box;
+    let width = if shown.width > 0 { shown.width.min(area.width) } else { window_width(app, palette.win.tab, area) };
+    // As tall as the window was, so it doesn't jump; at least room for a few.
+    let height = if shown.height > 0 { shown.height.max(10) } else { 20 }.min(area.height);
+    let rect = Rect { y: area.y + area.height.saturating_sub(height).min(2), ..centered_box(area, width, height) };
+    f.render_widget(Clear, rect);
+    let leader = app.keymap.first_label(crate::config::keys::Action::Palette).to_uppercase();
+    let block = popup(&leader, t.accent);
+    let inner = block.inner(rect);
+    f.render_widget(block, rect);
+    let [tabs, search, list, help] = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Length(2), Constraint::Length(2), Constraint::Min(0), Constraint::Length(2)])
+        .areas(inner);
+    f.render_widget(Paragraph::new(window_tab_row(palette.win.tab, usize::from(inner.width)).0), tabs);
+    let room = usize::from(search.width).saturating_sub(4);
+    f.render_widget(
+        Paragraph::new(Line::from(
+            [vec![Span::styled(" / ", bold(t.accent))], input_window(&palette.query, room, fg(t.text_bright))].concat(),
+        )),
+        search,
+    );
+    let lines = palette_lines(app, palette, &items, usize::from(list.height).max(1), list.width as usize);
+    f.render_widget(Paragraph::new(lines), list);
+    let said = truncate(t!("window.search_help"), usize::from(help.width).saturating_sub(2));
+    f.render_widget(Paragraph::new(Span::styled(format!(" {said}"), dim())), Rect { y: help.y + 1, height: 1, ..help });
+}
+
+/// The search's rows: `rows` of `items` around the selected one, in `w`
+/// columns; what an empty list says when there are none.
+fn palette_lines(
+    app: &App,
+    palette: &crate::app::query_screen::palette::Palette,
+    items: &[Command],
+    rows: usize,
+    w: usize,
+) -> Vec<Line<'static>> {
+    let t = theme();
     let first = palette.selected.saturating_sub(rows.saturating_sub(1));
-    let w = list.width as usize;
     // The tabs and the connections as a table: each entry's parts (split
     // at `  · `) in columns as wide as their widest.
     let texts: Vec<String> = items.iter().map(|c| c.text(app)).collect();
     let texts = if palette.tabs_only() || palette.conns_only() { as_columns(&texts) } else { texts };
+    // The keys in a column, after the places.
+    let keys_w = items.iter().skip(first).take(rows).map(|c| c.keys(app).chars().count()).max().unwrap_or(0);
     let lines: Vec<Line> = items
         .iter()
         .enumerate()
         .skip(first)
         .take(rows)
         .map(|(i, cmd)| {
-            let keys = cmd.keys(app);
+            let keys = match search_place(app, palette, *cmd, w) {
+                Some(place) => format!("{place}  {:>width$}", cmd.keys(app), width = keys_w),
+                None => cmd.keys(app),
+            };
             let name = truncate(&texts[i], w.saturating_sub(keys.chars().count() + 4));
             let pad = w.saturating_sub(name.chars().count() + keys.chars().count() + 2);
             let style = if i == palette.selected { bold(t.text_bright).bg(t.active) } else { fg(t.text) };
@@ -465,13 +616,12 @@ pub(super) fn draw_palette(f: &mut Frame, app: &App, area: Rect) {
             Line::from(spans)
         })
         .collect();
-    let lines = if lines.is_empty() {
+    if lines.is_empty() {
         let none = empty_list(app, palette);
         vec![Line::from(Span::styled(format!(" {none}"), dim()))]
     } else {
         lines
-    };
-    f.render_widget(Paragraph::new(lines), list);
+    }
 }
 
 /// Entries made of parts joined by `  · ` (a tab: its name, connection and

@@ -1,6 +1,5 @@
 ---
 source: src/ui/tests/screens.rs
-assertion_line: 49
 expression: "render(&mut app, 90, 20)"
 ---
 "   PODĖLIS v0.0.0     │  project:  shop  · connection:  prod                              "
@@ -12,7 +11,7 @@ expression: "render(&mut app, 90, 20)"
 "│  − users        ┌ CONFIRM ──────────────────────────────────────────┐t · Shift+F8 undo │"
 "│      ◇ id       │PRODUCTION: 1 statement(s) will change data. Run?  │──────────────────┘"
 "│      ◇ email    │                                                   │──────────────────┐"
-"│      ◇ note     │  • DELETE without WHERE: delete from users        │                  │"
+"│      ◇ note     │  • DELETE without WHERE: delete from users        │       e export ▾ │"
 "│ VIEWS           │                                                   │                  │"
 "│  ◇ active_users │ y  yes    any other key  cancel                   │────              │"
 "│                 │ t  in a transaction, review first                 │                  │"

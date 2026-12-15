@@ -18,6 +18,11 @@ impl App {
         if self.help.visible {
             return self.help_mouse(ev.kind);
         }
+        if self.popups.palette.as_ref().is_some_and(|p| p.menu_shown() && !p.searching())
+            && self.top_overlay() == Some(Overlay::Palette)
+        {
+            return self.window_mouse(ev.kind, x, y);
+        }
         // The library: a click picks a row, a double click opens it, the
         // wheel moves through them.
         if self.popups.library_view.is_some() && self.top_overlay() == Some(Overlay::Library) {

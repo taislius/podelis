@@ -136,6 +136,19 @@ fn cell_view_popup() {
     assert_snapshot!(render(&mut app, 70, 16));
 }
 
+/// ↑↓ is offered only when there's more to see: on a value that fits,
+/// they'd do nothing.
+#[test]
+fn a_value_that_fits_offers_no_scrolling() {
+    let (mut app, _dir) = query_app();
+    app.popups.cell_view = Some(CellView::new("name".into(), "AC/DC".into()));
+    let screen = render(&mut app, 100, 30);
+    assert!(!screen.contains("scroll"), "{screen}");
+    app.popups.cell_view = Some(CellView::new("long".into(), "line\n".repeat(100)));
+    let screen = render(&mut app, 100, 30);
+    assert!(screen.contains("scroll"), "{screen}");
+}
+
 /// A text window's measures are kept between frames, and taken anew for
 /// another text.
 #[test]

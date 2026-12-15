@@ -1,4 +1,10 @@
 use super::*;
+use crate::app::query_screen::results::export::{Dest, Format};
+
+/// The rows shown, written as `format` at once (the export form's last step).
+fn export_shown(app: &mut App, format: Format) {
+    app.run_command(crate::app::commands::Command::Rows { to: Dest::ExportShown, format });
+}
 use crate::app::query_screen::results::view::{ROW_SHOWN, VALUE_SHOWN, pretty_value, rows_text, shown_value};
 
 #[test]
@@ -1235,7 +1241,7 @@ async fn export_all_rows_of_a_streamed_result() {
     run_sql(&mut app, many).await;
     app.focus = Focus::Results;
     // A plain export says only the loaded rows went, and how to get all.
-    app.handle_key(key(KeyCode::Char('e')));
+    export_shown(&mut app, Format::Csv);
     assert!(said(&app).contains("10 rows loaded") && said(&app).contains("Export every row"), "{}", said(&app));
     let exports = || {
         let mut files: Vec<_> = std::fs::read_dir(dir.path())
@@ -1605,7 +1611,7 @@ async fn insert_export_round_trips_through_the_database() {
     run_sql(&mut app, "select * from src order by id").await;
     app.settings.export_dir = Some(dir.path().to_string_lossy().into_owned());
     app.focus = Focus::Results;
-    app.handle_key(key(KeyCode::Char('i')));
+    export_shown(&mut app, Format::Sql);
     let file = std::fs::read_dir(dir.path())
         .unwrap()
         .filter_map(Result::ok)
@@ -1879,7 +1885,7 @@ async fn the_export_forms_name_goes_with_its_export_only() {
     // A later export, not through the form: a new name of its own.
     run_sql(&mut app, "select 1 as x").await;
     app.focus = Focus::Results;
-    app.handle_key(key(KeyCode::Char('J')));
+    export_shown(&mut app, Format::Json);
     let json: Vec<_> = std::fs::read_dir(dir.path())
         .unwrap()
         .filter_map(|e| e.ok().map(|e| e.path()))
@@ -1949,4 +1955,28 @@ fn a_selection_of_messages_stays_as_old_ones_go() {
     app.notes.selected = Some(3);
     app.log("later".into(), false);
     assert_eq!((app.notes.anchor, app.selected_messages()), (None, None));
+}
+
+/// No key writes a file: `J` and `i` do nothing, `e` opens the form.
+#[tokio::test]
+async fn no_key_exports_without_the_form() {
+    let (mut app, dir) = connected_app(ConnectionMode::Normal).await;
+    app.settings.export_dir = Some(dir.path().to_string_lossy().into_owned());
+    run_sql(&mut app, "select 1 as x").await;
+    app.focus = Focus::Results;
+    let files = || {
+        std::fs::read_dir(dir.path())
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|e| e.file_name().to_string_lossy().starts_with("podelis-export-"))
+            .count()
+    };
+    let before = files();
+    for c in ['J', 'i'] {
+        app.handle_key(key(KeyCode::Char(c)));
+    }
+    assert!(app.popups.export_form.is_none());
+    app.handle_key(key(KeyCode::Char('e')));
+    assert!(app.popups.export_form.is_some());
+    assert_eq!(files(), before);
 }

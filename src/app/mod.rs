@@ -24,7 +24,7 @@ use crate::sql::complete::{self, Candidate, TableRef};
 use crate::sql::params::Filled;
 use crate::sql::parse::{ParsedScript, parse};
 use crate::text_editor::{Pos, TextEditor};
-pub use hits::Hits;
+pub use hits::{Hits, WindowHits};
 pub use input::{InputResult, LineInput};
 use list::Nav;
 pub use query_screen::editor::find::FindBar;

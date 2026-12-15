@@ -243,12 +243,12 @@ pub(super) fn draw_status_bar(f: &mut Frame, app: &mut App, area: Rect) {
         right.push(Span::styled(format!(" {note} "), bold(t.warn)));
     }
     // While no message needs the room: whether AI is on, beside the
-    // connection's badges (READ-ONLY…), and Ctrl+K at the right edge.
+    // connection's badges (READ-ONLY…). Not Ctrl+K: the one key to learn,
+    // it needs no reminder.
     let in_results = app.notes.status_in_results && app.hits.results.width > 0;
     let quiet = app.notes.status.is_empty() || in_results;
     if matches!(app.screen, Screen::Query) && quiet {
         left.extend(ai_status(app));
-        right.extend(chip(&app.keymap.short_label(Action::Palette), t!("hint.commands"), false));
     }
 
     let left_w = Line::from(left.clone()).width() as u16;
@@ -267,9 +267,9 @@ pub(super) fn draw_status_bar(f: &mut Frame, app: &mut App, area: Rect) {
     app.hits.connection = Rect { x: l.x + mode_w, width: l.width.saturating_sub(mode_w), ..l };
     app.hits.agent_note = if right_w > 0 { r } else { Rect::default() };
 
-    // A message takes the middle; otherwise key hints, at the right with
-    // Ctrl+K's, so every key is in one place. A run's outcome is in the
-    // results pane, unless that's hidden (another pane zoomed).
+    // A message takes the middle; otherwise key hints, at the right. A
+    // run's outcome is in the results pane, unless that's hidden
+    // (another pane zoomed).
     let middle = if quiet {
         Line::from(key_hints(app, mid.width)).alignment(Alignment::Right)
     } else {
@@ -299,18 +299,6 @@ fn ai_status(app: &App) -> Vec<Span<'static>> {
 
 fn owned<'a>(hints: &[(&str, &'a str)]) -> Vec<(String, &'a str)> {
     hints.iter().map(|(k, l)| ((*k).to_string(), *l)).collect()
-}
-
-/// Ctrl+K's window, on the pane's tab: its key on the query screen.
-/// Not while a plain `m` would type into a filter or cell being edited.
-fn menu_chip(app: &App) -> Option<Vec<Span<'static>>> {
-    let key = match app.focus {
-        _ if !matches!(app.screen, Screen::Query) => return None,
-        Focus::Editor => app.keymap.short_label(Action::Menu),
-        _ if app.typing() => return None,
-        _ => "m".to_string(),
-    };
-    Some(chip(&key, t!("hint.menu_click"), false))
 }
 
 /// The projects and connections screens' hints, their keys from the
@@ -350,17 +338,28 @@ fn manager_hints(screen: Screen) -> Vec<(String, &'static str)> {
 /// As many key hints as fit in `width` cells, most important first.
 fn key_hints(app: &App, width: u16) -> Vec<Span<'static>> {
     let keys = &app.keymap;
-    let editor_hints = [
-        (keys.short_label(Action::RunStatement), t!("hint.statement")),
-        // Right after a word Tab completes; Esc first makes it move on.
-        ((if app.tab_completes() { "ESC TAB" } else { "TAB" }).to_string(), t!("hint.next_pane")),
-        (keys.short_label(Action::NewTab), t!("hint.new_tab")),
-        (keys.short_label(Action::SaveTab), t!("hint.save")),
-        (keys.short_label(Action::Library), t!("hint.library")),
-        (keys.short_label(Action::HistoryPrev), t!("hint.history")),
-        (keys.short_label(Action::Explain), t!("hint.explain")),
-        (keys.short_label(Action::Palette), t!("hint.keys")),
-    ];
+    // In the editor its own bar shows the run keys (F5, F6, F7) when they
+    // fit there: not again here.
+    let on_editor = |a: Action| {
+        matches!(app.screen, Screen::Query)
+            && app.focus == Focus::Editor
+            && app.hits.run_buttons.iter().any(|(_, _, b)| *b == a)
+    };
+    // Tab to the next pane, as Ctrl+K, is the key to learn: not said,
+    // unless after a word it completes (then Esc first moves on).
+    let next_pane = app.tab_completes().then(|| ("ESC TAB".to_string(), t!("hint.next_pane")));
+    let editor_hints: Vec<(Option<Action>, (String, &str))> = [
+        (Some(Action::RunStatement), Some((keys.short_label(Action::RunStatement), t!("hint.statement")))),
+        (None, next_pane),
+        (None, Some((keys.short_label(Action::NewTab), t!("hint.new_tab")))),
+        (None, Some((keys.short_label(Action::SaveTab), t!("hint.save")))),
+        (None, Some((keys.short_label(Action::Library), t!("hint.library")))),
+        (None, Some((keys.short_label(Action::HistoryPrev), t!("hint.history")))),
+        (Some(Action::Explain), Some((keys.short_label(Action::Explain), t!("hint.explain")))),
+    ]
+    .into_iter()
+    .filter_map(|(a, hint)| hint.map(|h| (a, h)))
+    .collect();
     let hints: Vec<(String, &str)> = match app.screen {
         Screen::Projects | Screen::Connections => manager_hints(app.screen),
         Screen::Connect => owned(&[
@@ -380,9 +379,7 @@ fn key_hints(app: &App, width: u16) -> Vec<Span<'static>> {
                     (key(Command::FilterRows), t!("hint.filter")),
                     (key(Command::EditCell), t!("hint.edit")),
                     (key(Command::ExportMenu), t!("hint.export")),
-                    (key(Command::Action(Action::Menu)), t!("hint.menu")),
                     ("[ ]".to_string(), t!("hint.tabs")),
-                    ("F1".to_string(), t!("hint.keys")),
                 ]
             }
             Focus::Schema => {
@@ -394,11 +391,11 @@ fn key_hints(app: &App, width: u16) -> Vec<Span<'static>> {
                     (key(Command::FilterNames), t!("hint.filter")),
                     (key(Command::OrderNames), t!("hint.order")),
                     (key(Command::RefreshSchema), t!("hint.refresh")),
-                    (key(Command::Action(Action::Menu)), t!("hint.menu")),
-                    ("F1".to_string(), t!("hint.keys")),
                 ]
             }
-            Focus::Editor => editor_hints.to_vec(),
+            Focus::Editor => {
+                editor_hints.into_iter().filter(|(a, _)| !a.is_some_and(on_editor)).map(|(_, hint)| hint).collect()
+            }
         },
     };
     let mut chips = Vec::new();
@@ -412,7 +409,9 @@ fn key_hints(app: &App, width: u16) -> Vec<Span<'static>> {
         chips.push(chip(key, &format!("{what}, {}", t!("hint.next_time")), false));
     }
     if app.settings.hints == Hints::Full {
-        if matches!(app.screen, Screen::Query) {
+        // Run works only from the editor: its key, there, when its bar
+        // doesn't already show it.
+        if matches!(app.screen, Screen::Query) && app.focus == Focus::Editor && !on_editor(Action::Run) {
             chips.push(chip(&keys.short_label(Action::Run), t!("hint.run"), true));
         }
         chips.extend(hints.iter().map(|(key, label)| chip(key, label, false)));
@@ -422,11 +421,10 @@ fn key_hints(app: &App, width: u16) -> Vec<Span<'static>> {
         if !matches!(app.screen, Screen::Query) {
             chips.extend(hints.iter().take(1).map(|(key, label)| chip(key, label, false)));
         }
-        // Every key (Ctrl+K is at the right edge): one key shown in every
-        // pane, F1, which is never typed. (`?` works too, where it isn't.)
+        // Every key: one key shown in every pane, F1, which is never typed
+        // (`?` works too, where it isn't). Full hints don't: Ctrl+K, the
+        // key to learn, isn't said either.
         chips.push(chip("F1", t!("hint.all_keys"), false));
-        // The pane's menu (what right-click opens), each item with its key.
-        chips.extend(menu_chip(app));
     }
     let mut spans = Vec::new();
     let mut used = 0;

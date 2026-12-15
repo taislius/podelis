@@ -286,14 +286,22 @@ fn a_long_menu_scrolls_on_a_small_terminal() {
     assert!(app.popups.menu.is_none(), "chosen: item {expected}");
 }
 
+/// A menu that fits only without its separators drops them, and nothing
+/// else: every item still shows (a longer one scrolls, as above).
 #[test]
 fn a_menu_fits_a_small_terminal_without_its_separators() {
     let (mut app, _dir) = query_app();
-    app.focus = Focus::Results;
+    app.panes.schema_visible = true;
+    app.focus = Focus::Schema;
     app.open_pane_menu_for_tests();
-    let last = app.popups.menu.as_ref().unwrap().items.last().unwrap().label.clone();
-    let screen = render(&mut app, 80, 24);
-    assert!(screen.contains(&last) && screen.contains("Show the full value"), "{screen}");
+    let menu = app.popups.menu.as_ref().unwrap();
+    let (items, gaps) = (menu.items.len(), menu.rows(usize::MAX).len() - menu.items.len());
+    assert!(gaps > 0, "the navigator's menu has separators");
+    let labels: Vec<String> = menu.items.iter().map(|i| i.label.clone()).collect();
+    // Room for the items and the border only.
+    let screen = render(&mut app, 100, u16::try_from(items + 2).unwrap());
+    assert!(labels.iter().all(|l| screen.contains(l.as_str())), "{screen}");
+    assert_eq!(app.popups.menu.as_ref().unwrap().scroll, 0);
 }
 
 #[test]
@@ -482,6 +490,7 @@ fn a_groups_menu_shows_after_the_pause_and_with_a_question_mark() {
     let (mut app, _dir) = query_app();
     app.focus = Focus::Editor;
     app.handle_key(ctrl_k());
+    keys_tab(&mut app);
     app.handle_key(key(KeyCode::Char('s')));
     assert!(app.palette_menu_due().is_some(), "after the same pause");
     app.handle_key(key(KeyCode::Char('?')));
@@ -520,7 +529,7 @@ fn a_stray_letter_in_a_group_runs_nothing() {
 }
 
 #[test]
-fn a_groups_m_is_the_panes_menu() {
+fn a_groups_m_shows_the_window_on_the_panes_tab() {
     let (mut app, _dir) = query_app();
     app.focus = Focus::Results;
     app.handle_key(ctrl_k());
@@ -651,16 +660,6 @@ fn ctrl_and_alt_arent_a_panes_plain_letter() {
     app.open_pane_menu_for_tests();
     app.handle_key(KeyEvent::new(KeyCode::Char('C'), KeyModifiers::ALT));
     assert_eq!(app.popups.menu.as_ref().map(|m| m.title), Some(t!("menu.results_title")));
-}
-
-#[test]
-fn a_rows_menu_from_the_palette_is_the_results_with_their_keys() {
-    use crate::app::commands::Command;
-    let (mut app, _dir) = query_app();
-    app.focus = Focus::Editor;
-    app.run_command_for_tests(Command::ExportMenu);
-    assert_eq!(app.focus, Focus::Results);
-    assert!(app.popups.export_form.is_some());
 }
 
 #[test]
@@ -834,6 +833,7 @@ fn a_letter_taken_from_a_group_is_listed_once() {
     app.focus = Focus::Editor;
     app.handle_key(ctrl_k());
     app.show_palette_menu();
+    keys_tab(&mut app);
     let screen = render(&mut app, 90, 30);
     assert!(screen.contains("s  zoom") && !screen.contains("server…"), "{screen}");
 }
@@ -998,4 +998,50 @@ fn every_key_of_the_projects_and_connections_screens_has_help() {
     for (code, command) in CONNECTIONS_KEYS {
         assert!(connections.iter().any(|(cs, _)| cs.contains(command)), "{code:?} ({command:?}) has no help");
     }
+}
+
+/// A long file name, in Lithuanian (a wider label): its end and the cursor
+/// stay inside the form, the start cut with `…`; the cursor moves in it.
+#[test]
+fn a_long_export_name_scrolls_with_its_cursor() {
+    let _language = crate::i18n::on_this_thread("lt");
+    let (mut app, _dir) = query_app();
+    app.focus = Focus::Results;
+    app.handle_key(key(KeyCode::Char('E')));
+    let long = format!("/Users/someone/{}/podelis-export-20261213-100119.csv", "folder/".repeat(12));
+    let form = app.popups.export_form.as_mut().unwrap();
+    form.name.set(&long);
+    form.line = crate::app::export_form::ExportLine::Name;
+    let screen = render(&mut app, 100, 24);
+    let line = screen.lines().find(|l| l.contains("Failo vardas")).expect("the name's line");
+    assert!(line.contains("…") && line.contains("100119.csv█"), "{line}");
+    // Inside the box: its right border after the cursor.
+    let after = line.split('█').nth(1).unwrap_or_default();
+    assert!(after.contains('│'), "{line}");
+    // Home: the start shows, the cursor on it.
+    app.handle_key(key(KeyCode::Home));
+    let screen = render(&mut app, 100, 24);
+    let line = screen.lines().find(|l| l.contains("Failo vardas")).unwrap();
+    assert!(line.contains("/Users/someone") && line.contains("…"), "{line}");
+}
+
+#[test]
+fn the_results_filter_is_a_field_with_room_to_type() {
+    let _language = crate::i18n::on_this_thread("lt");
+    let (mut app, _dir) = query_app();
+    app.focus = Focus::Results;
+    app.run_command_for_tests(crate::app::commands::Command::FilterRows);
+    app.handle_key(key(KeyCode::Char('z')));
+    let screen = render(&mut app, 180, 24);
+    let line = screen.lines().find(|l| l.contains("filtras:")).expect("the filter's line");
+    let field = line.split("filtras:").nth(1).unwrap();
+    // The text, its cursor, then the rest of the field.
+    assert!(field.trim_start().starts_with("z█"), "{line}");
+    let blank = field.split('█').nth(1).unwrap().chars().take_while(|c| *c == ' ').count();
+    assert!(blank >= 25, "{line}");
+    // Longer than the room: it scrolls, the cursor still shown.
+    app.tab.grid.filter.set("abcdefghij".repeat(12));
+    let screen = render(&mut app, 180, 24);
+    let line = screen.lines().find(|l| l.contains("filtras:")).unwrap();
+    assert!(line.contains('…') && line.contains("hij█"), "{line}");
 }

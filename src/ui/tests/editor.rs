@@ -199,16 +199,17 @@ fn ctrl_k_menu_shows_its_letters_by_group() {
     app.notes.status.clear();
     let screen = render(&mut app, 90, 30);
     assert!(
-        screen.contains("^K  commands") && screen.contains("F1  all keys") && !screen.contains("REFRESH"),
+        !screen.contains("^K  commands") && screen.contains("F1  all keys") && !screen.contains("REFRESH"),
         "minimal hints, no pane footer:\n{screen}"
     );
     // Ctrl+K's menu here (Space opens it in the navigator too).
     app.handle_key(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::NONE));
     app.show_palette_menu();
+    keys_tab(&mut app);
     let screen = render(&mut app, 90, 30);
     assert!(screen.contains("TRANSACTION") && screen.contains("z  zoom"), "{screen}");
     // The pane's own keys are in its menu, not here.
-    assert!(!screen.contains("REFRESH") && screen.contains("m  this pane's tab"), "{screen}");
+    assert!(!screen.contains("REFRESH") && screen.contains("m  the menu now"), "{screen}");
     // The editor's own keys are there from everywhere, dimmed, in their place.
     assert!(screen.contains("format SQL") && screen.contains("rename tab"), "{screen}");
     assert_snapshot!(screen);
@@ -228,6 +229,7 @@ fn ctrl_k_menu_shows_its_letters_by_group() {
     app.focus = Focus::Editor;
     app.handle_key(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::CONTROL));
     app.show_palette_menu();
+    keys_tab(&mut app);
     let screen = render(&mut app, 90, 30);
     assert!(
         screen.contains("format SQL")
@@ -266,7 +268,7 @@ fn run_buttons_sit_right_of_the_tabs_and_click() {
 }
 
 #[test]
-fn the_write_modes_change_quietly_and_their_question_mark_explains_them() {
+fn the_write_mode_is_one_word_and_a_click_picks_another() {
     let click = |app: &mut App, x: u16, y: u16| {
         app.handle_mouse(crossterm::event::MouseEvent {
             kind: crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left),
@@ -281,14 +283,22 @@ fn the_write_modes_change_quietly_and_their_question_mark_explains_them() {
     app.focus = Focus::Editor;
     render(&mut app, 120, 30);
 
-    // A click changes the mode and says nothing; the modes stay where they are.
+    // Only the current mode: the others are in the picker.
+    let screen = render(&mut app, 120, 30);
+    assert!(screen.contains("auto-commit ▾") && !screen.contains(TxMode::Manual.short()), "{screen}");
+    // A click on it opens the picker, changing nothing yet; the row stays.
     let (modes, help) = (app.hits.tx_mode, app.hits.tx_help);
     let height = app.panes.editor_height;
-    app.notes.status.clear();
-    let screen = click(&mut app, modes.x + 1, modes.y);
-    assert_eq!(app.connection.tx_mode, TxMode::Manual);
-    assert!(app.notes.editor_note.is_none() && app.notes.status.is_empty(), "{screen}");
+    click(&mut app, modes.x + 1, modes.y);
+    assert_eq!(app.popups.tx_picker, Some(TxMode::AutoCommit));
+    assert_eq!(app.connection.tx_mode, TxMode::AutoCommit);
     assert_eq!((app.hits.tx_mode.y, app.panes.editor_height), (modes.y, height));
+    // Its second row picks manual, said in the row.
+    let picker = app.hits.tx_picker;
+    let screen = click(&mut app, picker.x + 2, picker.y + 2);
+    assert!(app.popups.tx_picker.is_none());
+    assert_eq!(app.connection.tx_mode, TxMode::Manual);
+    assert!(screen.contains(&format!("{} ▾", TxMode::Manual.short())), "{screen}");
 
     // The picker's key after them says how to open it from the keyboard;
     // a click there opens every mode's explanation, keeping the mode.
@@ -444,6 +454,7 @@ fn ctrl_k_lists_the_tabs_and_finds_them_by_name() {
     let first = app.tabs[0].name.clone();
     app.handle_key(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::CONTROL));
     app.show_palette_menu();
+    keys_tab(&mut app);
     let screen = render(&mut app, 100, 40);
     assert!(screen.contains("TABS") && screen.contains("(this one)") && screen.contains(&first), "{screen}");
     assert_snapshot!(screen);

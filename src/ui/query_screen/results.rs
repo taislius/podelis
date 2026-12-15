@@ -191,10 +191,7 @@ fn draw_tabs(f: &mut Frame, app: &mut App, area: Rect) {
     let right = if !grid_shown {
         Line::default()
     } else if app.tab.grid.filter_editing {
-        let mut spans = vec![Span::styled(format!("{} ", t!("results.filter")), bold(t.accent))];
-        spans.extend(input_spans(&app.tab.grid.filter, fg(t.text_bright)));
-        spans.push(Span::raw(" "));
-        Line::from(spans)
+        filter_field(app, (area.width as usize).saturating_sub(width(&left) as usize))
     } else if !app.tab.grid.filter.is_empty() {
         Line::from(vec![Span::styled(
             format!("{} {} ", t!("results.filter"), app.tab.grid.filter.text()),
@@ -237,7 +234,7 @@ fn draw_tabs(f: &mut Frame, app: &mut App, area: Rect) {
     }
 }
 
-/// `export ▾` (with rows) and `menu ▾`, each with its key if `keys` (as
+/// `export ▾` (with rows), with its key if `keys` (as
 /// the run buttons are, where there's room), and whether it's the export.
 fn result_buttons(app: &App, rows_shown: bool, keys: bool) -> Vec<(String, bool)> {
     use crate::app::commands::{Command, Here};
@@ -249,8 +246,6 @@ fn result_buttons(app: &App, rows_shown: bool, keys: bool) -> Vec<(String, bool)
     if rows_shown {
         buttons.push((format!(" {}{} ▾ ", key(Command::ExportMenu), t!("results.export")), true));
     }
-    let menu = Command::Action(crate::config::keys::Action::Menu);
-    buttons.push((format!(" {}{} ▾ ", key(menu), t!("results.menu")), false));
     buttons
 }
 
@@ -892,6 +887,27 @@ pub(in crate::ui) fn wrap_words(text: &str, width: usize) -> Vec<String> {
 
 /// How NULL is shown in the table (the design's `NULL AS ∅`).
 const NULL_SYMBOL: &str = "∅";
+
+/// The results filter's field while it's typed in, at least: room to type.
+const FILTER_FIELD: usize = 30;
+
+/// The filter being typed: its label and a field to type in, as wide as
+/// the text with room to spare, at least `FILTER_FIELD`, within `room`;
+/// longer text scrolls with its cursor.
+fn filter_field(app: &App, room: usize) -> Line<'static> {
+    let t = theme();
+    let label = format!("{} ", t!("results.filter"));
+    let typed = app.tab.grid.filter.text().chars().count() + 2;
+    let field = typed.max(FILTER_FIELD).min(room.saturating_sub(label.chars().count() + 3));
+    let style = fg(t.text_bright).bg(t.inset);
+    let mut spans = vec![Span::styled(label, bold(t.accent)), Span::styled(" ", style)];
+    let text = input_window(&app.tab.grid.filter, field.saturating_sub(1), style);
+    let used = text.iter().map(|s| s.content.chars().count()).sum::<usize>() + 1;
+    spans.extend(text);
+    spans.push(Span::styled(" ".repeat(field.saturating_sub(used)), style));
+    spans.push(Span::raw(" "));
+    Line::from(spans)
+}
 
 #[cfg(test)]
 mod tests {

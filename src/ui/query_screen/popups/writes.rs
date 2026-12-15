@@ -28,16 +28,27 @@ pub(super) fn draw_tx_picker(f: &mut Frame, app: &mut App, area: Rect) {
     f.render_widget(Paragraph::new(lines).block(popup(t!("tx_picker.title"), t.accent)), rect);
 }
 
+/// The export form's widths: its labels' column (as wide as the widest, in
+/// this language), the form (wide enough for the whole name and its cursor,
+/// as the screen allows), and the room the name gets after its label.
+fn export_form_widths(name_len: usize, screen: u16) -> (usize, u16, usize) {
+    let label_w = [t!("export_form.to"), t!("export_form.format"), t!("export_form.rows"), t!("export_form.file_name")]
+        .iter()
+        .map(|l| l.chars().count())
+        .max()
+        .unwrap_or(9);
+    let name_w = u16::try_from(name_len + label_w + 7).unwrap_or(u16::MAX);
+    let width = fit(name_w.clamp(60, 120), 30, screen.saturating_sub(4).max(30));
+    (label_w, width, usize::from(width).saturating_sub(label_w + 6))
+}
+
 /// `E`: where the rows go, in what format, which of them.
 pub(super) fn draw_export_form(f: &mut Frame, app: &mut App, area: Rect) {
     use crate::app::export_form::{ExportClick as Click, ExportLine as Part, ExportTo as To};
     let t = theme();
     let Some(form) = &app.popups.export_form else { return };
     let (choice, current) = (form.choice, form.line);
-    // Wide enough for the whole name, as far as the screen goes.
-    let name_w = u16::try_from(form.name.text().chars().count()).unwrap_or(u16::MAX).saturating_add(16);
-    let width = fit(name_w.clamp(60, 120), 30, area.width.saturating_sub(4).max(30));
-    let room = usize::from(width.saturating_sub(15));
+    let (label_w, width, room) = export_form_widths(form.name.text().chars().count(), area.width);
     let shown = t!("export_form.shown", n = app.tab.grid.view.len());
     // A line: its label, then pieces of text, some to click.
     type Piece = (Vec<Span<'static>>, bool, Option<Click>);
@@ -101,7 +112,7 @@ pub(super) fn draw_export_form(f: &mut Frame, app: &mut App, area: Rect) {
         let here = part == Some(current);
         let top = rect.y + 1 + row as u16;
         let label_style = if here { bold(t.accent) } else { muted() };
-        let mut spans = vec![Span::styled(format!(" {label:<9}  "), label_style)];
+        let mut spans = vec![Span::styled(format!(" {label:<label_w$}  "), label_style)];
         let mut left = rect.x + 1 + spans[0].width() as u16;
         for (piece, on, click) in pieces {
             let style = if on && here {

@@ -73,6 +73,11 @@ pub struct Hits {
     pub result_cols: Vec<(u16, u16, usize)>,
     /// The terminal is too narrow to draw the navigator, on or not.
     pub navigator_too_narrow: bool,
+    /// Ctrl+K's window, while it's shown.
+    pub window: WindowHits,
+    /// Ctrl+K's window's box as last drawn: its search, opened from it,
+    /// takes the same place.
+    pub window_box: Rect,
     /// The open pop-up menu, and which item each row of it draws.
     pub menu: Rect,
     pub menu_rows: Vec<(u16, usize)>,
@@ -91,4 +96,20 @@ pub struct Hits {
     /// the export menu.
     pub result_buttons: Vec<(u16, u16, bool)>,
     pub result_tabs_y: u16,
+}
+
+/// Where Ctrl+K's window drew its parts: its box, each tab's columns on the
+/// tab row, which item each row draws, and an open group's box and rows.
+/// `drawn`: the tab and group they were drawn for, so a click before the
+/// next frame (the window just shown, another tab) isn't read against
+/// another window's places.
+#[derive(Clone, Debug, Default)]
+pub struct WindowHits {
+    pub drawn: Option<(super::query_screen::window::WinTab, Option<char>)>,
+    pub rect: Rect,
+    pub tabs_y: u16,
+    pub tabs: Vec<(u16, u16, super::query_screen::window::WinTab)>,
+    pub rows: Vec<(u16, usize)>,
+    pub sub: Rect,
+    pub sub_rows: Vec<(u16, usize)>,
 }

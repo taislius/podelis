@@ -1,6 +1,5 @@
 ---
 source: src/ui/tests/results.rs
-assertion_line: 136
 expression: "render(&mut app, 70, 16)"
 ---
 "   PODĖLIS v0.0.0     │  project:  shop  · connection:  prod          "
@@ -8,11 +7,11 @@ expression: "render(&mut app, 70, 16)"
 "┃ Query 1 ┃ +                     F5 Run   F6 Statement   F7 Explain │"
 "│  2  from users                                                     │"
 "│  3  where id < 4;                                                  │"
-"│         ┌ note ──────────────────────────────────────────┐it  ^K x │"
+"│         ┌ note ──────────────────────────────────────────┐t ▾ ^K x │"
 "└─────────│{                                               │─────────┘"
 "┌ QUERY RE│  "vip": true                                   │─────────┐"
-"│ RESULT 3│}                                               │m menu ▾ │"
-"│ #     id│ ↑↓ scroll · y copy · Esc close                 │         │"
+"│ RESULT 3│}                                               │export ▾ │"
+"│ #     id│ y copy · Esc close                             │         │"
 "│ ─── ────└────────────────────────────────────────────────┘         │"
 "│ 01     1 ana@example.com  ∅                                        │"
 "│ 02     2 ben@example.com  line one↵line two                        │"

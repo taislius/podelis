@@ -1,6 +1,5 @@
 ---
 source: src/ui/tests/menus.rs
-assertion_line: 258
 expression: items(&app)
 ---
 NAVIGATOR
@@ -11,13 +10,15 @@ Related tables (foreign keys, both ways)  [f]
 SELECT * from it: add to the editor and run  [s]
 Update its statistics (ANALYZE)  [a]
 Copy the name  [y]
+Databases…  [D]  (dimmed)
 ---
 Filter by name  [/]
 Order by name, rows or size  [o]
 Show / hide system tables  [.]
 Refresh  [r]  (dimmed)
-Zoom this pane (and back)  [z]
----
 Compare the schema with another connection  [Ctrl+K C c]  (dimmed)
+Compare the query's rows with another connection  [Ctrl+K C r]  (dimmed)
 Save a schema snapshot, to compare with later  [Ctrl+K C s]
 Compare the schema with a saved snapshot  [Ctrl+K C o]  (dimmed)
+---
+Zoom this pane (and back)  [z]

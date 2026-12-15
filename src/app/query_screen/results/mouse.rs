@@ -15,17 +15,9 @@ impl App {
         if !inside(hits.results, x, y) {
             return false;
         }
-        if y == hits.result_tabs_y
-            && let Some(&(_, _, export)) = hits.result_buttons.iter().find(|(x0, x1, _)| (*x0..*x1).contains(&x))
-        {
+        if y == hits.result_tabs_y && hits.result_buttons.iter().any(|(x0, x1, _)| (*x0..*x1).contains(&x)) {
             self.focus = Focus::Results;
-            if export {
-                self.run_command_clicked(commands::Command::ExportMenu);
-            } else {
-                // What its key (`m`) opens: the window, on the Results tab.
-                self.open_window();
-                self.teach_action(crate::config::keys::Action::Menu);
-            }
+            self.run_command_clicked(commands::Command::ExportMenu);
         } else if y == hits.result_tabs_y
             && let Some(&(_, _, tab)) = hits.result_tabs.iter().find(|(x0, x1, _)| (*x0..*x1).contains(&x))
         {

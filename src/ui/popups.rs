@@ -11,7 +11,8 @@ fn text_view_keys(view: &crate::app::CellView) -> Vec<String> {
     let key = |command, what| hint(CELL_KEYS, command, what);
     let moving = |keys: &str, what: &str| format!("{keys} {what}");
     let close = key(CellKey::Close, t!("cell_view.close"));
-    if view.record {
+    let scroll = moving(UP_DOWN, t!("cell_view.scroll"));
+    let keys = if view.record {
         vec![
             moving(UP_DOWN, t!("cell_view.scroll_next_row")),
             moving(LEFT_RIGHT, t!("cell_view.row")),
@@ -28,7 +29,7 @@ fn text_view_keys(view: &crate::app::CellView) -> Vec<String> {
             .into_iter()
             .chain([
                 moving(LEFT_RIGHT, t!("cell_view.prev_next_table")),
-                moving(UP_DOWN, t!("cell_view.scroll")),
+                scroll.clone(),
                 key(CellKey::Copy, t!("cell_view.copy")),
                 close,
             ])
@@ -37,12 +38,12 @@ fn text_view_keys(view: &crate::app::CellView) -> Vec<String> {
         vec![
             key(CellKey::Open, t!("cell_view.open_tab")),
             key(CellKey::Copy, t!("cell_view.copy")),
-            moving(UP_DOWN, t!("cell_view.scroll")),
+            scroll.clone(),
             close,
         ]
     } else if view.sql.is_some() {
         vec![
-            moving(UP_DOWN, t!("cell_view.scroll")),
+            scroll.clone(),
             key(CellKey::Copy, t!("cell_view.copy_sql")),
             key(CellKey::Open, t!("cell_view.open_tab_there")),
             close,
@@ -50,13 +51,10 @@ fn text_view_keys(view: &crate::app::CellView) -> Vec<String> {
     } else {
         // A message: copied whole with `y`, or a part of it with the
         // terminal's own selection (the app has the mouse otherwise).
-        vec![
-            moving(UP_DOWN, t!("cell_view.scroll")),
-            key(CellKey::Copy, t!("cell_view.copy")),
-            t!("cell_view.select").to_string(),
-            close,
-        ]
-    }
+        vec![scroll.clone(), key(CellKey::Copy, t!("cell_view.copy")), t!("cell_view.select").to_string(), close]
+    };
+    // Scrolling offered only when there's more than the window shows.
+    keys.into_iter().filter(|k| view.max_scroll > 0 || *k != scroll).collect()
 }
 
 /// As many of `keys` as fit in `width`, joined by ` · `: the first ones,

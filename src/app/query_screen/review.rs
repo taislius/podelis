@@ -149,14 +149,6 @@ impl App {
         }
     }
 
-    /// Clicking the modes in the editor's footer: auto-commit → manual →
-    /// rollback-only.
-    pub(super) fn cycle_tx_mode(&mut self) {
-        if self.tx_mode_changeable() {
-            self.connection.tx_mode = self.connection.tx_mode.next();
-        }
-    }
-
     /// `s` / `r` / `d` (or ↑↓ and Enter) pick; Esc keeps the mode.
     pub(super) fn handle_tx_picker_key(&mut self, key: KeyEvent) {
         let Some(highlighted) = self.popups.tx_picker else { return };

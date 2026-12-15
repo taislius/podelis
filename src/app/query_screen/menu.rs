@@ -48,76 +48,20 @@ impl Menu {
     }
 }
 
-/// Over a grid of rows.
-const ROWS_MENU: &[&[C]] = &[
-    &[C::FullValue, C::RecordView, C::Vertical, C::Action(A::Zoom)],
-    &[C::Sort, C::FilterRows, C::Chart, C::Follow],
-    &[C::CopyCell, C::CopyRow, C::CopyMenu],
-    &[C::ExportMenu, C::OpenRows, C::PipeRows],
-    &[C::LoadMore, C::OtherResults, C::GoToStatement],
-    &[C::EditCell, C::AddRow, C::MarkRow],
-    &[C::DeleteRows],
-    &[C::Action(A::CheckConnection)],
-];
-
-/// Over a plan's table: another menu, not the same one dimmed; it's only
-/// ever looked at.
-const PLAN_TABLE_MENU: &[&[C]] = &[
-    &[C::FullValue, C::RecordView, C::Vertical, C::Action(A::Zoom)],
-    &[C::Sort, C::FilterRows, C::Chart],
-    &[C::CopyCell, C::CopyRow, C::CopyMenu],
-    &[C::ExportMenu, C::OpenRows, C::PipeRows],
-];
-
-/// The results' tabs, over each tab's own menu without rows.
-const RESULT_TABS: &[C] = &[C::ShowRows, C::ShowMessages, C::ShowPlan];
-
-/// What's kept and where it came from, and the link: in each of them.
-const RESULTS_LAST: &[&[C]] =
-    &[&[C::OtherResults, C::GoToStatement, C::Action(A::Zoom)], &[C::Action(A::CheckConnection)]];
-
-/// The messages: each menu has only what its tab's keys do, so every item
-/// shows its key.
-const MESSAGES_MENU: &[&[C]] = &[RESULT_TABS, &[C::WholeMessage, C::GoToError, C::CopyMessage, C::CopyMessages]];
-
-/// A plan's text.
-const PLAN_TEXT_MENU: &[&[C]] = &[RESULT_TABS, &[C::CopyPlanLines, C::CopyWholePlan]];
-
-/// Nothing to show (nothing run yet, or a failed run's error).
-const EMPTY_MENU: &[&[C]] = &[RESULT_TABS, &[C::CopyMessage]];
-
 const OTHER_RESULTS_MENU: &[&[C]] = &[&[C::NextSet, C::PrevSet], &[C::EarlierResult, C::LaterResult, C::Pin]];
 
-const NAVIGATOR_MENU: &[&[C]] = &[
-    &[C::Expand, C::Definition, C::Related],
-    &[C::SelectFrom, C::AnalyzeTable, C::CopyName],
-    &[C::FilterNames, C::OrderNames, C::SystemTables, C::RefreshSchema, C::Action(A::Zoom)],
-    &[C::Action(A::CompareSchema), C::Action(A::SnapshotSchema), C::Action(A::CompareSnapshot)],
-];
-
-const EDITOR_MENU: &[&[C]] = &[
-    &[C::ClipCopy, C::ClipCut, C::ClipPaste],
-    &[
-        C::Action(A::Run),
-        C::Action(A::RunStatement),
-        C::Action(A::Explain),
-        C::Action(A::ExplainAnalyze),
-        C::Action(A::AiExplain),
-    ],
-    &[C::Action(A::Commit), C::Action(A::Rollback), C::Action(A::TxMode)],
-    &[
-        C::Action(A::SelectStatement),
-        C::Action(A::SelectWord),
-        C::Action(A::ZoomStatement),
-        C::Action(A::Format),
-        C::Action(A::Comment),
-        C::Action(A::Find),
-        C::Action(A::NextWarning),
-    ],
-    &[C::Action(A::InsertSnippet), C::Action(A::SaveStatement), C::Action(A::SaveTab), C::Action(A::Library)],
-    &[C::Action(A::Zoom), C::AllCommands],
+/// What a right-click adds after the window's groups, by pane.
+const EDITOR_EXTRA: &[&[C]] = &[
+    &[C::Action(A::Find), C::Action(A::SelectWord)],
+    &[C::Action(A::SaveTab), C::Action(A::Zoom), C::AllCommands],
     &[C::Action(A::CloseTab)],
 ];
+const RESULTS_EXTRA: &[&[C]] = &[&[C::Action(A::Zoom), C::Action(A::CheckConnection)]];
+const PLAN_EXTRA: &[&[C]] = &[&[C::Action(A::Zoom)]];
+const NAVIGATOR_EXTRA: &[&[C]] = &[&[C::Action(A::Zoom)]];
+
+/// What deletes or closes: last in a menu, apart.
+const APART: &[C] = &[C::DeleteRows, C::Action(A::CloseTab)];
 
 impl App {
     /// Opens a menu of these groups, at `at` or next to the focused pane.
@@ -161,20 +105,81 @@ impl App {
 
     /// The focused pane's menu, at `at` (a click) or next to the pane.
     pub(super) fn open_menu(&mut self, at: Option<(u16, u16)>) {
-        let (title, groups): (&'static str, &[&[C]]) = match self.here() {
-            Here::Rows => (t!("menu.results_title"), ROWS_MENU),
-            Here::PlanTable => (t!("results.plan"), PLAN_TABLE_MENU),
-            Here::Messages => (t!("menu.results_title"), MESSAGES_MENU),
-            Here::PlanText => (t!("menu.results_title"), PLAN_TEXT_MENU),
-            Here::Empty => (t!("menu.results_title"), EMPTY_MENU),
-            Here::Navigator => (t!("menu.navigator_title"), NAVIGATOR_MENU),
-            Here::Editor => (t!("menu.editor_title"), EDITOR_MENU),
+        let here = self.here();
+        let title = match here {
+            Here::PlanTable => t!("results.plan"),
+            Here::Navigator => t!("menu.navigator_title"),
+            Here::Editor => t!("menu.editor_title"),
+            Here::Rows | Here::Messages | Here::PlanText | Here::Empty => t!("menu.results_title"),
         };
-        let last: &[&[C]] = match self.here() {
-            Here::Messages | Here::PlanText | Here::Empty => RESULTS_LAST,
-            _ => &[],
+        let groups = self.pane_menu_groups(here);
+        self.show_menu(title, groups, at);
+    }
+
+    /// A right-click's menu in `here`, from Ctrl+K's window: the groups of
+    /// its tab (the editor's: Edit's clipboard, then Query), each with what
+    /// works in this pane, a Ctrl+K group's commands in its place; then what
+    /// the pane adds; what deletes or closes last, apart. In the results and
+    /// the navigator only what the pane's own keys do, so each item's key
+    /// works in the menu too.
+    pub fn pane_menu_groups(&self, here: Here) -> Vec<Vec<C>> {
+        use super::window::{Entry, Heading, WinTab};
+        type Sections = Vec<(Heading, &'static [Entry])>;
+        let (sections, extra): (Sections, &[&[C]]) = match here {
+            Here::Editor => {
+                let clipboard = WinTab::Edit.sections().iter().filter(|(h, _)| *h == Heading::Clipboard);
+                (clipboard.chain(WinTab::Query.sections()).copied().collect(), EDITOR_EXTRA)
+            }
+            Here::Navigator => (WinTab::Schema.sections().to_vec(), NAVIGATOR_EXTRA),
+            // A plan's table is only looked at: nothing that changes rows or
+            // goes on to other ones.
+            Here::PlanTable => (
+                WinTab::Results
+                    .sections()
+                    .iter()
+                    .filter(|(h, _)| !matches!(h, Heading::Other | Heading::Change))
+                    .copied()
+                    .collect(),
+                PLAN_EXTRA,
+            ),
+            Here::Rows | Here::Messages | Here::PlanText | Here::Empty => {
+                (WinTab::Results.sections().to_vec(), RESULTS_EXTRA)
+            }
         };
-        self.show_menu(title, groups.iter().chain(last).map(|group| group.iter().copied()), at);
+        let results = !matches!(here, Here::Editor | Here::Navigator);
+        // In the results Export is the pane's `E`.
+        let in_pane = |c: C| if results && c == C::Action(A::Export) { C::ExportMenu } else { c };
+        let works = |c: C| match c {
+            _ if here == Here::Editor => true,
+            C::Follow if here == Here::PlanTable => false,
+            C::Action(_) => !results,
+            _ => c.key_code_here(here).is_some(),
+        };
+        let mut groups: Vec<Vec<C>> = Vec::new();
+        let mut apart: Vec<C> = Vec::new();
+        for (_, entries) in sections {
+            let mut group = Vec::new();
+            for entry in entries {
+                let commands = match *entry {
+                    Entry::Item(c) => vec![c],
+                    Entry::Group(g) => self.group_commands(g).unwrap_or_default(),
+                };
+                for c in commands.into_iter().map(in_pane).filter(|c| works(*c)) {
+                    if APART.contains(&c) { apart.push(c) } else { group.push(c) }
+                }
+            }
+            groups.push(group);
+        }
+        for more in extra {
+            let shown: Vec<C> = groups.iter().flatten().copied().collect();
+            let (last, group): (Vec<C>, Vec<C>) =
+                more.iter().copied().filter(|c| !shown.contains(c)).partition(|c| APART.contains(c));
+            groups.push(group);
+            apart.extend(last);
+        }
+        groups.push(apart);
+        groups.retain(|g| !g.is_empty());
+        groups
     }
 
     /// The focused pane's menu, as a right-click there opens it.
