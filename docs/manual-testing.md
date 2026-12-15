@@ -126,7 +126,7 @@ OS and the server version when something is off.
   reasonable.
 - [ ] Run another query while rows are still streaming: the stream is
   cancelled on the server (check with the activity monitor, `Ctrl+K s s`).
-- [ ] Sort (`s`), filter (`/`), export (`E`, `e` / `J` / `i`), and pipe through
+- [ ] Sort (`s`), filter (`/`), export (`e` or `E` opens the form; `J`, `i` do nothing), and pipe through
   `sort | uniq -c` (`|`) on a large result.
 - [ ] Open the rows (`o`) as each format, on macOS and on Linux: CSV in a
   spreadsheet, JSON and SQL in an editor, each in its own window while
@@ -134,7 +134,7 @@ OS and the server version when something is off.
   (`vd`) runs in the terminal and Podėlis comes back after it. A program
   that isn't installed says so in the status bar; `podelis doctor` lists
   the viewers.
-- [ ] The ASCII table (`+--+`): from `E` or `export ▾` to a `.txt` file, copied
+- [ ] The ASCII table (`+--+`): from `e` or `export ▾` to a `.txt` file, copied
   (`C`, or Ctrl+K `/` "Copy the rows as an ASCII table") and opened (`o`), it
   lines up with Lithuanian and wide (CJK) text, `NULL`s say so, a cell
   with line breaks (or a log's ANSI colours) stays one line and lines up,
@@ -500,7 +500,7 @@ Run the basics (connect, run, scroll, a popup, the mouse, copying with
   you are. A click takes the row it's on, scrolled or not.
 - [ ] "Export every row" of a loaded result with a filter on writes every row.
 - [ ] `C` opens the copy menu (`C` again or `Enter`: Markdown; pasting TSV into a
-  spreadsheet gives columns); `E` opens the export form: to a file or the clipboard, its format and rows, starting from the last choice. Palette: `Ctrl+K /`,
+  spreadsheet gives columns); `e` (or `E`) opens the export form: to a file or the clipboard, its format and rows, starting from the last choice. Palette: `Ctrl+K /`,
   "filter" from the editor, then type: it goes in the filter, not the SQL.
 - [ ] `?` outside the editor, and `F1` anywhere, show every key; `↑↓`,
   `PgUp`/`PgDn` scroll it. In the editor `?` is just a character.

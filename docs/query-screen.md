@@ -15,11 +15,16 @@ after `Ctrl+K`, its window shows: **Keys**, the letters by group (what's
 not at hand in this pane is dimmed and says why when pressed: the editor's
 own — saving the statement, the next warning, AI explain… — work while the
 editor has the keys), then one tab per kind of work: **Query, Edit,
-Results, Schema, Tabs, Connection, View** (`←` `→` or `Tab`). `/` or
-`Enter` searches every command by name, the panes' too. `F1` (or `?`
-outside the editor) shows every key; `Ctrl+K m`, `F10`, `Shift+F10` (and
-`m` in the results and navigator) open the window at once, on the focused
-pane's tab.
+Results, Schema, Tabs, Connection, View** (`←` `→` or `Tab`). It opens
+on the focused pane's tab; every item there shows its Ctrl+K letter, and
+Keys is a `Tab` away. `/` searches every command by name, the panes' too, in the
+window itself: under its tabs, each match with the tab it's on (`Esc`
+goes back to the tab). A tab opens with nothing picked:
+`Enter` then searches too, as `Ctrl+K Enter` always has, and never runs
+whatever comes first; the first `↓` or `↑` (or the mouse) picks an item,
+and then `Enter` runs it. On the Keys tab `↑` `↓` and `Enter` do nothing:
+the letters aren't a list. `F1` (or `?` outside the editor) shows every key; `Ctrl+K m`,
+`F10` and `Shift+F10` show the window at once, without the pause.
 
 **The window is the menu.** Each tab lists its commands in named groups,
 the ones run lately first; each shows its Ctrl+K letter on the left and
@@ -32,8 +37,13 @@ Groups show `►`: their letter, `→` or `Enter` opens them beside the menu,
 `←` or `Backspace` closes. What doesn't apply stays in its place, dimmed,
 and the line under the list says why (otherwise what the selected command
 does). Typed quickly, `Ctrl+K` and letters run without the window, as
-always; nothing about the keys changed. A right-click still opens the
-pane's own menu at the pointer: the only menu that isn't in one place.
+always; nothing about the keys changed. The mouse works too: a click on a
+tab shows it, on an item runs it (a group opens), outside closes; the wheel
+moves. A right-click opens the pane's own menu at the pointer: the only
+menu that isn't in one place, and it is the pane's tab flattened (below).
+
+In the list of every command (`/`), each line also says where the command
+is in the window (*Results*, *Query › AI*), when there's room.
 
 A letter can open a group: `Ctrl+K s` for the server, `Ctrl+K y` for AI, then
 another letter. The group's menu shows after the same pause, or with `?`;
@@ -43,7 +53,7 @@ before groups: `Ctrl+K s s`, `Ctrl+K y y`.
 
 | `Ctrl+K`, then | Action |
 |---|---|
-| `x`, then `a` / `m` / `r` / `s` | Transaction mode: *auto-commit* (each statement is committed as it runs), *manual commit* (changes wait for `F8` COMMIT / `Shift+F8` ROLLBACK), *rollback-only* (statements run, then are always rolled back) or *sandbox* (see *The sandbox* below). Clicking the modes in the editor's footer cycles them. With a sandbox open, `Ctrl+K x` shows it. The `?` after the modes in the editor's footer opens this list with what each mode does; clicking a mode goes to the next, without a message |
+| `x`, then `a` / `m` / `r` / `s` | Transaction mode: *auto-commit* (each statement is committed as it runs), *manual commit* (changes wait for `F8` COMMIT / `Shift+F8` ROLLBACK), *rollback-only* (statements run, then are always rolled back) or *sandbox* (see *The sandbox* below). The editor's footer shows only the current mode (plain when it's auto-commit, orange otherwise); a click on it, or on `^K x` after it, opens this list with what each mode does, to pick one. With a sandbox open, `Ctrl+K x` shows it |
 | `c` / `r` | Commit / roll back the open transaction (also `F8` / `Shift+F8`) |
 | `e` / `a` | Explain / explain analyze (also `F7` / `Shift+F7`) |
 | `f` / `-` | Format the selection, or everything / comment or uncomment lines |
@@ -52,14 +62,14 @@ before groups: `Ctrl+K s s`, `Ctrl+K y y`.
 | `z` | Zoom the focused pane to the whole screen; again or `Esc` returns (a zoom goes before a running query or watch mode: the next `Esc` stops that, as the status bar then says). Tab still moves between panes (also `z` in results/schema, or double-click a pane's title) |
 | `v` | Select the statement at the cursor (a right-click puts the cursor under the pointer: *Select the statement* in its menu) |
 | `b` | The statement at the cursor (or the selected lines) alone, in a taller pop-over over the editor, the results under it (also `Shift+F12`). It's the tab's own text, edited in place; moving out of the statement shows the next one, and `F5` runs the one in sight. It stays while another pane has the keys (an Explain's plan, the results under it); again, or `Esc` in the editor, shows the whole text |
-| `m` | The window at once, on the focused pane's tab (`F10`, `Shift+F10`; a right-click opens the pane's menu at the pointer) |
+| `m` | The window at once, without the pause (`F10`, `Shift+F10`; a right-click opens the pane's menu at the pointer) |
 | `l` / `t` | Search saved queries and history / rename the tab |
 | `g` | Every tab, with its connection and what runs there (see *Tabs and the query library*) |
 | `o` / `d` | Pick a connection: `Enter` makes it this tab's, `t` opens it in a new tab / disconnect this tab (asks first, and says so when that rolls back a transaction or cancels the query running here) |
 | `p` | Projects and connections: see [Projects and connections](connections.md) |
 | `P` / `O` | The top bar's lists, as a click on them opens them: the projects to switch to / the project's connections, for this tab |
 | `W` | Watch: run the query again every few seconds (the intervals to pick); while watching, stops |
-| `E` | Export the rows: the export form (to a file or the clipboard), from any pane, as `E` in the results |
+| `E` | Export the rows: the export form (to a file or the clipboard), from any pane, as `e` in the results |
 | `C`, then `c` / `r` / `s` / `o` | Compare: the schema / the query's rows with another connection; save a schema snapshot / compare with one saved |
 | `y`, then `a` | What AI agents ran through `podelis mcp` (also a click on the agents note in the status bar) |
 | `s`, then `s` / `i` / `h` | The server: its sessions / connection info / connection heartbeat on or off |
@@ -74,8 +84,8 @@ knows the letters can turn that off (`leader_menu = false`, or *Ctrl+K
 shows its menu* in the settings): `Ctrl+K` then waits quietly, and `?`
 shows the menu. `Ctrl+Shift+K` shows it at once, in terminals that tell it
 apart from `Ctrl+K` (kitty, WezTerm, Ghostty, foot, and others with the
-kitty keyboard protocol). In the menu, `/` or `Enter` searches every
-command by name.
+kitty keyboard protocol). In the menu, `/` searches every command by name
+(typed quickly, before the menu shows, `Enter` does too).
 
 Keys that work directly:
 
@@ -223,10 +233,10 @@ When focused:
 | `a` | Add a row: a form of the table's columns (empty fields get their default; `NULL`; `=expr` for raw SQL) |
 | `Space` / `d` | Mark rows / delete the marked rows (or the current one); always asks first, `t` reviews it in a transaction |
 | `C` | Copy the marked rows (or all rows shown): a menu of the formats, CSV, TSV, JSON, a Markdown table, an ASCII table (`+--+`), `INSERT` statements. Markdown is selected: `C` again or `Enter` copies it |
-| `m` / right-click | Menu of what you can do here, in groups, each with its key; what doesn't apply is dimmed, and says why when chosen |
+| Right-click | Menu of what you can do here, in groups, each with its key; what doesn't apply is dimmed, and says why when chosen (`Ctrl+K` has it all, on this pane's tab) |
 | `y` / `Y` or `Ctrl+C` | Copy the selected cell / row (tab-separated); `Y` and `Ctrl+C` copy the marked rows, a line each, when rows are marked |
-| `E` | Export (also `export ▾` above the results): a form with where the rows go (a file or the clipboard), the format and, to a file, the rows shown or every row, and the file's name: the whole path of a new one with its time, to edit (it follows the format until you change it; without a folder it goes where exports go, without an extension it gets the format's; a file that's there already isn't written over). It offers only what can be done, and starts from the last choice, so the same again is `E`, `Enter`. `←`/`→` or a click changes a line, `↑`/`↓` moves, `Enter` runs it |
-| `e` / `J` / `i` | Export the rows shown as CSV / JSON / SQL `INSERT` statements to `podelis-export-<timestamp>.<ext>` (in the current directory, or `export_dir`); the form (`E`) also has an ASCII table (`+--+` borders, `.txt`; long values cut at 120 columns) and Parquet. For every row of a big result, not just those loaded or a filter's, use "Export every row" in that menu or `Ctrl+K /`: it writes the rest straight to the file as it arrives, without loading it into the grid; `Esc` stops it |
+| `e` | Export (also `E`, and `export ▾` above the results): a form with where the rows go (a file or the clipboard), the format and, to a file, the rows shown or every row, and the file's name: the whole path of a new one with its time, to edit (it follows the format until you change it; without a folder it goes where exports go, without an extension it gets the format's; a file that's there already isn't written over). It offers only what can be done, and starts from the last choice, so the same again is `e`, `Enter`. `←`/`→` or a click changes a line, `↑`/`↓` moves, `Enter` runs it |
+| (formats) | Every format goes through the form (`e`): CSV, JSON, SQL `INSERT` statements, an ASCII table (`+--+` borders, `.txt`; long values cut at 120 columns) and Parquet, to `podelis-export-<timestamp>.<ext>` (in the current directory, or `export_dir`) unless you name it; no key writes a file without the form. For every row of a big result, not just those loaded or a filter's, pick "every row" there or use `Ctrl+K /`: it writes the rest straight to the file as it arrives, without loading it into the grid; `Esc` stops it |
 | Big exports | No export of *every row* leaves less than `export_min_free_gb` free on its disk (5 GB): one that would doesn't start, and one that gets there stops and removes its file; it's checked about every 32 MB written (rows come in pages of about that size). The rows shown only have to fit, as does every row of a result that's all loaded. While an export of every row reads, no query runs on its connection's session (it runs one at a time); Esc cancels a query running here first, then stops the export. Gigabytes here are 1024³ bytes, as sizes are shown. *Every row* first asks if the plan says it would reach `export_ask_gb` (1 GB; from the rows the plan expects, on a server, and the size of those loaded, so it's rough), and asks again at each multiple of it as it's written, and nothing reads the rows meanwhile: PostgreSQL waits, but MySQL drops the query after `net_write_timeout` (a minute by default), and a proxy may too. What's written is then kept as `podelis-export-….partial.csv`, as is what's written when anything else ends an export after a question was answered, with what ended it said. The question waits until it's answered, and comes back if another one was open; Ctrl+Q still quits. `export_max_gb` stops a file at a size without asking (off by default). The progress says the size and what's free. Where free space can't be read (not allowed there, or a mount that doesn't say) it says so and goes on without that check, and a full disk stops the export with the write's own error, removing its file. A file named `.parquet.rows` beside a Parquet export is its scratch file, counted too |
 | `M` | Load 10× more rows (streamed results fetch the next pages; scripts are re-run with a bigger limit, read-only ones only); the first of the new rows is selected, so they're in sight (sorted or filtered, the first place one of them is). Pressed while a page is still coming, its rows follow that page |
 | `[` / `]`, `1` `2` `3` (or click a tab) | Switch between the RESULT, MESSAGES and QUERY PLAN tabs (`F7` opens the plan with the results focused; `1` goes back) |
@@ -263,7 +273,7 @@ says `was lines 12–15 · edited since`.
 A plan that comes as a table (MySQL before 8.0.16 and MariaDB: the classic
 `EXPLAIN` columns) shows in QUERY PLAN as a grid like the result's, under its
 notes, and takes the same keys: moving, `s` sort, `/` filter, `x` / `X`,
-`y` / `Y` / `C` / `Ctrl+C` copy, `E` / `e` / `J` export, `|` and `o`. Editing, adding,
+`y` / `Y` / `C` / `Ctrl+C` copy, `e` export, `|` and `o`. Editing, adding,
 deleting, following a foreign key and loading more are for query results
 only.
 
@@ -370,7 +380,11 @@ project keeps its schemas to local ones, so `Ctrl+K q` would ask first
 **Menus.** Right-click a pane for a menu of what you can do there, at
 the pointer, in groups, each item with its key — a quick way to learn the
 shortcuts (a key opens Ctrl+K's window instead, on that pane's tab; see
-*The command menu*). Each of the results' tabs has its own menu, of what its keys do. An item's
+*The command menu*). It is made from that tab: its groups, in their order,
+with what works in the pane (a Ctrl+K group's commands in its place; the
+editor's starts with copy, cut and paste), so the window and the menus
+never list different things. In the results and the navigator it has only
+what the pane's own keys do. An item's
 key works while the menu is open. What doesn't apply
 stays in its place, dimmed, and says why when it's chosen (`Edit this cell` on
 a read-only connection, `Roll back` with no transaction); what deletes is last,
@@ -380,7 +394,7 @@ next to `^K keys`, and the results pane has `menu ▾` right of its tabs to
 click, with `export ▾` beside it while rows are shown.
 
 The results' menu leads to smaller ones: *Copy the rows as…* (`C`, Markdown selected, so `C` again or `Enter` copies it), *Export…*
-(`E`, `export ▾`: a form, to a file or the clipboard), *Open in an app…* (`o`: each
+(`e`, `export ▾`: a form, to a file or the clipboard), *Open in an app…* (`o`: each
 format with what opens it, an app or a pager in the terminal), and *Other
 results…*: a script's other result sets, the results kept from earlier runs,
 and pinning. Formats are always in the same order. The editor's menu starts
