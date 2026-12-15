@@ -15,6 +15,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- The library copies: `Ctrl+C` copies the selected query's SQL, or the part of its preview (under the list) picked with a mouse drag.
+- History keeps which connection ran each query: the library's History tab has Connection and When columns (`—` for runs from before), its title names the project, the search finds by it, and `Enter` opens the query in a tab on that connection while it's open (an empty tab it was opened from gives way). One that isn't open: the query opens on the current connection, and the status says so. In a narrow window the columns narrow, then go, so the query keeps its room. Older history files read as before; older versions read the new ones.
 - `Ctrl+L` draws the whole screen again, on every screen: after the terminal cleared it (Cmd+K on a Mac is the terminal's *Clear*, not Ctrl+K) or something wrote over it.
 - `Ctrl+K E` opens the export form from any pane (as `e` in the results), and Export is in Ctrl+K's letters.
 - Ctrl+K's window takes the mouse: a click on a tab shows it, on an item runs it (a group opens), outside closes; the wheel moves.
@@ -42,13 +44,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- A click, a menu item or the palette no longer adds “<key> …, next time” to the footer: doing something with the mouse ends the same as with its key (clicking the plan's tab said `3  Show the plan, next time`).
+- The library (`Ctrl+K l`, `F3`) has two tabs, Saved and History, instead of saved queries and past runs in one list: it opens on Saved (on History while nothing's saved), `[` / `]` (as in the results) or a click switches with the search kept, and each tab says how many it finds. History's keys line drops rename and delete, which only saved queries have.
 - `/` in Ctrl+K's window filters in the window, under its tabs and in the same place, instead of opening a list of its own; `Esc` goes back to the tab.
 - Lithuanian: the transaction modes agree with *transakcija*: *automatinė*, *rankinė*, *visada atšaukiama*; the connection form's label is *Transakcija*.
 - The editor's footer shows only the current transaction mode, not all four: `Transaction: auto-commit ▾ ^K x`, plain when it's auto-commit and orange otherwise. A click on it opens the mode list, which explains each, instead of stepping to the next mode unseen.
 - `e`, `J` and `i` in the results no longer write the rows to a CSV, JSON or SQL file at once, without asking: one Shift from `E`, they were easy to press by mistake. Every export goes through the form, which `e` now opens (as `E` still does, and `Ctrl+K E` from any pane); it starts from the last choice, so the same export again is `e`, `Enter`. `J` and `i` do nothing.
 - Ctrl+K's window is the menu: after the pause (or at once by `Ctrl+K m`, `F10`, `Shift+F10`, `m` in the results and navigator) it has tabs — Keys (every letter, as before), Query, Edit, Results, Schema, Tabs, Connection, View — each its commands in named groups, those run lately first, each with its Ctrl+K letter and its other key. In the window a letter is its Ctrl+K letter only; a command without one is picked with the arrows and `Enter`. Groups (`y` AI, `s` server, `C` compare) open beside it. What doesn't apply is dimmed and the line under the list says why. It opens in one place whatever the pane: the pane menus that opened under the cursor or a row are now only for a right-click, at the pointer. No key changed.
 - A right-click's menu is made from its pane's tab in Ctrl+K's window, in the same groups and order, so the two never list different things; a long one scrolls.
-- With every hint shown, the status bar leaves out F5, F6 and F7 in the editor when the editor's own bar shows them, and offers F5 only in the editor (where it runs). The results and navigator no longer show `F1 keys` with every hint, and no footer says `^K commands` or `TAB next pane`: Ctrl+K and Tab are the keys to learn, not to be reminded of (after a word, where Tab completes, `ESC TAB` is still said). F1 still works.
+- With every hint shown, the status bar leaves out F5, F6 and F7 in the editor when the editor's own bar shows them, and offers F5 only in the editor (where it runs). The results and navigator no longer show `F1 keys` with every hint, and no footer says `^K commands` or `TAB next pane`: Ctrl+K and Tab are the keys to learn, not to be reminded of. F1 still works.
 - In menus the AI commands have short names (*Ask AI to write the SQL…*).
 - Ctrl+K's window opens on the focused pane's tab, after the pause too (every item shows its letter; Keys is a `Tab` away), and a group's letter (`s`, `y`, `C`) shows the tab that holds it, the group open beside it. On the Keys tab `↑` `↓` and `Enter` no longer start a search (`/` does), and `Esc` in a search started from the window goes back to the window instead of closing it. The window opens with nothing picked, so `Enter` on it searches, as `Ctrl+K Enter` always has, and never runs what comes first on the tab (Run, or a Commit run lately); the first `↓` picks. `m` in the results and the navigator, the `m menu` hints and the results' `menu ▾` are gone: `Ctrl+K` is the way to every command, `F10` shows it at once.
 - Nothing in Ctrl+K's window is cut off: a long description is named by its start (*Tabs*, *Open connections*) and said whole, wrapped, under the list; the window is as wide as its longest line, up to the screen's.
@@ -101,6 +105,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- The library renames with `Ctrl+R` instead of `F4`, which a Mac's system can take (Launchpad, Spotlight); on a history row, which can't be renamed, it says to open and save it instead of doing nothing.
 - The text view (`Enter` on a value, a message…) offers `↑↓` to scroll only when there's more than it shows: on a value that fits, the arrows did nothing.
 - The results filter is a field to type in, at least 30 characters wide (as much as the tabs leave), not just the letters typed so far; longer text scrolls with its cursor.
 - The export form's file name stays inside the form in Lithuanian (its label is wider): a long name is cut at its start with `…`, and the cursor shows and scrolls it while it's edited. The labels line up.

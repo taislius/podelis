@@ -32,7 +32,7 @@ its other key (an F-key, a chord, the pane's own letter) on the right.
 Inside the window **a letter is its Ctrl+K letter and nothing else**, so
 `Ctrl+K f` formats whether typed quickly or picked from the menu; a
 command without a letter (Run is `F5`, the results' `s` sorts there) is
-picked with `↑` `↓` and `Enter`, and its key is said once, to learn it.
+picked with `↑` `↓` and `Enter` (its key is beside it).
 Groups show `►`: their letter, `→` or `Enter` opens them beside the menu,
 `←` or `Backspace` closes. What doesn't apply stays in its place, dimmed,
 and the line under the list says why (otherwise what the selected command
@@ -122,7 +122,7 @@ From any pane:
 | `Ctrl+S` | Save the tab to the library; the first time asks for `group/name` (e.g. `reports/churn by month`), later saves update it |
 | `Ctrl+K t` | Rename the tab and its saved query; a different `group/` moves it |
 | `Ctrl+K S` | Save the statement to the library: only the statement at the cursor (or the selection), under a `group/name` asked for, as a query of its own; the tab stays as it is (also in the editor's menu) |
-| `Ctrl+K l` | Search saved queries (name, group and SQL) and history; `Enter` (or a double click) opens, `F4` renames/moves, `Ctrl+D` deletes. Each row says when it was saved or ran, and the selected one's first five lines show under the list. `@` words narrow it by date: `@today`, `@yesterday`, `@7d` / `@2w` / `@3m` (the last days, weeks, months), `@2026`, `@2026-10`, `@2026-10-21`, `@2026-10-01..2026-10-15` (either side may be left out). Queries saved, or run, by older versions have no date and don't match these |
+| `Ctrl+K l` | The library, in two tabs: **Saved** (searched by name, group and SQL; it opens here) and **History**, the queries run, each with the connection it ran on (found by its name too; `Enter` opens it on that connection while it's open, else on the current one, saying so) (`[` / `]` or a click switches, as in the results, keeping the search; each tab says how many it finds; with nothing saved it opens on History). `Enter` (or a double click) opens, `Ctrl+R` renames/moves a saved query (a history row says to open and save it first), `Ctrl+D` deletes. Each row says when it was saved or ran, and the selected one's first five lines show under the list: a drag there picks a part, and `Ctrl+C` copies it (with nothing picked, the whole query). `@` words narrow it by date: `@today`, `@yesterday`, `@7d` / `@2w` / `@3m` (the last days, weeks, months), `@2026`, `@2026-10`, `@2026-10-21`, `@2026-10-01..2026-10-15` (either side may be left out). Queries saved, or run, by older versions have no date and don't match these |
 | `Ctrl+K ,` | Settings: language, theme, editor keys (vim), key hints, mouse, the checks, row limit, timeouts and the rest of `config.toml`'s general ones. `←`/`→` change one, `Enter` changes it or types a number; each change applies at once and is saved (see [Configuration](configuration.md)) |
 | `Ctrl+K g` | Every open tab in a list, with its connection and how that is: the query running there and for how long (`running 3:12`, `cancelling…`), a transaction left open, a lost connection, or no connection. Type to find one by its name, its connection or the SQL in it; `↑`/`↓` and `Enter` go there, `Ctrl+W` (the key that closes a tab; while a search is typed it deletes a word) or `Ctrl+D` closes the one selected (asking first if it isn't saved), as a middle click on a tab does; the list's last line says so |
 | `Ctrl+K j` | The open connections: each with where it goes, its tabs, and a query running there, an open transaction or a lost connection. Type to find one by its name, address or a tab's name; `Enter` goes to a tab on it, `Ctrl+D` closes it (asking first, and saying when an open transaction would be rolled back): every tab on it is disconnected and stays, and isn't reconnected by its next run. While a query runs on it, it says to stop that first |
@@ -181,7 +181,7 @@ When focused:
 | `Ctrl+V` | Paste from the system clipboard (`pbpaste`, `wl-paste`, `xclip` or `xsel`), for terminals where `Ctrl+V` doesn't paste; the terminal's own paste (`Cmd+V` on macOS) works too |
 | `Ctrl+Z` / `Ctrl+Y` | Undo / redo |
 | `Tab` (after a word) / `Ctrl+Space` | Autocomplete; typing `.` after a table, alias or schema opens it too. After a word nothing would complete, or one typed in full (`desc`), `Tab` moves to the next pane (while the schema still loads, it waits for it) |
-| `Esc`, then `Tab` | Next pane, even right after a word (the status bar hint says `ESC TAB` when plain Tab would complete) |
+| `Esc`, then `Tab` | Next pane, even right after a word (where plain Tab completes it) |
 | `Space` `Space` | The `Ctrl+K` menu, when `leader_double_space = true`: two quick Spaces, and the first is taken back |
 | `Ctrl+F` | Find and replace: `Enter`/`↓` next, `↑` previous, `Tab` to the replacement, `Enter` replaces, `Ctrl+A` replaces all |
 | `Ctrl+K -` · `Alt+/` | Comment / uncomment the selected lines (`gcc` in vim; `Ctrl+/` too where the terminal sends it, which few do: most send `Ctrl+7`, some a plain `/`) |
@@ -405,9 +405,8 @@ too (`Ctrl+K /`), with the key and where it works, in longer words where a pane'
 can say less; choosing one there goes to that pane, so a filter takes what you
 type next. Over a menu or the keys (`?`), the wheel moves too.
 
-**Learning the keys, and the commands run.** A command reached without its
-key (a click, a menu item picked, the palette) says its key once in the
-status bar (`E  Export…, next time`), until the next key or click. The commands run
+**The commands run.** A click, a menu item or the palette does what the
+key does, and the footer says no more than after the key. The commands run
 from the palette, a menu or Ctrl+K's letters are kept like a shell's
 history: the palette lists them first, the newest at the top and marked
 `↺`, so `Ctrl+K /` then `Enter` runs the last one again, and typing finds

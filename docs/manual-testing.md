@@ -442,7 +442,12 @@ With a real key (a few cents) and, if you have it, Ollama:
   you where you were.
 - [ ] Right-click a statement in a script, *Save the statement to the
   library*: only that statement is saved, the tab stays unsaved. `F3`:
-  rows show their time, the selected one's first five lines show under
+  opens on Saved (on History with nothing saved), `[` `]` switch with
+  the search kept, each tab's count matches its rows; History has
+  Connection and When columns, and `Enter` on a run from another open
+  connection opens a tab there (one that isn't open: here, said);
+  `^R` renames a saved query; a drag over the preview picks a part and
+  `^C` copies it (nothing picked: the whole query); rows show their time, the selected one's first five lines show under
   the list; `@today`, `@7d`, `@2026-10`, `@2026-10-01..` narrow it;
   click selects, double click opens, the wheel moves; `Ctrl+E` with no
   `snippets` group lists everything.
@@ -486,8 +491,8 @@ Run the basics (connect, run, scroll, a popup, the mouse, copying with
   window). `Ctrl+K E` from the editor opens the export form.
 - [ ] Ctrl+K's window: `F10` in the editor opens it on Query, in the
   results on Results, in the navigator on Schema, always in the same place.
-  `←` `→` / `Tab` change tabs; `↑` `↓` move, `Enter` runs (its key said once
-  in the status bar); a dimmed item says why under the list and stays. A
+  `←` `→` / `Tab` change tabs; `↑` `↓` move, `Enter` runs (the footer says
+  no more than the key would); a dimmed item says why under the list and stays. A
   letter runs its Ctrl+K command (`n` in the Results tab toggles the
   navigator, not a results key). `y ►` in Query opens AI beside it; `←`
   closes. At 80×24 a long tab scrolls and its title says where you are.
