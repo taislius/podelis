@@ -1,6 +1,6 @@
-//! The library (F3): saved queries and, a `]` away, the history,
+//! The library (Ctrl+K l): saved queries and, a `]` away, the history,
 //! searched as you type; `Enter` opens one in a tab (inserts it at the
-//! cursor, from Ctrl+E).
+//! cursor, from Ctrl+K i).
 
 use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 
@@ -30,13 +30,16 @@ pub struct LibraryView {
     pub selected: usize,
     /// Asking "delete this saved query?".
     pub confirm_delete: bool,
-    /// Enter inserts the SQL at the cursor instead of opening it (Ctrl+E).
+    /// Enter inserts the SQL at the cursor instead of opening it (Ctrl+K i).
     pub insert: bool,
     /// The first row in sight (kept from frame to frame).
     pub offset: usize,
     /// A part of the preview picked with the mouse: from where the drag
     /// began to where it is (line, character), to copy.
     pub preview_sel: Option<((usize, usize), (usize, usize))>,
+    /// The history entry stepped back to (Alt+↑) when the library opened:
+    /// listed even past the newest 300.
+    pub recalled: Option<(String, Option<String>)>,
 }
 
 /// How many of the selected query's lines the library shows under the list.
@@ -61,6 +64,7 @@ impl LibraryView {
             insert,
             offset: 0,
             preview_sel: None,
+            recalled: None,
         }
     }
 
@@ -79,6 +83,23 @@ impl App {
         // What another Podėlis on the project saved meanwhile, shown too.
         self.refresh_library();
         self.popups.library_view = Some(LibraryView::new("", false, !self.library.is_empty()));
+        // Stepping through the queries run (Alt+↑): the whole list, on the
+        // one shown.
+        let recalled = self.editing.recalled == Some(self.tab.editor.version());
+        if let Some((i, _)) = self.history.shown().filter(|_| recalled) {
+            let (sql, conn) = (self.history.entries()[i].clone(), self.history.conn(i).map(str::to_string));
+            if let Some(view) = &mut self.popups.library_view {
+                view.tab = LibraryTab::History;
+                view.recalled = Some((sql.clone(), conn.clone()));
+            }
+            let at = self
+                .library_items()
+                .iter()
+                .position(|item| matches!(item, LibraryItem::History(s, _, c) if *s == sql && *c == conn));
+            if let Some(view) = &mut self.popups.library_view {
+                view.selected = at.unwrap_or(0);
+            }
+        }
     }
 
     #[cfg(test)]
@@ -104,6 +125,9 @@ impl App {
     /// history (newest first, without duplicates).
     pub fn library_matches(&self) -> (Vec<LibraryItem>, Vec<LibraryItem>) {
         let query = self.popups.library_view.as_ref().map_or("", |v| v.query.text());
+        // Kept by its text and connection: a run meanwhile can drop the
+        // oldest entries and move every index.
+        let mut recalled = self.popups.library_view.as_ref().and_then(|v| v.recalled.as_ref());
         let (words, when) = library::split_dates(query, chrono::Local::now());
         let saved: Vec<LibraryItem> =
             self.library.search_in(&words, when).into_iter().map(|q| LibraryItem::Saved(q.id.clone())).collect();
@@ -111,11 +135,18 @@ impl App {
         let mut seen = std::collections::HashSet::new();
         let mut from_history = 0;
         for (i, sql) in self.history.entries().iter().enumerate().rev() {
-            if from_history >= 300 {
+            let conn = self.history.conn(i);
+            let is_recalled = recalled.is_some_and(|(s, c)| s == sql && c.as_deref() == conn);
+            if from_history >= 300 && recalled.is_none() {
                 break;
             }
+            if from_history >= 300 && !is_recalled {
+                continue;
+            }
+            if is_recalled {
+                recalled = None;
+            }
             let in_span = when.is_none_or(|w| w.holds(self.history.time(i)));
-            let conn = self.history.conn(i);
             // Found by its connection's name too; the same query on another
             // connection is a row of its own.
             let found = library::matches(&words, &[sql, conn.unwrap_or_default()]);
@@ -479,5 +510,19 @@ pub(in crate::app) fn warning_said(w: &LoadWarning) -> String {
         LoadWarning::OtherShape { path, error } => t!("library.other_shape", path = path.display(), e = error),
         LoadWarning::MovedAside { error, backup } => t!("library.moved_aside", e = error, backup = backup.display()),
         LoadWarning::InvalidKept { error, move_error } => t!("library.invalid_kept", e = error, err = move_error),
+    }
+}
+
+/// When a query was saved or ran, short: the time today, the day
+/// this year, else the date.
+pub fn when_label(at: i64, now: chrono::DateTime<chrono::Local>) -> String {
+    use chrono::{Datelike, TimeZone};
+    let Some(then) = chrono::Local.timestamp_opt(at, 0).single() else { return String::new() };
+    if then.date_naive() == now.date_naive() {
+        then.format("%H:%M").to_string()
+    } else if then.year() == now.year() {
+        then.format("%m-%d %H:%M").to_string()
+    } else {
+        then.format("%Y-%m-%d").to_string()
     }
 }

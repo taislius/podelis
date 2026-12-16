@@ -419,7 +419,7 @@ impl App {
         }
         if let Some(PaletteMode::Saved) = self.popups.palette.as_ref().map(|p| &p.mode) {
             // Only the connections: the databases (`D`) and the connections
-            // window (Ctrl+O) have their own keys.
+            // window (Ctrl+K o) have their own keys.
             return (self.profiles().iter().enumerate())
                 .filter(|(_, p)| matches(&p.name))
                 .map(|(i, _)| Command::OpenSaved(i))
@@ -497,14 +497,9 @@ impl App {
             }
             return;
         }
-        // In the tab list, the key that closes a tab (Ctrl+W), or Ctrl+D:
-        // close the one selected (as a middle click on it does). Ctrl+W
-        // only with nothing typed (in a search it deletes a word), and only
-        // with Ctrl or Alt: a key rebound to a plain letter is typed.
-        let closes_tab = self.keymap.action(key) == Some(Action::CloseTab)
-            && palette.query.is_empty()
-            && !crate::app::commands::is_plain(key);
-        if palette.tabs_only() && (closes_tab || ctrl && key.code == KeyCode::Char('d')) {
+        // Ctrl+D in the tab list: close the one selected (as a middle click
+        // on it does), as in the connections.
+        if palette.tabs_only() && ctrl && key.code == KeyCode::Char('d') {
             let selected = palette.selected;
             if let Some(Command::SwitchTab(i)) = self.palette_items().get(selected).copied() {
                 self.popups.palette = None;
@@ -595,16 +590,12 @@ impl App {
             let last = self.tabs.len() - 1;
             return self.switch_tab(if n == 0 { last } else { (n as usize - 1).min(last) });
         }
-        // `?`: with no menu coming by itself, the menu; then (or with it
-        // coming) every key.
-        if c == '?' && !palette.menu_shown() && !self.settings.leader_menu {
-            palette.mode = PaletteMode::Leader { menu: true, group: None };
-            self.notes.status.clear();
-            return;
-        }
+        // `?`: the menu, now (every key is F1).
         if c == '?' {
-            self.popups.palette = None;
-            self.help.visible = true;
+            if !palette.menu_shown() {
+                palette.mode = PaletteMode::Leader { menu: true, group: None };
+                self.notes.status.clear();
+            }
             return;
         }
         match self.keymap.leader_step(&[c]) {
@@ -646,19 +637,13 @@ impl App {
             }
             return;
         }
-        match c {
-            'm' => self.open_window(),
-            '?' if palette.menu_shown() => {
-                self.popups.palette = None;
-                self.help.visible = true;
-            }
-            _ => {
-                palette.mode = PaletteMode::Leader { menu: true, group: Some(group) };
-                palette.win.sub_selected = 0;
-                self.notes.status.clear();
-                self.show_group_tab(group);
-            }
+        if c == 'm' {
+            return self.open_window();
         }
+        palette.mode = PaletteMode::Leader { menu: true, group: Some(group) };
+        palette.win.sub_selected = 0;
+        self.notes.status.clear();
+        self.show_group_tab(group);
     }
 
     /// What the palette says for `command`.

@@ -189,11 +189,11 @@ fn zoom_a_pane_and_click_result_tabs() {
     app.handle_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
     assert!(!app.panes.zoomed);
     app.focus = Focus::Editor;
-    app.handle_key(KeyEvent::new(KeyCode::F(12), KeyModifiers::NONE));
+    app.press_leader("z");
     assert!(app.panes.zoomed);
     assert!(!render(&mut app, 90, 16).contains("QUERY RESULT"));
     // Double-clicking a pane title toggles the zoom.
-    app.handle_key(KeyEvent::new(KeyCode::F(12), KeyModifiers::NONE));
+    app.press_leader("z");
     let _ = render(&mut app, 90, 16);
     let title = app.hits.results;
     let press = click(title.x + 3, title.y);
@@ -448,4 +448,16 @@ fn a_click_on_a_result_tab_says_no_more_than_its_key() {
     let clicked = render(&mut app, 120, 30);
     assert_eq!(app.tab.result_tab, crate::app::ResultTab::Plan);
     assert_eq!(clicked.lines().last().unwrap(), keyed_footer);
+}
+
+/// The editor's footer gives both ways through the queries run: back and
+/// forward, together.
+#[test]
+fn the_footer_gives_both_history_keys() {
+    let (mut app, _dir) = query_app();
+    app.focus = Focus::Editor;
+    app.notes.status.clear();
+    app.settings.hints = crate::config::settings::Hints::Full;
+    let screen = render(&mut app, 200, 30);
+    assert!(screen.contains("Alt+↑↓  query history"), "{screen}");
 }

@@ -21,7 +21,6 @@ pub const ACTIVITY_KEYS: Table<ActivityKey> = &[
     (KeyCode::Char('x'), ActivityKey::EndSession),
     (KeyCode::Char('r'), ActivityKey::Refresh),
     (KeyCode::Esc, ActivityKey::Close),
-    (KeyCode::Char('q'), ActivityKey::Close),
 ];
 use crate::db::Activity;
 use crate::language::statements;
@@ -167,7 +166,7 @@ impl App {
         self.refresh_activity();
     }
 
-    /// Shift+F7: runs the statement under EXPLAIN ANALYZE, showing actual
+    /// Ctrl+K a: runs the statement under EXPLAIN ANALYZE, showing actual
     /// times and rows. Writes run in a transaction (or savepoint) that's
     /// rolled back, after a confirmation.
     pub(in crate::app) fn explain_analyze_current(&mut self) {

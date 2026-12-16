@@ -9,7 +9,7 @@ expression: screen
 "│ TABLES    │                                                                          │           │"
 "│  + orders │ Query 1   prod   edited  (this one)                             Ctrl+K 1 │           │"
 "│  − users  │                                                                          │           │"
-"│      ◇ id │ ↵ go to it · Ctrl+W close it · Esc                                       │           │"
+"│      ◇ id │ ↵ go to it · Ctrl+D close it · Esc                                       │           │"
 "│      ◇ ema└──────────────────────────────────────────────────────────────────────────┘           │"
 "│      ◇ note           text ││                                                                    │"
 "│ VIEWS                    1 ││                                    Transaction: auto-commit ▾ ^K x │"

@@ -21,9 +21,6 @@ pub enum CellKey {
 
 pub const CELL_KEYS: Table<CellKey> = &[
     (KeyCode::Esc, CellKey::Close),
-    (KeyCode::Enter, CellKey::Close),
-    (KeyCode::Char('q'), CellKey::Close),
-    (KeyCode::Char('v'), CellKey::Close),
     (KeyCode::Char('x'), CellKey::CloseRow),
     (KeyCode::Char('y'), CellKey::Copy),
     (KeyCode::Char('e'), CellKey::Open),

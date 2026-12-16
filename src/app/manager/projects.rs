@@ -84,7 +84,7 @@ impl App {
             ProjectsKey::New => self.start_prompt(PromptKind::NewProject, String::new()),
             // Into the selected project's connections (opening it first if
             // it isn't the open one), or back round to the settings.
-            ProjectsKey::Connections | ProjectsKey::NextPane => self.pane_from_projects(true),
+            ProjectsKey::NextPane => self.pane_from_projects(true),
             ProjectsKey::PrevPane => self.pane_from_projects(false),
             ProjectsKey::Open => match selected {
                 Some(_) if is_current => self.screen = Screen::Connections,
@@ -231,7 +231,7 @@ impl App {
     }
 
     /// Shows the projects and connections panes with `screen`'s focused:
-    /// Ctrl+K p and the project's name in the top bar (projects), Ctrl+O
+    /// Ctrl+K p and the project's name in the top bar (projects), Ctrl+K o
     /// (connections).
     pub(in crate::app) fn open_manager(&mut self, screen: Screen) {
         // Only looking at the projects from the work: leaving the project

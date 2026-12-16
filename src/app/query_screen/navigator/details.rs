@@ -146,8 +146,7 @@ impl App {
         self.popups.cell_view.as_mut().filter(|v| on_it && v.browse)
     }
 
-    /// `f` in the navigator: the table's neighbours through foreign keys,
-    /// two steps each way.
+    /// `f` in the navigator: the table's own foreign keys, both ways.
     pub(in crate::app) fn show_related(&mut self, t: usize) {
         let Some(db) = self.connection.database.clone() else { return };
         let Some(table) = self.connection.schema.as_ref().and_then(|p| p.tables.get(t)) else { return };
@@ -157,7 +156,13 @@ impl App {
             let text = db
                 .links()
                 .await
-                .map(|links| crate::related::describe(&links, &schema, &name))
+                .map(|links| {
+                    let words = crate::related::Words {
+                        points_to: t!("schema.points_to"),
+                        pointed_to_by: t!("schema.pointed_to_by"),
+                    };
+                    crate::related::joins(&links, &schema, &name, &words)
+                })
                 .map_err(|e| t!("schema.links_failed", e = crate::db::error_message(&e)));
             send(DbEventKind::Definition { title: format!("{} · {name}", t!("schema.related")), text });
         });

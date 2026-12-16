@@ -696,7 +696,7 @@ impl App {
             Some(TabPrompt { kind: TabPromptKind::SaveStatement(sql), text: LineInput::default() });
     }
 
-    /// F4: rename the tab (and its saved query, as "group/name").
+    /// Ctrl+K t: rename the tab (and its saved query, as "group/name").
     pub(in crate::app) fn rename_tab(&mut self) {
         let meta = &self.tabs[self.active_tab];
         let text = meta
@@ -749,7 +749,7 @@ impl App {
 
     // ------------------------------------------------------------- library
 
-    /// Ctrl+E: the library, with Enter inserting a saved query's SQL (or a
+    /// Ctrl+K i: the library, with Enter inserting a saved query's SQL (or a
     /// history entry) at the cursor. Starts with the snippets group, if
     /// there is one: else with everything (a search for a group that isn't
     /// there showed nothing to pick until it was cleared).

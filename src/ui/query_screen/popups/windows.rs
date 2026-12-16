@@ -59,7 +59,7 @@ fn library_when(item: &LibraryItem, changed: Option<i64>, now: chrono::DateTime<
         LibraryItem::Saved(_) => changed,
         LibraryItem::History(_, at, _) => *at,
     };
-    at.map(|at| when_label(at, now)).unwrap_or_default()
+    at.map(|at| crate::app::windows::library::when_label(at, now)).unwrap_or_default()
 }
 
 /// The library's rows as a table in `width` columns, and its header: the
@@ -151,7 +151,7 @@ fn library_rows(
     (Line::from(head), rows)
 }
 
-/// The F3 window: its tabs (saved queries ★, history ↺), the search box,
+/// The library window (Ctrl+K l): its tabs (saved queries ★, history ↺), the search box,
 /// then the shown tab's rows.
 pub(super) fn draw_library(f: &mut Frame, app: &mut App, area: Rect) {
     let t = theme();
@@ -252,20 +252,6 @@ fn library_hint(confirm_delete: bool, tab: crate::app::windows::library::Library
         copy = crate::app::key_table::ctrl_label(COPY_KEY)
     );
     Line::from(Span::styled(format!(" {keys}"), dim()))
-}
-
-/// When a library row was saved or ran, short: the time today, the day
-/// this year, else the date.
-fn when_label(at: i64, now: chrono::DateTime<chrono::Local>) -> String {
-    use chrono::{Datelike, TimeZone};
-    let Some(then) = chrono::Local.timestamp_opt(at, 0).single() else { return String::new() };
-    if then.date_naive() == now.date_naive() {
-        then.format("%H:%M").to_string()
-    } else if then.year() == now.year() {
-        then.format("%m-%d %H:%M").to_string()
-    } else {
-        then.format("%Y-%m-%d").to_string()
-    }
 }
 
 /// The memory list's keys: with the ontology, its scope and the editor too.

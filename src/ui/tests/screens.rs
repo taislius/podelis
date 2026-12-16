@@ -303,17 +303,16 @@ fn the_connection_drop_down_of_a_project_without_connections_says_where_to_add_o
     assert!(screen.contains("No saved connections ") && !screen.contains("adds one"), "{screen}");
 }
 
-/// The tab list's last line names the key that closes the selected tab:
-/// Ctrl+W with nothing typed, Ctrl+D while a search is (Ctrl+W deletes a
-/// word then).
+/// The tab list's last line names the key that closes the selected tab,
+/// Ctrl+D, whether a search is typed or not.
 #[test]
-fn the_tab_lists_close_key_is_the_one_that_works_now() {
+fn the_tab_lists_close_key_is_ctrl_d() {
     let (mut app, _dir) = query_app();
     app.handle_key(KeyEvent::new(KeyCode::Char('t'), KeyModifiers::CONTROL));
     app.handle_key(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::CONTROL));
     app.handle_key(KeyEvent::new(KeyCode::Char('g'), KeyModifiers::NONE));
     let screen = render(&mut app, 120, 30);
-    assert!(screen.contains("Ctrl+W close it"), "{screen}");
+    assert!(screen.contains("Ctrl+D close it"), "{screen}");
     app.handle_key(KeyEvent::new(KeyCode::Char('q'), KeyModifiers::NONE));
     let screen = render(&mut app, 120, 30);
     assert!(screen.contains("Ctrl+D close it"), "{screen}");
@@ -329,7 +328,7 @@ fn the_library_has_a_saved_tab_and_a_history_tab() {
     app.push_history_for_tests("select 42 as answer");
     // Nothing saved: on the history, and the saved tab says how to save.
     assert!(app.library.is_empty());
-    app.handle_key(KeyEvent::new(KeyCode::F(3), KeyModifiers::NONE));
+    app.press_leader("l");
     assert_eq!(app.popups.library_view.as_ref().unwrap().tab, LibraryTab::History);
     app.handle_key(KeyEvent::new(KeyCode::Char('['), KeyModifiers::NONE));
     let screen = render(&mut app, 120, 30);
@@ -337,7 +336,7 @@ fn the_library_has_a_saved_tab_and_a_history_tab() {
     app.handle_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
     // Something saved: on it, the history a `]` away, the search kept.
     app.library.add("reports/answer", "select 42").unwrap();
-    app.handle_key(KeyEvent::new(KeyCode::F(3), KeyModifiers::NONE));
+    app.press_leader("l");
     for c in "answer".chars() {
         app.handle_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
     }
@@ -373,7 +372,7 @@ fn the_library_has_a_saved_tab_and_a_history_tab() {
 fn a_narrow_library_still_shows_the_query() {
     let (mut app, _dir) = query_app();
     app.push_history_for_tests_on("select 42 as answer", "a-connection-with-a-long-name");
-    app.handle_key(KeyEvent::new(KeyCode::F(3), KeyModifiers::NONE));
+    app.press_leader("l");
     for width in [50, 70, 120] {
         let screen = render(&mut app, width, 24);
         assert!(screen.contains("select 42"), "{width}: {screen}");
@@ -387,7 +386,7 @@ fn the_connection_column_shows_with_short_names() {
     let _language = crate::i18n::on_this_thread("lt");
     let (mut app, _dir) = query_app();
     app.push_history_for_tests_on("select 1", "pg");
-    app.handle_key(KeyEvent::new(KeyCode::F(3), KeyModifiers::NONE));
+    app.press_leader("l");
     let screen = render(&mut app, 160, 30);
     assert!(screen.contains("Ryšys") && screen.contains(" pg "), "{screen}");
 }
@@ -398,7 +397,7 @@ fn the_connection_column_shows_with_short_names() {
 fn a_part_of_the_librarys_preview_is_picked_with_the_mouse_and_copied() {
     let (mut app, _dir) = query_app();
     app.library.add("reports/top", "select id,\n  name from users").unwrap();
-    app.handle_key(KeyEvent::new(KeyCode::F(3), KeyModifiers::NONE));
+    app.press_leader("l");
     render(&mut app, 120, 30);
     let preview = app.hits.library_preview;
     assert!(preview.height >= 2, "{preview:?}");

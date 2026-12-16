@@ -92,7 +92,7 @@ pub(in crate::ui) fn draw_query(f: &mut Frame, app: &mut App, body: Rect) {
         }
         // The statement zoom: the editor taller, the results under it. It
         // stays while another pane has the keys (an Explain from it shows
-        // its plan there); Shift+F12, or Esc in the editor, ends it.
+        // its plan there); Ctrl+K b, or Esc in the editor, ends it.
         if app.panes.statement_zoom {
             // In place of the editor's pane, taller (two thirds at least);
             // the results under it, smaller, still whole.

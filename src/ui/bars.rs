@@ -297,6 +297,15 @@ fn ai_status(app: &App) -> Vec<Span<'static>> {
     }
 }
 
+/// Two keys for back and forward, together: `Alt+↑↓` for `Alt+Up` and
+/// `Alt+Down`, else both as they are.
+fn pair_label(back: &str, forward: &str) -> String {
+    match (back.strip_suffix("Up"), forward.strip_suffix("Down")) {
+        (Some(a), Some(b)) if a == b => format!("{a}↑↓"),
+        _ => format!("{back} {forward}"),
+    }
+}
+
 fn owned<'a>(hints: &[(&str, &'a str)]) -> Vec<(String, &'a str)> {
     hints.iter().map(|(k, l)| ((*k).to_string(), *l)).collect()
 }
@@ -312,7 +321,7 @@ fn manager_hints(screen: Screen) -> Vec<(String, &'static str)> {
                 (first_key(K, P::New), t!("hint.new")),
                 (first_key(K, P::Rename), t!("hint.rename")),
                 (first_key(K, P::Delete), t!("hint.delete")),
-                (first_key(K, P::Connections), t!("hint.connections")),
+                (first_key(K, P::NextPane), t!("hint.connections")),
                 (first_key(K, P::Back), t!("hint.back")),
                 ("F1".to_string(), t!("hint.keys")),
             ]
@@ -351,7 +360,13 @@ fn key_hints(app: &App, width: u16) -> Vec<Span<'static>> {
         (None, Some((keys.short_label(Action::NewTab), t!("hint.new_tab")))),
         (None, Some((keys.short_label(Action::SaveTab), t!("hint.save")))),
         (None, Some((keys.short_label(Action::Library), t!("hint.library")))),
-        (None, Some((keys.short_label(Action::HistoryPrev), t!("hint.history")))),
+        (
+            None,
+            Some((
+                pair_label(&keys.short_label(Action::HistoryPrev), &keys.short_label(Action::HistoryNext)),
+                t!("hint.history"),
+            )),
+        ),
         (Some(Action::Explain), Some((keys.short_label(Action::Explain), t!("hint.explain")))),
     ]
     .into_iter()
@@ -414,9 +429,8 @@ fn key_hints(app: &App, width: u16) -> Vec<Span<'static>> {
         if !matches!(app.screen, Screen::Query) {
             chips.extend(hints.iter().take(1).map(|(key, label)| chip(key, label, false)));
         }
-        // Every key: one key shown in every pane, F1, which is never typed
-        // (`?` works too, where it isn't). Full hints don't: Ctrl+K, the
-        // key to learn, isn't said either.
+        // Every key: one key shown in every pane, F1, which is never typed.
+        // Full hints don't: Ctrl+K, the key to learn, isn't said either.
         chips.push(chip("F1", t!("hint.all_keys"), false));
     }
     let mut spans = Vec::new();
@@ -430,4 +444,16 @@ fn key_hints(app: &App, width: u16) -> Vec<Span<'static>> {
         spans.extend(c);
     }
     spans
+}
+
+#[cfg(test)]
+mod pair_tests {
+    /// Back and forward on arrows share their modifier, Alt or ⌥ alike;
+    /// other keys are given both.
+    #[test]
+    fn arrow_pairs_share_the_modifier() {
+        assert_eq!(super::pair_label("Alt+Up", "Alt+Down"), "Alt+↑↓");
+        assert_eq!(super::pair_label("⌥ Up", "⌥ Down"), "⌥ ↑↓");
+        assert_eq!(super::pair_label("^P", "^N"), "^P ^N");
+    }
 }

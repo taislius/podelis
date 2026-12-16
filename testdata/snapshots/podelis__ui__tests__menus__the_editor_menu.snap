@@ -10,14 +10,14 @@ Paste  [Ctrl+V]
 Run (the selection, or everything)  [F5]
 Run the statement at the cursor  [F6]
 Explain (plan only)  [F7]
-Explain analyze (runs it)  [Shift+F7]
+Explain analyze (runs it)  [Ctrl+K a]
 Ask AI to write the SQL…  [Ctrl+K q]  (dimmed)
 Explain in plain words (AI)  [Ctrl+K y y]  (dimmed)
 What AI is told about the data…  [Ctrl+K y k]
 What AI agents ran…  [Ctrl+K y a]
 ---
-Commit the open transaction  [F8]  (dimmed)
-Roll back the open transaction  [Shift+F8]  (dimmed)
+Commit the open transaction  [Ctrl+K c]  (dimmed)
+Roll back the open transaction  [Ctrl+K r]  (dimmed)
 Transaction mode…  [Ctrl+K x]
 ---
 Format SQL  [Ctrl+K f]

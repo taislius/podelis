@@ -60,7 +60,14 @@ async fn editor_actions_do_not_run_from_the_navigator() {
 
     // The same actions must fall through to the focused pane on the real key
     // path; none may edit the SQL or open an editor popup from the Navigator.
-    for key_event in [ctrl(' '), ctrl('p'), ctrl('n'), ctrl('z'), ctrl('y'), ctrl('f'), key(KeyCode::F(4))] {
+    for key_event in [
+        ctrl(' '),
+        KeyEvent::new(KeyCode::Up, KeyModifiers::ALT),
+        KeyEvent::new(KeyCode::Down, KeyModifiers::ALT),
+        ctrl('z'),
+        ctrl('y'),
+        ctrl('f'),
+    ] {
         app.handle_key(key_event);
         assert_eq!(app.tab.editor.text(), "select 1");
         assert!(app.editing.find.is_none());
@@ -378,10 +385,14 @@ async fn f6_on_an_empty_line_runs_nothing() {
     app.handle_key(key(KeyCode::F(6)));
     assert!(!app.tab.run.executing);
     assert!(said(&app).contains("No statement"), "{}", said(&app));
-    // F7 and Shift+F7 likewise: no plan of the nearest statement.
-    for f7 in [key(KeyCode::F(7)), KeyEvent::new(KeyCode::F(7), KeyModifiers::SHIFT)] {
+    // F7 and Ctrl+K a likewise: no plan of the nearest statement.
+    for leader in ["", "a"] {
         app.notes.status.clear();
-        app.handle_key(f7);
+        if leader.is_empty() {
+            app.handle_key(key(KeyCode::F(7)));
+        } else {
+            app.press_leader(leader);
+        }
         assert!(!app.tab.run.executing && app.tab.run.plan_request.is_none());
         assert!(said(&app).contains("No statement"), "{}", said(&app));
     }

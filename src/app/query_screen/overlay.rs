@@ -35,7 +35,7 @@ pub struct Popups {
     pub param_form: Option<ParamForm>,
     /// Save-as / rename prompt.
     pub tab_prompt: Option<TabPrompt>,
-    /// The F3 library/search window.
+    /// The library/search window (Ctrl+K l).
     pub library_view: Option<LibraryView>,
     /// The settings screen (Ctrl+K ,).
     pub settings_view: Option<windows::settings::SettingsView>,
@@ -70,25 +70,7 @@ pub enum Overlay {
     Completion,
 }
 
-impl Overlay {
-    /// Whether it takes typed text (so `?` is a character, not the keys).
-    /// Completion is open while typing in the editor.
-    pub fn takes_text(self) -> bool {
-        matches!(
-            self,
-            Overlay::PipePrompt
-                | Overlay::Memory
-                | Overlay::RowForm
-                | Overlay::Palette
-                | Overlay::ParamForm
-                | Overlay::TabPrompt
-                | Overlay::Library
-                | Overlay::Settings
-                | Overlay::Agents
-                | Overlay::Completion
-        )
-    }
-}
+impl Overlay {}
 
 impl App {
     /// Each popup and whether it's open, front first. The text view sits

@@ -6,7 +6,7 @@ use std::time::Instant;
 /// What's shown and how big, the zooms, and the mouse's drags.
 #[derive(Default)]
 pub struct Panes {
-    /// The schema navigator is toggled on (Ctrl+K n, F2).
+    /// The schema navigator is toggled on (Ctrl+K n).
     pub schema_visible: bool,
     /// Whether the schema navigator is actually on screen: hidden in
     /// narrow terminals even when toggled on (`fit_query_screen`).
@@ -18,10 +18,10 @@ pub struct Panes {
     pub editor_percent: u16,
     /// Lines visible in the editor, recorded by the UI for PageUp/PageDown.
     pub editor_height: usize,
-    /// The focused pane fills the screen (`z`, Ctrl+K z / F12).
+    /// The focused pane fills the screen (`z`, Ctrl+K z).
     pub zoomed: bool,
     /// The editor shows only the statement at the cursor (or the
-    /// selection's lines), in a pop-over (Ctrl+K b / Shift+F12).
+    /// selection's lines), in a pop-over (Ctrl+K b).
     pub statement_zoom: bool,
     /// For double clicks and drags: the last click (time, column, row), and
     /// whether a drag in the editor is selecting.

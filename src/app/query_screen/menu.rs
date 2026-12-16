@@ -1,5 +1,5 @@
 //! Pop-up menus: right-click a pane (or its `menu ▾`) to see what you can
-//! do there, each with its key. (`m`, F10 and Ctrl+K m open Ctrl+K's window
+//! do there, each with its key. (Ctrl+K m opens Ctrl+K's window
 //! on the pane's tab: `window`.) Each menu is data: groups of commands. What doesn't apply stays in
 //! its place, dimmed, and says why when chosen; destructive items are last,
 //! apart.

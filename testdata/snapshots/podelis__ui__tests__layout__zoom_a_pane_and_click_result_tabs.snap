@@ -15,6 +15,6 @@ expression: screen
 "│                                                                                        │"
 "│                                                                                        │"
 "│                                                                                        │"
-"│ Zoomed: Tab moves between panes; Ctrl+K z · F12 or Esc returns                         │"
+"│ Zoomed: Tab moves between panes; Ctrl+K z or Esc returns                               │"
 "└────────────────────────────────────────────────────────────────────────────────────────┘"
 " ● prod  db.internal:3306 · MySQL   AI off                      z  unzoom   F1  all keys  "

@@ -1,4 +1,4 @@
-//! Every key's window (F1, `?`): the query screen's keys from the commands
+//! Every key's window (F1): the query screen's keys from the commands
 //! and the panes' tables, so a command with a key can't be left out; the
 //! other screens' by hand.
 
@@ -10,7 +10,8 @@ use crate::config::keys::Action;
 fn query_help(app: &App) -> Vec<(&'static str, Vec<(String, String)>)> {
     use crate::app::commands::{ACTION_GROUPS, Command, Group, Here, pane_key_list};
     let owned = |rows: &[(&str, &str)]| -> Vec<(String, String)> {
-        rows.iter().map(|(k, w)| ((*k).to_string(), (*w).to_string())).collect()
+        // Keys as the keyboard here names them (Alt is ⌥ on macOS).
+        rows.iter().map(|(k, w)| (crate::config::keys::shown_name(k), (*w).to_string())).collect()
     };
     let mut out: Vec<(&'static str, Vec<(String, String)>)> = ACTION_GROUPS
         .iter()
@@ -33,9 +34,9 @@ fn query_help(app: &App) -> Vec<(&'static str, Vec<(String, String)>)> {
                     (t!("help.key_vim"), t!("help.vim")),
                     (t!("help.key_rebind"), t!("help.rebind")),
                 ],
-                Group::Tabs => vec![("Ctrl+K 1…9 · 0 · Alt+1…9 · 0", t!("help.switch_tab"))],
+                Group::Tabs => vec![("Ctrl+K 1…9 · 0", t!("help.switch_tab"))],
                 Group::View => vec![("Tab / Shift+Tab", t!("help.next_pane"))],
-                Group::App => vec![("? · F1", t!("palette.help")), ("Ctrl+Q", t!("palette.quit"))],
+                Group::App => vec![("F1", t!("palette.help")), ("Ctrl+Q", t!("palette.quit"))],
                 _ => Vec::new(),
             };
             rows.extend(owned(&by_hand));
@@ -72,7 +73,6 @@ pub(super) fn projects_help() -> Vec<(&'static [crate::app::manager_keys::Projec
         (&[P::Open], t!("help.open_project")),
         (&[P::New, P::Rename, P::Delete], t!("help.new_rename_delete")),
         (&[P::NextPane, P::PrevPane], t!("help.next_pane_round")),
-        (&[P::Connections], t!("help.its_connections")),
         (&[P::Back], t!("help.back_to_tabs")),
     ]
 }

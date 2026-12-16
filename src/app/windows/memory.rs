@@ -37,13 +37,11 @@ pub enum MemoryKey {
 pub const MEMORY_KEYS: Table<MemoryKey> = &[
     (KeyCode::Char('a'), MemoryKey::Add),
     (KeyCode::Char('e'), MemoryKey::Change),
-    (KeyCode::Enter, MemoryKey::Change),
     (KeyCode::Char('c'), MemoryKey::Confirm),
     (KeyCode::Char('d'), MemoryKey::Forget),
     (KeyCode::Char('p'), MemoryKey::Scope),
     (KeyCode::Char('E'), MemoryKey::Editor),
     (KeyCode::Esc, MemoryKey::Close),
-    (KeyCode::Char('q'), MemoryKey::Close),
 ];
 
 /// What a key does while edits made in the editor are shown: those that
@@ -59,9 +57,7 @@ pub enum EditsKey {
 pub const EDITS_KEYS: Table<EditsKey> = &[
     (KeyCode::Char('y'), EditsKey::Apply),
     (KeyCode::Char('E'), EditsKey::EditAgain),
-    (KeyCode::Char('e'), EditsKey::EditAgain),
     (KeyCode::Esc, EditsKey::Discard),
-    (KeyCode::Char('n'), EditsKey::Discard),
 ];
 use crate::gateway::client::{CallError, connect_or_start, spawn_gateway};
 use crate::gateway::methods::{self as m, Method, Scoped};

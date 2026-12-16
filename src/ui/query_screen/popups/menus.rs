@@ -130,7 +130,7 @@ fn which_key_lines(app: &App, inner: usize) -> Vec<Line<'static>> {
                 }
             }
             if *group == Group::App && group_open.is_none() {
-                items.push(("?".to_string(), t!("menu.all_keys").to_string(), false));
+                items.push(("F1".to_string(), t!("menu.all_keys").to_string(), false));
             }
             (*group, items)
         })
@@ -417,18 +417,13 @@ fn palette_title(palette: &crate::app::query_screen::palette::Palette) -> &'stat
     }
 }
 
-/// The keys under the tab list or the connections list. In the tabs, the
-/// key that closes a tab elsewhere closes the one selected (Ctrl+D too).
-fn list_help(app: &App, palette: &crate::app::query_screen::palette::Palette) -> String {
+/// The keys under the tab list or the connections list: Ctrl+D closes the
+/// one selected in either.
+fn list_help(palette: &crate::app::query_screen::palette::Palette) -> String {
     if !palette.tabs_only() {
         return t!("conn_list.help").to_string();
     }
-    // While a search is typed the key that closes a tab deletes a word (and
-    // a plain letter is typed): Ctrl+D then, which always closes.
-    let close = app.keymap.first_label(crate::config::keys::Action::CloseTab);
-    let usable = !close.is_empty() && palette.query.is_empty() && (close.contains("Ctrl+") || close.contains("Alt+"));
-    let close = if usable { close.to_string() } else { "Ctrl+D".to_string() };
-    t!("tab_list.help", close = close)
+    t!("tab_list.help", close = "Ctrl+D")
 }
 
 /// What an empty list says. The connection drop-down of a project with none
@@ -506,7 +501,7 @@ pub(super) fn draw_palette(f: &mut Frame, app: &mut App, area: Rect) {
         .areas(inner);
     if help > 0 {
         f.render_widget(
-            Paragraph::new(Line::from(Span::styled(format!(" {}", list_help(app, palette)), dim()))),
+            Paragraph::new(Line::from(Span::styled(format!(" {}", list_help(palette)), dim()))),
             Rect { y: keys.y + 1, height: 1, ..keys },
         );
     }

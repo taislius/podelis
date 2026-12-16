@@ -1,6 +1,5 @@
 ---
 source: src/ui/tests/layout.rs
-assertion_line: 233
 expression: "render(&mut app, 120, 20)"
 ---
 "   PODĖLIS v0.0.0     │  projects & connections                                                                         "
@@ -19,7 +18,7 @@ expression: "render(&mut app, 120, 20)"
 "│                      ││                                            ││   AI agents  not shared                        │"
 "│                      ││                                            ││     SSH via                                    │"
 "│                      ││                                            ││                                                │"
-"│                      ││                                            ││ ↵ connects · e edits                           │"
+"│                      ││                                            ││ ↵ connects · Tab edits                         │"
 "│                      ││                                            ││                                                │"
 "└──────────────────────┘└────────────────────────────────────────────┘└────────────────────────────────────────────────┘"
 "                                                                                                ↵  open   F1  all keys  "

@@ -1,5 +1,5 @@
 //! Ctrl+K's window: the one menu. Letters typed quickly run as they always
-//! have; after the pause (or at once by Ctrl+K m, F10) it shows tabs along
+//! have; after the pause (or at once by Ctrl+K m) it shows tabs along
 //! the top: **Keys** (every letter) and one per kind of work, each its
 //! commands in named groups. A letter in it is its Ctrl+K letter and
 //! nothing else; a command without one is reached by the arrows or `/`.
@@ -144,6 +144,7 @@ const QUERY: &[(Heading, &[Entry])] = &[
             I(C::Action(A::RunStatement)),
             I(C::Action(A::Explain)),
             I(C::Action(A::ExplainAnalyze)),
+            I(C::Action(A::Ask)),
             G('y'),
         ],
     ),
@@ -238,6 +239,7 @@ const CONNECTION: &[(Heading, &[Entry])] = &[(
         I(C::Action(A::Projects)),
         I(C::Action(A::ProjectList)),
         I(C::RenameProject),
+        I(C::Action(A::CheckConnection)),
         G('s'),
         I(C::Action(A::Disconnect)),
     ],
@@ -399,7 +401,7 @@ impl App {
             .collect()
     }
 
-    /// Ctrl+K m, F10: the window at once, on the focused pane's tab.
+    /// Ctrl+K m: the window at once, on the focused pane's tab.
     pub(in crate::app) fn open_window(&mut self) {
         self.open_palette(true);
     }

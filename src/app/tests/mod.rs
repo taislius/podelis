@@ -175,10 +175,6 @@ pub(super) async fn edit_cell(mode: ConnectionMode, select: &str, col: usize) ->
     (app, dir)
 }
 
-pub(super) fn alt(c: char) -> KeyEvent {
-    KeyEvent::new(KeyCode::Char(c), KeyModifiers::ALT)
-}
-
 /// The last message: in the editor's or the results' footer, else the
 /// status bar.
 pub(super) fn said(app: &App) -> &str {
@@ -217,7 +213,7 @@ pub(super) async fn connect_profile(app: &mut App, profile: &ConnectionProfile) 
 /// Ctrl+O, then what `t` on a connection does first: a new tab for it
 /// (`connect_profile` then opens it there).
 pub(super) fn open_in_new_tab(app: &mut App) {
-    app.handle_key(ctrl('o'));
+    app.press_leader("o");
     app.free_tab_for_form();
 }
 

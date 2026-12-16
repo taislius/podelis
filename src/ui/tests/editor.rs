@@ -115,7 +115,7 @@ fn the_active_tab_shows_its_whole_name_and_stays_in_sight() {
         tab.name = format!("monthly revenue report {}", i + 1);
     }
     for _ in 0..3 {
-        press(&mut app, KeyCode::PageUp, KeyModifiers::CONTROL);
+        app.press_leader("[");
     }
     assert_eq!(app.active_tab, 8);
     // Tabs after it that don't fit are said too, and the `+` stays.
@@ -131,7 +131,7 @@ fn the_active_tab_shows_its_whole_name_and_stays_in_sight() {
     assert!(row.contains("monthly revenue report 9") && row.contains(" + "), "the active tab's name, whole: {row}");
     // Many tabs: the others squeezed, those before it cut from the start.
     for _ in 0..3 {
-        press(&mut app, KeyCode::PageDown, KeyModifiers::CONTROL);
+        app.press_leader("]");
     }
     let screen = render(&mut app, 160, 24);
     let tabs = screen.lines().nth(2).unwrap();

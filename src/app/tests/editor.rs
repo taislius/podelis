@@ -16,10 +16,9 @@ fn ctrl_y_copies_the_focused_field_in_the_settings() {
     app.connection.form.focus = ConnectField::Mode;
     app.handle_key(ctrl('y'));
     assert_eq!(app.take_clipboard().as_deref(), Some(app.connection.form.mode.label()));
-    // Ctrl+C and Ctrl+Q quit.
+    // Ctrl+Q quits; Ctrl+C doesn't (one key).
     app.handle_key(ctrl('c'));
-    assert!(app.should_quit);
-    app.should_quit = false;
+    assert!(!app.should_quit);
     app.handle_key(ctrl('q'));
     assert!(app.should_quit);
 }
@@ -227,16 +226,16 @@ fn find_replace_comment_and_format() {
     assert!(app.editing.find.is_none());
 
     app.tab.editor.set_text("select 1");
-    app.handle_key(KeyEvent::new(KeyCode::Char('7'), KeyModifiers::CONTROL));
+    app.press_leader("-");
     assert_eq!(app.tab.editor.text(), "-- select 1");
-    app.handle_key(KeyEvent::new(KeyCode::Char('7'), KeyModifiers::CONTROL));
+    app.press_leader("-");
     app.tab.editor.set_text("select a, b from t join u on t.id = u.id where a > 1 order by b");
-    app.handle_key(key(KeyCode::F(9)));
+    app.press_leader("f");
     assert_eq!(app.tab.editor.text(), "select a, b\nfrom t join u on t.id = u.id\nwhere a > 1\norder by b");
     // In a script, only the statement at the cursor.
     app.tab.editor.set_text("select a,b from t where x=1;\nselect c,d from u where y=2;\nselect e from v;");
     app.tab.editor.set_cursor((1, 3));
-    app.handle_key(key(KeyCode::F(9)));
+    app.press_leader("f");
     let text = app.tab.editor.text();
     assert!(text.starts_with("select a,b from t where x=1;\n"), "{text}");
     assert!(text.contains("select c, d\nfrom u\nwhere y = 2;") && text.ends_with("select e from v;"), "{text}");
@@ -454,7 +453,7 @@ async fn tab_and_shift_tab_go_round_the_panes() {
     assert_eq!(app.current_project.as_ref(), Some(&other));
     app.handle_key(key(KeyCode::BackTab));
     app.manager.project_selected = 0;
-    app.handle_key(key(KeyCode::Right));
+    app.handle_key(key(KeyCode::Tab));
     assert!(matches!(app.screen, Screen::Connections));
     assert_eq!(app.current_project.as_ref(), Some(&project));
     app.manager.connection_selected = 0;
@@ -646,21 +645,24 @@ fn appended_sql_never_joins_the_statement_before_it() {
 fn ctrl_k_can_wait_quietly_and_ctrl_shift_k_shows_the_menu_at_once() {
     let (mut app, _dir) = test_app();
     app.screen = Screen::Query;
-    // With the menu coming by itself, Ctrl+K ? is every key, as before.
+    // With the menu coming by itself, Ctrl+K ? shows it at once (every key
+    // is F1).
     app.handle_key(ctrl('k'));
     app.handle_key(key(KeyCode::Char('?')));
-    assert!(app.popups.palette.is_none() && app.help.visible);
-    app.help.visible = false;
+    assert!(app.popups.palette.as_ref().is_some_and(crate::app::query_screen::palette::Palette::menu_shown));
+    assert!(!app.help.visible);
+    app.popups.palette = None;
     app.settings.leader_menu = false;
     app.handle_key(ctrl('k'));
     assert!(app.palette_menu_due().is_none(), "no menu by itself");
     assert_eq!(app.notes.status, "^K… (? shows the menu)");
-    // `?` shows it, then `?` again every key.
+    // `?` shows it; again, it stays.
     app.handle_key(key(KeyCode::Char('?')));
     assert!(app.popups.palette.as_ref().is_some_and(crate::app::query_screen::palette::Palette::menu_shown));
     app.handle_key(key(KeyCode::Char('?')));
-    assert!(app.popups.palette.is_none() && app.help.visible);
-    app.help.visible = false;
+    assert!(app.popups.palette.as_ref().is_some_and(crate::app::query_screen::palette::Palette::menu_shown));
+    assert!(!app.help.visible);
+    app.popups.palette = None;
     app.handle_key(KeyEvent::new(KeyCode::Char('K'), KeyModifiers::CONTROL | KeyModifiers::SHIFT));
     assert!(app.popups.palette.as_ref().is_some_and(|p| p.menu_shown() && !p.searching()));
 }
@@ -799,4 +801,148 @@ fn going_back_through_the_history_keeps_its_place() {
 /// An answer as the gateway sends it, read as the app reads it.
 fn as_answer(sent: serde_json::Value) -> crate::gateway::methods::AskResult {
     serde_json::from_value(sent).expect("an answer the gateway could send")
+}
+
+/// Right after a run the editor holds the query just run: the first Alt+↑
+/// goes to the one before it, not to the same text again; the note says
+/// which one, when it ran and on which connection.
+#[cfg(feature = "sqlite")]
+#[tokio::test]
+async fn back_after_a_run_goes_to_the_query_before() {
+    let alt_up = || KeyEvent::new(KeyCode::Up, KeyModifiers::ALT);
+    let alt_down = || KeyEvent::new(KeyCode::Down, KeyModifiers::ALT);
+    let (mut app, _dir) = connected_app(ConnectionMode::Normal).await;
+    app.focus = Focus::Editor;
+    run_sql(&mut app, "select 1 as one").await;
+    run_sql(&mut app, "select 2 as two").await;
+    app.focus = Focus::Editor;
+    assert_eq!(app.tab.editor.text(), "select 2 as two");
+    app.handle_key(alt_up());
+    assert_eq!(app.tab.editor.text(), "select 1 as one");
+    // Which one, when it ran and where, beside it.
+    let conn = app.connection.form.label();
+    let note = app.notes.editor_note.clone().unwrap_or_default();
+    assert!(note.starts_with("1/2 · ran ") && note.ends_with(&format!(" · {conn}")), "{note}");
+    app.handle_key(alt_down());
+    assert_eq!(app.tab.editor.text(), "select 2 as two");
+    assert!(app.notes.editor_note.as_deref().is_some_and(|n| n.starts_with("2/2 ")));
+    // The whole list from there: the library's History, on the one shown.
+    app.handle_key(alt_up());
+    app.press_leader("l");
+    let view = app.popups.library_view.as_ref().expect("the library");
+    assert_eq!(view.tab, crate::app::windows::library::LibraryTab::History);
+    let items = app.library_items();
+    assert!(
+        matches!(&items[app.popups.library_view.as_ref().unwrap().selected], crate::app::windows::library::LibraryItem::History(s, _, _) if s == "select 1 as one"),
+        "{items:?}"
+    );
+    app.handle_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+    app.handle_key(alt_down());
+    // Past the newest: back to what was typed, nothing said.
+    app.handle_key(alt_down());
+    assert!(app.notes.editor_note.is_none());
+}
+
+#[test]
+fn alt_up_steps_back_in_history_while_completion_is_open() {
+    let (mut app, _dir) = crate::ui::tests::query_app();
+    app.focus = Focus::Editor;
+    app.push_history_for_tests("select 1");
+    app.tab.editor.set_text("sel");
+    app.handle_key(key(KeyCode::Tab));
+    assert!(app.popups.completion.is_some(), "Tab after a word opens completion");
+    app.handle_key(KeyEvent::new(KeyCode::Up, KeyModifiers::ALT));
+    assert_eq!(app.tab.editor.text(), "select 1");
+    // The list made for `sel` is gone: Tab doesn't choose from it.
+    assert!(app.popups.completion.is_none());
+    app.handle_key(key(KeyCode::Tab));
+    assert!(app.tab.editor.text().starts_with("select 1"), "{}", app.tab.editor.text());
+}
+
+#[test]
+fn the_library_finds_a_query_stepped_back_to_past_its_newest_300() {
+    let (mut app, _dir) = crate::ui::tests::query_app();
+    app.focus = Focus::Editor;
+    for n in 0..320 {
+        app.push_history_for_tests(&format!("select {n}"));
+    }
+    for _ in 0..315 {
+        app.handle_key(KeyEvent::new(KeyCode::Up, KeyModifiers::ALT));
+    }
+    assert_eq!(app.tab.editor.text(), "select 5");
+    app.press_leader("l");
+    let items = app.library_items();
+    let selected = app.popups.library_view.as_ref().unwrap().selected;
+    assert!(
+        matches!(&items[selected], crate::app::windows::library::LibraryItem::History(s, _, _) if s == "select 5"),
+        "{:?}",
+        items.get(selected)
+    );
+    // The newest 300 are listed as before, the recalled one besides.
+    assert_eq!(items.len(), 301);
+}
+
+#[test]
+fn only_the_history_keys_close_completion() {
+    let (mut app, _dir) = crate::ui::tests::query_app();
+    app.focus = Focus::Editor;
+    app.tab.editor.set_text("sel");
+    app.handle_key(key(KeyCode::Tab));
+    assert!(app.popups.completion.is_some());
+    // AltGr comes as Ctrl+Alt on Windows: a character, the list stays.
+    app.handle_key(KeyEvent::new(KeyCode::Char('@'), KeyModifiers::CONTROL | KeyModifiers::ALT));
+    assert!(app.popups.completion.is_some());
+}
+
+#[test]
+fn the_library_keeps_the_recalled_query_when_old_history_goes() {
+    let (mut app, _dir) = crate::ui::tests::query_app();
+    app.focus = Focus::Editor;
+    for n in 0..500 {
+        app.push_history_for_tests(&format!("select {n}"));
+    }
+    for _ in 0..450 {
+        app.handle_key(KeyEvent::new(KeyCode::Up, KeyModifiers::ALT));
+    }
+    assert_eq!(app.tab.editor.text(), "select 50");
+    app.press_leader("l");
+    // A run meanwhile: the oldest entry goes and every index moves.
+    app.push_history_for_tests("select new");
+    let listed = |app: &App| {
+        app.library_items()
+            .iter()
+            .any(|i| matches!(i, crate::app::windows::library::LibraryItem::History(s, _, _) if s == "select 50"))
+    };
+    assert!(listed(&app));
+    assert!(
+        !app.library_items()
+            .iter()
+            .any(|i| matches!(i, crate::app::windows::library::LibraryItem::History(s, _, _) if s == "select 51"))
+    );
+}
+
+#[cfg(feature = "sqlite")]
+#[tokio::test]
+async fn related_tables_are_said_as_joins_in_the_navigator() {
+    let (mut app, _dir) = connected_app(ConnectionMode::Normal).await;
+    run_sql(
+        &mut app,
+        "create table artist (id integer primary key); \
+         create table album (id integer primary key, artist_id integer references artist(id)); \
+         create table track (id integer primary key, album_id integer references album(id))",
+    )
+    .await;
+    while app.connection.schema.as_ref().is_none_or(|s| s.loading) {
+        let event = app.poll_db_event().await.unwrap();
+        app.handle_db_event(event);
+    }
+    let t = app.connection.schema.as_ref().unwrap().tables.iter().position(|t| t.info.name == "album").unwrap();
+    app.show_related(t);
+    while app.popups.cell_view.is_none() {
+        let event = app.poll_db_event().await.unwrap();
+        app.handle_db_event(event);
+    }
+    let view = app.popups.cell_view.as_ref().unwrap();
+    assert_eq!(view.title, "RELATED · album");
+    assert_eq!(view.text, "Points to\n  album.artist_id → artist.id\n\nPointed to by\n  track.album_id  → album.id\n");
 }

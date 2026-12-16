@@ -747,14 +747,14 @@ async fn each_tab_keeps_its_own_connection() {
     assert_eq!(table_names(&app), ["in_beta"]);
     assert_eq!(app.connection.form.name, "beta");
 
-    app.handle_key(alt('1'));
+    app.press_leader("1");
     assert_eq!((app.connection.form.name.as_str(), table_names(&app)), ("alpha", vec!["in_alpha".to_string()]));
     run_sql(&mut app, "select count(*) from in_alpha").await;
     assert!(!app.notes.status_is_error, "{}", app.notes.status);
 
-    // Ctrl+D disconnects only this tab; the others keep theirs.
-    app.handle_key(alt('3'));
-    app.handle_key(ctrl('d'));
+    // Ctrl+K d disconnects only this tab; the others keep theirs.
+    app.press_leader("3");
+    app.press_leader("d");
     // Asked first (Ctrl+K d is easily pressed for the navigator's `d`).
     assert!(matches!(app.popups.confirm.as_ref().unwrap().action, ConfirmAction::Disconnect));
     app.handle_key(key(KeyCode::Char('y')));
@@ -781,19 +781,19 @@ async fn a_read_finishes_in_its_tab_while_one_on_another_connection_is_shown() {
     finish_catalog(&mut app).await;
     open_in_new_tab(&mut app);
     connect_profile(&mut app, &b).await;
-    app.handle_key(alt('1'));
+    app.press_leader("1");
     assert_eq!(app.connection.form.name, "alpha");
 
     app.tab.editor.set_text("select x from here");
     app.handle_key(key(KeyCode::F(5)));
-    app.handle_key(alt('2'));
+    app.press_leader("2");
     assert_eq!((app.active_tab, app.connection.form.name.as_str()), (1, "beta"));
     finish(&mut app).await;
     // Still on beta's tab, with beta's connection; alpha's tab has its rows.
     assert_eq!((app.active_tab, app.connection.form.name.as_str()), (1, "beta"));
     assert!(app.tab.grid.results.is_none());
     assert!(app.notes.status.starts_with("Query 1: 1 row in"), "{}", app.notes.status);
-    app.handle_key(alt('1'));
+    app.press_leader("1");
     assert_eq!(app.connection.form.name, "alpha");
     assert_eq!(app.tab.grid.results.as_ref().unwrap().rows, vec![vec![Some("1".to_string())]]);
     // Both connections still work.
@@ -844,7 +844,7 @@ async fn compare_schemas_and_rows_with_another_tabs_connection() {
     connect_profile(&mut app, &b).await;
     run_sql(&mut app, "create table users (id integer primary key, email text); insert into users values (1, 'a'), (2, 'bb'), (4, 'd')").await;
     finish_catalog(&mut app).await;
-    app.handle_key(alt('1'));
+    app.press_leader("1");
     assert_eq!(app.connection.form.name, "staging");
 
     // The palette offers the other connection by name.
@@ -863,7 +863,7 @@ async fn compare_schemas_and_rows_with_another_tabs_connection() {
     assert_eq!((app.tabs.len(), app.active_tab, app.connection.form.name.as_str()), (3, 2, "prod"));
     assert!(app.tab.editor.text().starts_with("-- Makes prod match staging"), "{}", app.tab.editor.text());
 
-    app.handle_key(alt('1'));
+    app.press_leader("1");
     app.tab.editor.set_text("select id, email from users order by id");
     app.compare_rows(None);
     until_event(&mut app, |k| matches!(k, DbEventKind::RowsCompared { .. })).await;
@@ -904,7 +904,7 @@ async fn session_is_restored_on_startup() {
     open_in_new_tab(&mut app);
     connect_profile(&mut app, &b).await;
     app.tab.editor.set_text("select 'beta'");
-    app.handle_key(alt('1'));
+    app.press_leader("1");
     app.focus = Focus::Schema;
     app.save_draft();
 
@@ -929,7 +929,7 @@ async fn session_is_restored_on_startup() {
     assert_eq!(app.connection.form.name, "alpha");
     let panel = app.connection.schema.as_ref().unwrap();
     assert!(panel.tables.iter().any(|t| t.info.name == "t2" && t.expanded));
-    app.handle_key(alt('2'));
+    app.press_leader("2");
     assert_eq!((app.connection.form.name.as_str(), app.tab.editor.text().as_str()), ("beta", "select 'beta'"));
 
     // A database file that's gone isn't recreated as an empty one.
@@ -953,14 +953,14 @@ async fn session_is_restored_on_startup() {
     app.handle_key(key(KeyCode::Esc));
     assert!(app.splash.is_none());
     // Once the key cleared the status bar, its tab still says it, in words.
-    app.handle_key(alt('2'));
+    app.press_leader("2");
     assert!(app.connection.database.is_none());
     let (name, why) = app.tab_connection_failure().expect("said on its tab");
     assert_eq!(name, "beta");
     assert!(why.contains("doesn't exist"), "{why}");
-    app.handle_key(alt('1'));
+    app.press_leader("1");
     assert!(app.tab_connection_failure().is_none(), "the other tab is connected");
-    app.handle_key(alt('2'));
+    app.press_leader("2");
     // Once it's back, a run in its tab opens it again and goes ahead: no
     // need to pick the connection again, or to restart.
     std::fs::write(dir.path().join("b.db"), "").unwrap();
@@ -1156,12 +1156,14 @@ async fn the_connections_pane_connects_edits_and_goes_back() {
     connect_profile(&mut app, &a).await;
     app.tab.editor.set_text("select 'alpha'");
 
-    // Ctrl+K p, then → into the open project's connections.
+    // Ctrl+K p, then Tab into the open project's connections; Shift+Tab
+    // back to the projects (← → don't move between the panes).
     show_projects(&mut app);
     app.handle_key(key(KeyCode::Right));
+    assert!(matches!(app.screen, Screen::Projects));
+    app.handle_key(key(KeyCode::Tab));
     assert!(matches!(app.screen, Screen::Connections));
-    // ← goes back to the projects; another project can't be entered with →.
-    app.handle_key(key(KeyCode::Left));
+    app.handle_key(key(KeyCode::BackTab));
     assert!(matches!(app.screen, Screen::Projects));
     app.handle_key(key(KeyCode::Tab));
     assert!(matches!(app.screen, Screen::Connections));
@@ -1178,12 +1180,12 @@ async fn the_connections_pane_connects_edits_and_goes_back() {
     assert_eq!((app.tabs.len(), app.connection.form.name.as_str()), (2, "beta"));
     assert_eq!(app.tab_text(0), "select 'alpha'");
 
-    // e edits the settings in place, without a new tab: the tab keeps its
+    // Tab edits the settings in place, without a new tab: the tab keeps its
     // connection, and gets its form back when the editing ends.
     show_projects(&mut app);
-    app.handle_key(key(KeyCode::Right));
+    app.handle_key(key(KeyCode::Tab));
     app.manager.connection_selected = 0;
-    app.handle_key(key(KeyCode::Char('e')));
+    app.handle_key(key(KeyCode::Tab));
     while app.manager.loading_profile {
         let event = app.poll_db_event().await.unwrap();
         app.handle_db_event(event);
@@ -1203,9 +1205,9 @@ async fn the_connections_pane_connects_edits_and_goes_back() {
 
     // Connecting from the edited form opens a new tab for it.
     show_projects(&mut app);
-    app.handle_key(key(KeyCode::Right));
+    app.handle_key(key(KeyCode::Tab));
     app.manager.connection_selected = 0;
-    app.handle_key(key(KeyCode::Char('e')));
+    app.handle_key(key(KeyCode::Tab));
     while app.manager.loading_profile {
         let event = app.poll_db_event().await.unwrap();
         app.handle_db_event(event);
@@ -1217,7 +1219,7 @@ async fn the_connections_pane_connects_edits_and_goes_back() {
     }
     assert_eq!((app.tabs.len(), app.active_tab), (3, 2));
     assert_eq!(app.connection.form.name, "alpha");
-    app.handle_key(alt('2'));
+    app.press_leader("2");
     assert_eq!(app.connection.form.name, "beta");
 
     // Looking at the projects and going back changes nothing.
@@ -1257,7 +1259,7 @@ fn looking_at_the_projects_keeps_an_empty_tab() {
     assert!(matches!(app.screen, Screen::Query));
     assert_eq!(app.tabs.len(), 2);
     // So does picking a connection and not taking one: the tab was there.
-    app.handle_key(ctrl('o'));
+    app.press_leader("o");
     app.handle_key(key(KeyCode::Esc));
     assert_eq!(app.tabs.len(), 2);
 }
@@ -1622,7 +1624,7 @@ async fn a_hidden_tabs_connection_is_checked_too() {
     connect_profile(&mut app, &a).await;
     open_in_new_tab(&mut app);
     connect_profile(&mut app, &b).await;
-    app.handle_key(alt('1'));
+    app.press_leader("1");
     finish_catalog(&mut app).await;
     let hidden = app.tabs[1].conn.unwrap();
     app.settings.keepalive = 30;
@@ -1647,7 +1649,7 @@ async fn a_hidden_tabs_connection_is_checked_too() {
     assert_eq!(slot.state, crate::app::ConnState::Ready { verified: true }, "back");
     assert!(app.notes.status.contains("the open transaction was lost"), "{}", app.notes.status);
     app.connection.slot_mut(hidden).unwrap().state.lose_for_tests();
-    app.handle_key(alt('2'));
+    app.press_leader("2");
     assert!(app.connection.state.is_lost());
 }
 
@@ -1761,7 +1763,7 @@ async fn enter_on_a_connection_makes_it_this_tabs() {
     app.handle_key(ctrl('t'));
     let alpha = app.tabs[0].conn;
     // The second tab moves to beta (once it's open); the first keeps alpha.
-    app.handle_key(ctrl('o'));
+    app.press_leader("o");
     app.manager.connection_selected = 1;
     app.handle_key(key(KeyCode::Enter));
     until_event(&mut app, |k| matches!(k, DbEventKind::DatabaseOpened(..))).await;
@@ -1771,14 +1773,14 @@ async fn enter_on_a_connection_makes_it_this_tabs() {
     let beta = app.tabs[1].conn;
     assert_ne!(beta, alpha);
     // Back to alpha in this tab: the open one is joined.
-    app.handle_key(ctrl('o'));
+    app.press_leader("o");
     app.manager.connection_selected = 0;
     app.handle_key(key(KeyCode::Enter));
     assert!(matches!(app.screen, Screen::Query));
     assert_eq!(app.tabs[1].conn, alpha, "joined, not opened again");
     // With a transaction open here, Enter doesn't take the tab away from it.
     app.connection.txn = TxnState::Open;
-    app.handle_key(ctrl('o'));
+    app.press_leader("o");
     app.manager.connection_selected = 1;
     app.handle_key(key(KeyCode::Enter));
     assert_eq!(app.tabs[1].conn, alpha);
@@ -1802,7 +1804,7 @@ async fn enter_doesnt_join_an_open_transaction_or_an_old_target() {
     connect_profile(&mut app, &a).await;
     let alpha = app.tabs[0].conn;
     app.handle_key(ctrl('t'));
-    app.handle_key(ctrl('o'));
+    app.press_leader("o");
     app.manager.connection_selected = 1;
     app.handle_key(key(KeyCode::Enter));
     until_event(&mut app, |k| matches!(k, DbEventKind::DatabaseOpened(..))).await;
@@ -1810,7 +1812,7 @@ async fn enter_doesnt_join_an_open_transaction_or_an_old_target() {
     assert_ne!(beta, alpha);
     // The first tab's transaction is open on alpha: not joined.
     app.connection.slot_mut(alpha.unwrap()).unwrap().txn = TxnState::Open;
-    app.handle_key(ctrl('o'));
+    app.press_leader("o");
     app.manager.connection_selected = 0;
     app.handle_key(key(KeyCode::Enter));
     assert_eq!(app.tabs[1].conn, beta, "still beta");
@@ -1822,7 +1824,7 @@ async fn enter_doesnt_join_an_open_transaction_or_an_old_target() {
     let moved = file_profile("alpha", &dir.path().join("a2.db"));
     std::fs::write(dir.path().join("a2.db"), "").unwrap();
     app.store.upsert(&project, Some("alpha"), moved).unwrap();
-    app.handle_key(ctrl('o'));
+    app.press_leader("o");
     app.manager.connection_selected = 0;
     app.handle_key(key(KeyCode::Enter));
     until_event(&mut app, |k| matches!(k, DbEventKind::DatabaseOpened(..))).await;
@@ -1850,7 +1852,7 @@ async fn a_tab_keeps_its_connection_until_the_one_picked_opens() {
     connect_profile(&mut app, &a).await;
     let alpha = app.tabs[0].conn;
     let pick = |app: &mut App, name: &str| {
-        app.handle_key(ctrl('o'));
+        app.press_leader("o");
         app.manager.connection_selected = app.profiles().iter().position(|p| p.name == name).unwrap();
         app.handle_key(key(KeyCode::Enter));
     };
@@ -1934,7 +1936,7 @@ async fn a_hidden_tabs_late_catalog_answers_are_kept() {
     connect_profile(&mut app, &a).await;
     let alpha = app.tabs[0].conn.unwrap();
     app.handle_key(ctrl('t'));
-    app.handle_key(ctrl('o'));
+    app.press_leader("o");
     app.manager.connection_selected = 1;
     app.handle_key(key(KeyCode::Enter));
     until_event(&mut app, |k| matches!(k, DbEventKind::DatabaseOpened(..))).await;
@@ -1943,7 +1945,7 @@ async fn a_hidden_tabs_late_catalog_answers_are_kept() {
     let load = slot.schema.as_ref().unwrap().load;
     let table = crate::app::session::Unrollable { schema: "main".into(), table: "audit".into() };
     app.handle_db_event(DbEvent::conn(alpha, ConnEvent::Unrollable { load, tables: Ok(vec![table]) }));
-    app.handle_key(alt('1'));
+    app.press_leader("1");
     assert_eq!(app.tabs[app.active_tab].conn, Some(alpha));
     assert!(app.connection.unrollable.as_ref().is_some_and(|t| t.len() == 1), "kept while hidden");
 }
@@ -2239,14 +2241,13 @@ async fn r_while_the_session_is_held_says_busy() {
     assert!(!app.connection.state.is_lost());
 }
 
-/// Ctrl+K s c checks the connection, as R does in the results.
+/// Alt+R checks the connection, a key of its own: not a Ctrl+K capital,
+/// too easily taken for `r` (rollback).
 #[cfg(feature = "sqlite")]
 #[tokio::test]
-async fn ctrl_k_s_c_checks_the_connection() {
+async fn alt_r_checks_the_connection() {
     let (mut app, _dir) = connected_app(ConnectionMode::Normal).await;
-    app.handle_key(ctrl('k'));
-    app.handle_key(key(KeyCode::Char('s')));
-    app.handle_key(key(KeyCode::Char('c')));
+    app.handle_key(KeyEvent::new(KeyCode::Char('r'), KeyModifiers::ALT));
     assert!(app.connection.checking, "asked");
     while app.connection.checking {
         let event = app.poll_db_event().await.unwrap();
@@ -2407,7 +2408,7 @@ async fn a_past_run_opens_on_its_connection() {
     let beta = app.tabs[app.active_tab].conn;
     // Found by its connection's name, and said on its row.
     // Nothing saved: on the history.
-    app.handle_key(key(KeyCode::F(3)));
+    app.press_leader("l");
     type_text(&mut app, "alpha");
     let items = app.library_items();
     assert!(
@@ -2429,7 +2430,7 @@ async fn a_past_run_opens_on_its_connection() {
     app.handle_key(ctrl('t'));
     assert_eq!(app.tabs[app.active_tab].conn, beta);
     let tabs = app.tabs.len();
-    app.handle_key(key(KeyCode::F(3)));
+    app.press_leader("l");
     if app.popups.library_view.as_ref().unwrap().tab != crate::app::windows::library::LibraryTab::History {
         app.handle_key(key(KeyCode::Char(']')));
     }
@@ -2442,7 +2443,7 @@ async fn a_past_run_opens_on_its_connection() {
     run_sql(&mut app, "select 'on beta'").await;
     app.tab.editor.set_text("");
     let tabs = app.tabs.len();
-    app.handle_key(key(KeyCode::F(3)));
+    app.press_leader("l");
     if app.popups.library_view.as_ref().unwrap().tab != crate::app::windows::library::LibraryTab::History {
         app.handle_key(key(KeyCode::Char(']')));
     }
@@ -2451,7 +2452,7 @@ async fn a_past_run_opens_on_its_connection() {
     assert_eq!(app.tabs.len(), tabs + 1, "the tab with results stays");
     // A run on a connection that isn't open: opened here, and said.
     app.push_history_for_tests_on("select 'elsewhere'", "gamma");
-    app.handle_key(key(KeyCode::F(3)));
+    app.press_leader("l");
     if app.popups.library_view.as_ref().unwrap().tab != crate::app::windows::library::LibraryTab::History {
         app.handle_key(key(KeyCode::Char(']')));
     }

@@ -37,7 +37,7 @@ fn the_results_menu_over_rows() {
 fn the_export_menu_opens_with_a_key() {
     let (mut app, _dir) = query_app();
     app.focus = Focus::Results;
-    app.handle_key(key(KeyCode::Char('E')));
+    app.handle_key(key(KeyCode::Char('e')));
     // The name has the time in it: one that stays put, for the picture.
     let name = &mut app.popups.export_form.as_mut().unwrap().name;
     // The whole path of a new name, in the current folder here.
@@ -60,7 +60,7 @@ fn the_export_form_offers_only_what_can_be_done() {
     use crate::app::export_form::ExportTo;
     let (mut app, _dir) = query_app();
     app.focus = Focus::Results;
-    app.handle_key(key(KeyCode::Char('E')));
+    app.handle_key(key(KeyCode::Char('e')));
     let start = export_choice(&app);
     assert_eq!((start.to, start.format, start.every), (ExportTo::File, Format::Csv, false));
 
@@ -105,7 +105,7 @@ fn the_export_form_offers_only_what_can_be_done() {
     // Esc closes and keeps nothing.
     app.handle_key(key(KeyCode::Esc));
     assert!(app.popups.export_form.is_none());
-    app.handle_key(key(KeyCode::Char('E')));
+    app.handle_key(key(KeyCode::Char('e')));
     assert_eq!(export_choice(&app), start);
 }
 
@@ -119,7 +119,7 @@ fn the_export_form_runs_what_it_says_and_starts_there_next_time() {
         names.filter(|n| n.starts_with("podelis-export")).collect()
     };
     // JSON, the rows shown.
-    app.handle_key(key(KeyCode::Char('E')));
+    app.handle_key(key(KeyCode::Char('e')));
     app.handle_key(key(KeyCode::Down));
     app.handle_key(key(KeyCode::Right));
     app.handle_key(key(KeyCode::Enter));
@@ -128,7 +128,7 @@ fn the_export_form_runs_what_it_says_and_starts_there_next_time() {
     assert!(written.len() == 1 && written[0].contains(".json"), "{written:?}");
     std::fs::remove_file(dir.path().join(&written[0])).unwrap();
     // The same again: E, Enter.
-    app.handle_key(key(KeyCode::Char('E')));
+    app.handle_key(key(KeyCode::Char('e')));
     assert_eq!(export_choice(&app).format, crate::app::Format::Json);
     app.handle_key(key(KeyCode::Enter));
     assert!(files(dir.path())[0].contains(".json"));
@@ -141,7 +141,7 @@ fn the_export_forms_file_name_is_edited() {
     let (mut app, dir) = query_app();
     app.settings.export_dir = Some(dir.path().to_string_lossy().into_owned());
     app.focus = Focus::Results;
-    app.handle_key(key(KeyCode::Char('E')));
+    app.handle_key(key(KeyCode::Char('e')));
     let name = |app: &App| app.popups.export_form.as_ref().unwrap().name.text().to_string();
     let ext = |app: &App| std::path::Path::new(&name(app)).extension().map(|e| e.to_string_lossy().into_owned());
     assert_eq!(ext(&app).as_deref(), Some("csv"), "{}", name(&app));
@@ -153,7 +153,6 @@ fn the_export_forms_file_name_is_edited() {
     app.handle_key(key(KeyCode::Up));
     app.handle_key(key(KeyCode::Up));
     assert_eq!(app.popups.export_form.as_ref().unwrap().line, crate::app::export_form::ExportLine::Name);
-    assert!(app.typing(), "the name takes the keys");
     app.handle_key(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL));
     app.handle_paste("users");
     assert_eq!(name(&app), "users");
@@ -162,7 +161,7 @@ fn the_export_forms_file_name_is_edited() {
     assert!(app.popups.export_form.is_none());
     assert!(dir.path().join("users.json").exists());
     // Not over it again: the form stays and says why.
-    app.handle_key(key(KeyCode::Char('E')));
+    app.handle_key(key(KeyCode::Char('e')));
     app.handle_key(key(KeyCode::Up));
     app.handle_key(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL));
     for c in "users.json".chars() {
@@ -184,7 +183,7 @@ fn the_export_form_by_mouse_and_a_plans_table_has_only_its_own_rows() {
     let (mut app, dir) = query_app();
     app.settings.export_dir = Some(dir.path().to_string_lossy().into_owned());
     app.focus = Focus::Results;
-    app.handle_key(key(KeyCode::Char('E')));
+    app.handle_key(key(KeyCode::Char('e')));
     render(&mut app, 100, 30);
     let click_on = |app: &mut App, what: ExportClick| {
         let (r, _) = *app.hits.export_form_spots.iter().find(|(_, c)| *c == what).expect("a place to click");
@@ -206,7 +205,7 @@ fn the_export_form_by_mouse_and_a_plans_table_has_only_its_own_rows() {
     click_on(&mut app, ExportClick::Run);
     assert!(app.popups.export_form.is_none());
     // A click outside closes it, without doing it.
-    app.handle_key(key(KeyCode::Char('E')));
+    app.handle_key(key(KeyCode::Char('e')));
     render(&mut app, 100, 30);
     app.handle_mouse(MouseEvent {
         kind: MouseEventKind::Down(MouseButton::Left),
@@ -454,13 +453,13 @@ fn the_plans_table_has_its_own_menu() {
 fn the_keys_window_scrolls() {
     let (mut app, _dir) = query_app();
     app.focus = Focus::Results;
-    app.handle_key(key(KeyCode::Char('?')));
+    app.handle_key(key(KeyCode::F(1)));
     assert!(app.help.visible);
     let top = render(&mut app, 100, 24);
     app.handle_key(key(KeyCode::PageDown));
     let lower = render(&mut app, 100, 24);
     assert!(app.help.visible && top != lower);
-    app.handle_key(key(KeyCode::Char('?')));
+    app.handle_key(key(KeyCode::F(1)));
     assert!(!app.help.visible && app.help.scroll == 0);
 }
 
@@ -496,14 +495,13 @@ fn a_groups_menu_shows_after_the_pause_and_with_a_question_mark() {
     app.handle_key(key(KeyCode::Char('?')));
     let screen = render(&mut app, 90, 30);
     assert!(screen.contains("CTRL+K S") && screen.contains("s  sessions") && screen.contains("i  info"), "{screen}");
-    // Checking the connection has a letter of its own there (not Ctrl+K r,
-    // which rolls back; R is the results pane's).
-    assert!(screen.contains("c  check connection"), "{screen}");
+    // Checking the connection isn't in the group: it's Alt+R.
+    assert!(!screen.contains("check connection"), "{screen}");
     assert!(!screen.contains("TABS") && !screen.contains("x  mode"), "{screen}");
     assert_snapshot!(screen);
-    // `?` again is every key, as everywhere.
+    // `?` again keeps the group's menu: every key is F1.
     app.handle_key(key(KeyCode::Char('?')));
-    assert!(app.popups.palette.is_none() && app.help.visible);
+    assert!(app.popups.palette.is_some() && !app.help.visible);
 }
 
 #[test]
@@ -652,10 +650,9 @@ fn ctrl_and_alt_arent_a_panes_plain_letter() {
     app.focus = Focus::Results;
     app.handle_key(KeyEvent::new(KeyCode::Char('z'), KeyModifiers::ALT));
     assert!(!app.panes.zoomed);
-    // Shift is how a capital is typed.
-    app.handle_key(KeyEvent::new(KeyCode::Char('E'), KeyModifiers::SHIFT));
-    assert!(app.popups.export_form.is_some());
-    app.handle_key(key(KeyCode::Esc));
+    // Shift is how a capital is typed: `Y` copies the row.
+    app.handle_key(KeyEvent::new(KeyCode::Char('Y'), KeyModifiers::SHIFT));
+    assert!(app.take_clipboard().is_some());
     // In a menu too: Alt+C isn't its `C`.
     app.open_pane_menu_for_tests();
     app.handle_key(KeyEvent::new(KeyCode::Char('C'), KeyModifiers::ALT));
@@ -863,7 +860,7 @@ fn the_wheel_moves_a_menu_and_the_keys() {
     assert_eq!(app.popups.menu.as_ref().unwrap().selected, last, "stops at the bottom");
     app.handle_key(key(KeyCode::Esc));
     // The keys, which say how far down they are.
-    app.handle_key(key(KeyCode::Char('?')));
+    app.handle_key(key(KeyCode::F(1)));
     let top = render(&mut app, 100, 24);
     assert!(top.contains("KEYS 1–22/"), "{top}");
     app.handle_mouse(wheel(MouseEventKind::ScrollDown));
@@ -1007,7 +1004,7 @@ fn a_long_export_name_scrolls_with_its_cursor() {
     let _language = crate::i18n::on_this_thread("lt");
     let (mut app, _dir) = query_app();
     app.focus = Focus::Results;
-    app.handle_key(key(KeyCode::Char('E')));
+    app.handle_key(key(KeyCode::Char('e')));
     let long = format!("/Users/someone/{}/podelis-export-20261213-100119.csv", "folder/".repeat(12));
     let form = app.popups.export_form.as_mut().unwrap();
     form.name.set(&long);

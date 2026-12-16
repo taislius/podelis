@@ -78,12 +78,12 @@ async fn tabs_on_different_connections_run_at_once_and_esc_stops_only_its_own() 
     open_in_new_tab(&mut app);
     connect_profile(&mut app, &b).await;
     // A read that never ends, in alpha's tab.
-    app.handle_key(alt('1'));
+    app.press_leader("1");
     app.tab.editor.set_text("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT count(*) FROM n");
     app.handle_key(key(KeyCode::F(5)));
     assert!(app.tab.run.executing);
     // Beta's tab runs its own meanwhile, to the end.
-    app.handle_key(alt('2'));
+    app.press_leader("2");
     assert_eq!((app.active_tab, app.connection.form.name.as_str()), (1, "beta"));
     app.tab.editor.set_text("select 42");
     app.handle_key(key(KeyCode::F(5)));
@@ -100,7 +100,7 @@ async fn tabs_on_different_connections_run_at_once_and_esc_stops_only_its_own() 
     assert!(app.tab_running(0) && !app.tab_run(0).unwrap().cancelling);
     // A tab on alpha's connection waits for it: F5 and Esc there say whose
     // query holds the connection, and how to get there.
-    app.handle_key(alt('1'));
+    app.press_leader("1");
     app.new_tab(None, "select 1", None);
     app.handle_key(key(KeyCode::F(5)));
     assert!(!app.tab.run.executing, "not started on a busy session");
@@ -108,12 +108,12 @@ async fn tabs_on_different_connections_run_at_once_and_esc_stops_only_its_own() 
     app.handle_key(key(KeyCode::Esc));
     assert_eq!(
         said(&app),
-        "One query at a time per session: tab “Query 1” on alpha is running one: Alt+1 goes to it, Esc there stops it"
+        "One query at a time per session: tab “Query 1” on alpha is running one: Ctrl+K 1 goes to it, Esc there stops it"
     );
     // (Once it's under way: a cancel before the run starts is cleared by it.)
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
     // In its own tab, Esc stops it on its own connection.
-    app.handle_key(alt('1'));
+    app.press_leader("1");
     app.handle_key(key(KeyCode::Esc));
     assert!(app.tab.run.cancelling);
     tokio::time::timeout(std::time::Duration::from_secs(5), finish(&mut app)).await.expect("stopped");
@@ -186,13 +186,19 @@ async fn other_tabs_can_be_used_while_a_read_runs() {
     app.new_tab(None, "select 2", None);
     assert_eq!(app.active_tab, 1);
     assert!(
-        app.notes
-            .status
-            .starts_with("One query at a time per session: tab “Query 1” on :memory: is running one: Alt+1 goes to it"),
+        app.notes.status.starts_with(
+            "One query at a time per session: tab “Query 1” on :memory: is running one: Ctrl+K 1 goes to it"
+        ),
         "{}",
         app.notes.status
     );
     assert_eq!(app.running_label(), None, "this tab's results aren't running");
+    // A leader of one's own is the one said.
+    let overrides =
+        std::collections::HashMap::from([("palette".to_string(), crate::config::keys::KeySpec::One("Ctrl+B".into()))]);
+    app.keymap = crate::config::keys::KeyMap::new(&overrides).0;
+    app.new_tab(None, "select 3", None);
+    assert!(app.notes.status.contains(": Ctrl+B 1 goes to it"), "{}", app.notes.status);
     app.handle_key(key(KeyCode::F(5)));
     assert!(said(&app).ends_with("wait for it, or Esc there stops it"), "{}", said(&app));
     // (Esc here says whose it is: `esc_stops_only_its_own_tabs_query_and_others_say_whose_runs`.)
@@ -242,10 +248,9 @@ async fn result_tabs_messages_and_help() {
     assert!(app.help.visible && app.tab.result_tab == ResultTab::Messages);
     app.handle_key(key(KeyCode::Esc));
     assert!(!app.help.visible);
-    // `?` outside the editor is every key.
+    // `?` isn't a second key for them: F1 is.
     app.handle_key(key(KeyCode::Char('?')));
-    assert!(app.popups.palette.is_none() && app.help.visible);
-    app.handle_key(key(KeyCode::Esc));
+    assert!(!app.help.visible);
     // In the editor `?` is just a character.
     app.focus = Focus::Editor;
     app.tab.editor.set_text("");
@@ -263,11 +268,11 @@ async fn tabs_keep_their_own_sql_and_results() {
     assert!(app.tab.editor.is_empty() && app.tab.grid.results.is_none());
     run_sql(&mut app, "select 2 as two").await;
 
-    app.handle_key(KeyEvent::new(KeyCode::PageUp, KeyModifiers::CONTROL));
+    app.press_leader("[");
     assert_eq!(app.active_tab, 0);
     assert_eq!(app.tab.editor.text(), "select 1 as one");
     assert_eq!(app.tab.grid.results.as_ref().unwrap().columns, ["one"]);
-    app.handle_key(KeyEvent::new(KeyCode::Char('2'), KeyModifiers::ALT));
+    app.press_leader("2");
     assert_eq!(app.tab.grid.results.as_ref().unwrap().columns, ["two"]);
 
     // Closing a tab with unsaved text asks first.
@@ -299,7 +304,7 @@ async fn save_rename_group_and_search_queries() {
     assert!(app.popups.tab_prompt.is_none() && !app.tab_dirty(0));
 
     // F4 renames and moves it to another group.
-    app.handle_key(key(KeyCode::F(4)));
+    app.press_leader("t");
     assert_eq!(app.popups.tab_prompt.as_ref().unwrap().text.text(), "reports/churn");
     for _ in 0.."reports/churn".len() {
         app.handle_key(key(KeyCode::Backspace));
@@ -312,7 +317,7 @@ async fn save_rename_group_and_search_queries() {
     // History entries are searchable too; F3 opens one in a new tab.
     app.handle_key(ctrl('t'));
     run_sql(&mut app, "select 42 as answer").await;
-    app.handle_key(key(KeyCode::F(3)));
+    app.press_leader("l");
     type_text(&mut app, "answer");
     // On the saved queries first: the run is a `]` away.
     assert!(app.library_items().is_empty());
@@ -324,7 +329,7 @@ async fn save_rename_group_and_search_queries() {
     assert_eq!((app.tabs.len(), app.tab.editor.text().as_str()), (3, "select 42 as answer"));
 
     // Searching by group finds the saved query; opening it switches to its tab.
-    app.handle_key(key(KeyCode::F(3)));
+    app.press_leader("l");
     type_text(&mut app, "finance");
     assert!(matches!(app.library_items()[0], LibraryItem::Saved(_)));
     app.handle_key(key(KeyCode::Enter));
@@ -362,7 +367,7 @@ async fn a_delete_that_fails_keeps_the_tab_linked() {
     if std::fs::write(folder.join("probe"), "").is_ok() {
         return; // Running as root: permissions don't stop it.
     }
-    app.handle_key(key(KeyCode::F(3)));
+    app.press_leader("l");
     app.handle_key(ctrl('d'));
     app.handle_key(key(KeyCode::Char('y')));
     std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700)).unwrap();
@@ -378,7 +383,7 @@ async fn deleting_a_saved_query_unlinks_its_tab() {
     app.handle_key(ctrl('s'));
     type_text(&mut app, "one");
     app.handle_key(key(KeyCode::Enter));
-    app.handle_key(key(KeyCode::F(3)));
+    app.press_leader("l");
     app.handle_key(ctrl('d'));
     app.handle_key(key(KeyCode::Char('y')));
     assert!(app.library.is_empty());
@@ -583,17 +588,17 @@ async fn a_hidden_tabs_finished_query_is_announced() {
     connect_profile(&mut app, &b).await;
     app.set_terminal_focus(true);
     app.settings.notify_after = 1;
-    app.handle_key(alt('1'));
+    app.press_leader("1");
     app.tab.editor.set_text("select 1");
     app.handle_key(key(KeyCode::F(5)));
     // As if it had run a while.
     app.tab.run.extra.started = Instant::now().checked_sub(Duration::from_secs(5));
-    app.handle_key(alt('2'));
+    app.press_leader("2");
     finish(&mut app).await;
     let said = app.take_notification().expect("announced");
     assert!(said.starts_with("Query 1: "), "{said}");
     // Its own tab, shown, with the terminal in front: not announced.
-    app.handle_key(alt('1'));
+    app.press_leader("1");
     app.tab.editor.set_text("select 2");
     app.handle_key(key(KeyCode::F(5)));
     app.tab.run.extra.started = Instant::now().checked_sub(Duration::from_secs(5));
@@ -655,7 +660,7 @@ fn more_than_nine_tabs_are_reached_by_keys_every_terminal_sends() {
     app.handle_key(key(KeyCode::Char(']')));
     assert_eq!(app.active_tab, 11);
     app.switch_tab(0);
-    app.handle_key(KeyEvent::new(KeyCode::Char('0'), KeyModifiers::ALT));
+    app.press_leader("0");
     assert_eq!(app.active_tab, 11);
 }
 
@@ -706,10 +711,10 @@ fn ctrl_d_in_the_tab_list_closes_the_selected_tab() {
     assert!(app.popups.palette.is_none());
 }
 
-/// In the tab list, the key that closes a tab (Ctrl+W) closes the one
-/// selected, not the one shown, and the list says so.
+/// In the tab list's search Ctrl+W deletes a word, closing nothing (Ctrl+D
+/// closes the one selected).
 #[test]
-fn ctrl_w_in_the_tab_list_closes_the_selected_tab() {
+fn ctrl_w_in_the_tab_lists_search_deletes_a_word() {
     let (mut app, _dir) = test_app();
     app.screen = Screen::Query;
     app.new_tab(None, "", None);
@@ -726,12 +731,7 @@ fn ctrl_w_in_the_tab_list_closes_the_selected_tab() {
     assert_eq!(app.popups.palette.as_ref().unwrap().query.text(), "select ");
     app.handle_key(KeyEvent::new(KeyCode::Char('w'), KeyModifiers::CONTROL));
     assert_eq!(app.popups.palette.as_ref().unwrap().query.text(), "");
-    let first = app.palette_items().iter().position(|c| *c == crate::app::commands::Command::SwitchTab(0)).unwrap();
-    app.popups.palette.as_mut().unwrap().selected = first;
-    app.handle_key(KeyEvent::new(KeyCode::Char('w'), KeyModifiers::CONTROL));
-    assert_eq!(app.tabs.len(), 1);
-    assert_eq!(app.tab.editor.text(), "select 'second'", "the shown one stays");
-    assert!(app.popups.palette.is_none());
+    assert_eq!(app.tabs.len(), 2);
 }
 
 /// Closing a tab rebound to a plain letter: in the tab list that letter is
@@ -939,4 +939,40 @@ async fn ctrl_r_in_the_library_renames_the_query_picked() {
     app.handle_key(ctrl('r'));
     assert!(app.popups.tab_prompt.is_none());
     assert!(app.notes.status.contains("Ctrl+S"), "{}", app.notes.status);
+}
+
+/// One key per command: the keys given up do nothing now (F3 was the
+/// library, F8 commit, Ctrl+O the connections, Alt+2 the second tab,
+/// Ctrl+PageUp the tab before, `?` every key, Ctrl+C quit elsewhere).
+#[test]
+fn the_keys_given_up_do_nothing() {
+    let (mut app, _dir) = test_app();
+    app.screen = Screen::Query;
+    app.focus = Focus::Results;
+    app.new_tab(None, "", None);
+    app.switch_tab(0);
+    let navigator = app.panes.schema_visible;
+    for event in [
+        key(KeyCode::F(2)),
+        key(KeyCode::F(3)),
+        key(KeyCode::F(4)),
+        key(KeyCode::F(8)),
+        key(KeyCode::F(9)),
+        key(KeyCode::F(10)),
+        key(KeyCode::F(12)),
+        ctrl('o'),
+        ctrl('e'),
+        KeyEvent::new(KeyCode::Char('2'), KeyModifiers::ALT),
+        KeyEvent::new(KeyCode::PageDown, KeyModifiers::CONTROL),
+        key(KeyCode::Char('?')),
+    ] {
+        app.handle_key(event);
+        assert_eq!(app.active_tab, 0, "{event:?}");
+        assert!(!app.popup_open() && !app.help.visible && !app.panes.zoomed, "{event:?}");
+        assert!(matches!(app.screen, Screen::Query) && app.panes.schema_visible == navigator, "{event:?}");
+    }
+    // Ctrl+C on the projects screen quits nothing (Ctrl+Q does).
+    app.screen = Screen::Projects;
+    app.handle_key(ctrl('c'));
+    assert!(!app.should_quit && app.popups.confirm.is_none());
 }

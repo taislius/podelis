@@ -47,7 +47,7 @@ pub enum ConfirmAction {
     /// An export that grew to a size to ask about: go on (else it stops).
     KeepExporting,
     Disconnect,
-    /// Close an open connection (`Ctrl+K j`, `Ctrl+D`): every tab on it
+    /// Close an open connection (`Ctrl+K j`, then `Ctrl+D`): every tab on it
     /// is disconnected.
     CloseConnection(ConnId),
     /// Every open connection (Ctrl+X in the connections list).
@@ -82,7 +82,7 @@ impl App {
     /// A key while a confirmation is open: what it answers. `quit_key`:
     /// Ctrl+C or Ctrl+Q, which confirm quitting.
     pub(in crate::app) fn answer_confirm(&mut self, confirm: Confirm, key: KeyEvent, quit_key: bool) {
-        // A second Ctrl+C or Ctrl+Q confirms quitting.
+        // A second Ctrl+Q confirms quitting.
         if confirm.offer_transaction
             && matches!(key.code, KeyCode::Char('t' | 'T'))
             && let ConfirmAction::Run { sql, offset, filled, .. } = confirm.action
@@ -93,10 +93,9 @@ impl App {
         // An export's size is asked about by itself, maybe while typing, and
         // no would throw its file away: only y, or n / Esc, and not at once.
         if matches!(confirm.action, ConfirmAction::KeepExporting | ConfirmAction::ExportAll { .. }) {
-            // Ctrl+Q quits, not held up by it (Ctrl+C, which copies, mustn't:
-            // it comes by itself, maybe while copying). Kept from quitting, a
-            // paused export asks again: it's still waiting.
-            if quit_key && key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('q') {
+            // Ctrl+Q quits, not held up by it. Kept from quitting, a paused
+            // export asks again: it's still waiting.
+            if quit_key {
                 return self.request_quit();
             }
             let settled = self.exports.asked.is_none_or(|at| at.elapsed() >= AGENT_SETTLE);

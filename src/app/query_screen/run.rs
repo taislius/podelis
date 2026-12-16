@@ -231,7 +231,17 @@ impl App {
         };
         let Some(tab) = self.tabs.get(t) else { return t!("run.running", then = then) };
         let on = tab.conn.and_then(|id| self.conn_name(id)).map(|n| format!(" on {n}")).unwrap_or_default();
-        let go = if t < 9 { format!("{}, ", t!("run.alt_goes", n = t + 1)) } else { String::new() };
+        let go = if t < 9 {
+            format!(
+                "{}, ",
+                t!(
+                    "run.alt_goes",
+                    key = format!("{} {}", self.keymap.first_label(crate::config::keys::Action::Palette), t + 1)
+                )
+            )
+        } else {
+            String::new()
+        };
         t!("run.tab_running", tab = tab.name, on = on, go = go, then = then)
     }
 

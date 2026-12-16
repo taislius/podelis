@@ -60,23 +60,16 @@ pub enum Move {
     End,
 }
 
-/// The arrows and vim's letters for them, the page keys, and Home/End
-/// (vim's `g` and `G`).
+/// The arrows, the page keys and Home/End: one key each.
 pub const MOVE_KEYS: Table<Move> = &[
     (KeyCode::Up, Move::Up),
-    (KeyCode::Char('k'), Move::Up),
     (KeyCode::Down, Move::Down),
-    (KeyCode::Char('j'), Move::Down),
     (KeyCode::Left, Move::Left),
-    (KeyCode::Char('h'), Move::Left),
     (KeyCode::Right, Move::Right),
-    (KeyCode::Char('l'), Move::Right),
     (KeyCode::PageUp, Move::PageUp),
     (KeyCode::PageDown, Move::PageDown),
     (KeyCode::Home, Move::Home),
-    (KeyCode::Char('g'), Move::Home),
     (KeyCode::End, Move::End),
-    (KeyCode::Char('G'), Move::End),
 ];
 
 /// Where `key` moves, if it's a moving key.
@@ -84,9 +77,9 @@ pub fn movement(key: KeyEvent) -> Option<Move> {
     lookup(MOVE_KEYS, key)
 }
 
-/// ↑ and ↓ (and `k`, `j`) together, as a hint names them.
+/// ↑ and ↓ together, as a hint names them.
 pub const UP_DOWN: &str = "↑↓";
-/// ← and → (and `h`, `l`) together.
+/// ← and → together.
 pub const LEFT_RIGHT: &str = "←→";
 
 #[cfg(test)]
@@ -94,20 +87,24 @@ pub(crate) mod tests {
     use super::*;
     use crossterm::event::KeyModifiers;
 
-    /// No key in `table` twice: each does one thing.
-    pub fn no_key_twice<C>(table: Table<C>) {
-        for (i, (code, _)) in table.iter().enumerate() {
+    /// No key in `table` twice, each does one thing; and no command
+    /// twice, each has one key.
+    pub fn no_key_twice<C: PartialEq + std::fmt::Debug>(table: Table<C>) {
+        for (i, (code, command)) in table.iter().enumerate() {
             assert!(!table[..i].iter().any(|(c, _)| c == code), "{code:?} is in the table twice");
+            assert!(!table[..i].iter().any(|(_, c)| c == command), "{command:?} has two keys");
         }
     }
 
     #[test]
-    fn moving_keys_are_the_arrows_and_hjkl_plain() {
+    fn moving_keys_are_the_arrows_only() {
         no_key_twice(MOVE_KEYS);
         let key = |code, m| KeyEvent::new(code, m);
-        assert_eq!(movement(key(KeyCode::Char('j'), KeyModifiers::NONE)), Some(Move::Down));
+        assert_eq!(movement(key(KeyCode::Down, KeyModifiers::NONE)), Some(Move::Down));
         assert_eq!(movement(key(KeyCode::Left, KeyModifiers::NONE)), Some(Move::Left));
-        assert_eq!(movement(key(KeyCode::Char('j'), KeyModifiers::CONTROL)), None);
+        for c in ['h', 'j', 'k', 'l', 'g', 'G'] {
+            assert_eq!(movement(key(KeyCode::Char(c), KeyModifiers::NONE)), None, "{c}: one key each");
+        }
     }
 
     #[test]

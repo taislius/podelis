@@ -1,7 +1,7 @@
-//! A table's neighbours through foreign keys, two steps each way: what it
-//! points to (and what those point to), and what points to it (and to
-//! those). For finding your way in a schema you don't know, and for agents
-//! working out joins.
+//! A table's neighbours through foreign keys. For agents working out
+//! joins, two steps each way: what it points to (and what those point to),
+//! and what points to it (and to those). For people, in the navigator, the
+//! table's own links only, as the joins they make.
 
 use std::fmt::Write as _;
 
@@ -58,6 +58,52 @@ pub fn describe(links: &[Link], schema: &str, table: &str) -> String {
     out
 }
 
+/// The headings of [`joins`], in the reader's language.
+pub struct Words<'a> {
+    pub points_to: &'a str,
+    pub pointed_to_by: &'a str,
+}
+
+/// One side of a link: `table.column` (the table alone when the column
+/// isn't known).
+fn end(table: &str, column: Option<&str>) -> String {
+    column.map_or_else(|| table.to_string(), |c| format!("{table}.{c}"))
+}
+
+fn join(l: &Link) -> (String, String) {
+    (end(&l.table, Some(&l.column)), end(&l.target_table, l.target_column.as_deref()))
+}
+
+/// `table`'s own links drawn for people: each foreign key as the join it
+/// makes, `a.column → b.column`, the arrows lined up. One step each way:
+/// the neighbours' links are theirs (`f` on them).
+pub fn joins(links: &[Link], schema: &str, table: &str, words: &Words) -> String {
+    let dedup = |links: Vec<&Link>| {
+        let mut seen = std::collections::HashSet::new();
+        links.into_iter().map(join).filter(|j| seen.insert(j.clone())).collect::<Vec<_>>()
+    };
+    let (out_links, in_links) = (dedup(from(links, schema, table)), dedup(to(links, schema, table)));
+    let width = out_links.iter().chain(&in_links).map(|(from, _)| from.chars().count()).max().unwrap_or(0);
+    let mut out = String::new();
+    section(&mut out, words.points_to, &out_links, width);
+    out.push('\n');
+    section(&mut out, words.pointed_to_by, &in_links, width);
+    out
+}
+
+/// A heading and its joins, or a dash under it: no word for none, as
+/// "nothing" doesn't fit every language's heading.
+fn section(out: &mut String, heading: &str, joins: &[(String, String)], width: usize) {
+    let _ = writeln!(out, "{heading}");
+    if joins.is_empty() {
+        let _ = writeln!(out, "  –");
+    }
+    for (from, to) in joins {
+        let pad = width - from.chars().count();
+        let _ = writeln!(out, "  {from}{} → {to}", " ".repeat(pad));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -106,5 +152,28 @@ mod tests {
              ← customers (last_order_id → id)\n"
         );
         assert!(describe(&links, "", "regions").contains("points to\n    nothing"));
+    }
+
+    #[test]
+    fn joins_for_people_are_the_tables_own_both_ends_named() {
+        let links = [
+            link("customer", "rep_id", "employee"),
+            link("employee", "reports_to", "employee"),
+            link("invoice", "customer_id", "customer"),
+            link("invoice_line", "invoice_id", "invoice"),
+            // The neighbours' own links (reports_to, invoice_line) aren't said.
+            link("employee", "last_customer_id", "customer"),
+        ];
+        let words = Words { points_to: "Points to", pointed_to_by: "Pointed to by" };
+        assert_eq!(
+            joins(&links, "s", "customer", &words),
+            "Points to\n\
+             \x20 customer.rep_id           → employee.id\n\
+             \n\
+             Pointed to by\n\
+             \x20 invoice.customer_id       → customer.id\n\
+             \x20 employee.last_customer_id → customer.id\n"
+        );
+        assert!(joins(&links, "", "invoice_line", &words).ends_with("Pointed to by\n  –\n"));
     }
 }

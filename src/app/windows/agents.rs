@@ -34,7 +34,6 @@ pub const AGENTS_KEYS: Table<AgentsKey> = &[
     (KeyCode::Char('/'), AgentsKey::Search),
     (KeyCode::Char('!'), AgentsKey::Flagged),
     (KeyCode::Esc, AgentsKey::Back),
-    (KeyCode::Char('q'), AgentsKey::Back),
 ];
 
 /// A query an AI agent ran through `podelis mcp`, and what's worth a look

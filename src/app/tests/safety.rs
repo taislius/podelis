@@ -87,7 +87,7 @@ async fn tx_modes_auto_manual_and_rollback_only() {
     app.popups.review = None;
     tx_mode(&mut app, 'r');
     assert!(app.popups.tx_picker.is_none() && app.connection.tx_mode == TxMode::Manual);
-    app.handle_key(KeyEvent::new(KeyCode::F(8), KeyModifiers::SHIFT));
+    app.press_leader("r");
     finish(&mut app).await;
     run_sql(&mut app, "select count(*) from t").await;
     assert_eq!(app.tab.grid.results.as_ref().unwrap().rows, vec![vec![Some("2".to_string())]]);
@@ -134,7 +134,7 @@ async fn transaction_tracking_and_disconnect_confirmation() {
     assert_eq!(app.connection.txn, TxnState::Open);
 
     let ctrl = |c| KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL);
-    app.handle_key(ctrl('d'));
+    app.press_leader("d");
     assert!(matches!(app.popups.confirm.as_ref().unwrap().action, ConfirmAction::Disconnect));
     app.handle_key(key(KeyCode::Esc));
     assert!(matches!(app.screen, Screen::Query));
@@ -147,12 +147,12 @@ async fn transaction_tracking_and_disconnect_confirmation() {
     run_sql(&mut app, "commit").await;
     assert_eq!(app.connection.txn, TxnState::Idle);
     // With no transaction it's still asked, without the warning colour.
-    app.handle_key(ctrl('d'));
+    app.press_leader("d");
     let confirm = app.popups.confirm.as_ref().expect("asked");
     assert!(!confirm.danger && confirm.message.starts_with("Disconnect this tab from"), "{}", confirm.message);
     app.handle_key(key(KeyCode::Char('n')));
     assert!(app.popups.confirm.is_none() && app.connected(), "no: still connected");
-    app.handle_key(ctrl('d'));
+    app.press_leader("d");
     app.handle_key(key(KeyCode::Char('y')));
     assert!(matches!(app.screen, Screen::Connections));
 }
@@ -262,7 +262,7 @@ async fn writes_can_be_reviewed_in_a_transaction() {
     app.handle_key(key(KeyCode::Esc));
     assert!(app.popups.review.is_none() && app.connection.txn == TxnState::Open);
     assert_eq!(value(&mut app).await, "3");
-    app.handle_key(key(KeyCode::F(8)));
+    app.press_leader("c");
     finish(&mut app).await;
     assert_eq!((app.connection.txn, app.notes.status.as_str()), (TxnState::Idle, "Committed"));
     assert_eq!(value(&mut app).await, "3");
@@ -305,7 +305,7 @@ async fn explain_analyze_of_a_write_is_rolled_back() {
         }
         run_sql(&mut app, "create temporary table ea (x int); insert into ea values (1)").await;
         app.tab.editor.set_text("update ea set x = 2");
-        app.handle_key(KeyEvent::new(KeyCode::F(7), KeyModifiers::SHIFT));
+        app.press_leader("a");
         assert!(app.popups.confirm.is_some(), "{engine:?}: a write asks first");
         app.handle_key(key(KeyCode::Char('y')));
         finish(&mut app).await;
@@ -327,12 +327,13 @@ async fn quitting_from_the_panes_asks_about_an_open_transaction() {
     run_sql(&mut app, "begin").await;
     assert_eq!(app.connection.txn, TxnState::Open);
     show_projects(&mut app);
-    for quit in [ctrl('q'), ctrl('c')] {
-        app.handle_key(quit);
-        assert!(!app.should_quit);
-        assert!(matches!(app.popups.confirm.as_ref().unwrap().action, ConfirmAction::Quit));
-        app.handle_key(key(KeyCode::Char('n')));
-    }
+    app.handle_key(ctrl('q'));
+    assert!(!app.should_quit);
+    assert!(matches!(app.popups.confirm.as_ref().unwrap().action, ConfirmAction::Quit));
+    app.handle_key(key(KeyCode::Char('n')));
+    // Ctrl+C isn't a second quit key.
+    app.handle_key(ctrl('c'));
+    assert!(!app.should_quit && app.popups.confirm.is_none());
     // A plain `q` quits nothing: it's pressed by accident.
     app.handle_key(key(KeyCode::Char('q')));
     assert!(!app.should_quit && app.popups.confirm.is_none());

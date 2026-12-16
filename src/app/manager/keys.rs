@@ -14,9 +14,8 @@ pub enum ProjectsKey {
     New,
     Rename,
     Delete,
-    /// The selected project's connections, opening it first.
-    Connections,
-    /// Round to the next pane (the connections).
+    /// Round to the next pane: the selected project's connections,
+    /// opening it first.
     NextPane,
     /// Round to the previous pane (the settings).
     PrevPane,
@@ -44,8 +43,6 @@ pub const PROJECTS_KEYS: Table<ProjectsKey> = &[
     (KeyCode::Char('n'), ProjectsKey::New),
     (KeyCode::Char('r'), ProjectsKey::Rename),
     (KeyCode::Char('d'), ProjectsKey::Delete),
-    (KeyCode::Right, ProjectsKey::Connections),
-    (KeyCode::Char('l'), ProjectsKey::Connections),
     (KeyCode::Tab, ProjectsKey::NextPane),
     (KeyCode::BackTab, ProjectsKey::PrevPane),
     (KeyCode::Esc, ProjectsKey::Back),
@@ -54,16 +51,11 @@ pub const PROJECTS_KEYS: Table<ProjectsKey> = &[
 pub const CONNECTIONS_KEYS: Table<ConnectionsKey> = &[
     (KeyCode::Enter, ConnectionsKey::Connect),
     (KeyCode::Char('t'), ConnectionsKey::NewTab),
-    (KeyCode::Char('e'), ConnectionsKey::Edit),
-    (KeyCode::Right, ConnectionsKey::Edit),
-    (KeyCode::Char('l'), ConnectionsKey::Edit),
     (KeyCode::Tab, ConnectionsKey::Edit),
     (KeyCode::Char('n'), ConnectionsKey::New),
     (KeyCode::Char('m'), ConnectionsKey::Move),
     (KeyCode::Char('d'), ConnectionsKey::Delete),
     (KeyCode::Char('c'), ConnectionsKey::Containers),
-    (KeyCode::Left, ConnectionsKey::Projects),
-    (KeyCode::Char('h'), ConnectionsKey::Projects),
     (KeyCode::BackTab, ConnectionsKey::Projects),
     (KeyCode::Esc, ConnectionsKey::Back),
 ];
@@ -90,8 +82,21 @@ mod tests {
 
     #[test]
     fn the_hints_name_the_tables_keys() {
-        assert_eq!(first_key(CONNECTIONS_KEYS, ConnectionsKey::Edit), "e");
-        assert_eq!(all_keys(CONNECTIONS_KEYS, &[ConnectionsKey::Edit]), "e · → · l · Tab");
+        assert_eq!(first_key(CONNECTIONS_KEYS, ConnectionsKey::Edit), "Tab");
+        assert_eq!(all_keys(CONNECTIONS_KEYS, &[ConnectionsKey::Edit]), "Tab", "one key each");
         assert_eq!(all_keys(PROJECTS_KEYS, &[ProjectsKey::New, ProjectsKey::Rename, ProjectsKey::Delete]), "n · r · d");
+        // The written hints say the same keys, and none given up (→, e, ←).
+        let says = |text: &str, keys: &[String]| {
+            assert!(keys.iter().all(|k| text.contains(k.as_str())), "{text} without {keys:?}");
+            assert!(!text.contains('→') && !text.contains('←') && !text.contains(" e "), "{text}");
+        };
+        let connections = |c| first_key(CONNECTIONS_KEYS, c);
+        let projects = |p| first_key(PROJECTS_KEYS, p);
+        says(t!("manager.connects_edits"), &[connections(ConnectionsKey::Connect), connections(ConnectionsKey::Edit)]);
+        says(&t!("manager.opens", name = "x"), &[projects(ProjectsKey::Open)]);
+        says(
+            t!("connections.need_other_project"),
+            &[connections(ConnectionsKey::Projects), projects(ProjectsKey::New)],
+        );
     }
 }

@@ -76,6 +76,11 @@ impl History {
         self.conns.get(i).and_then(Option::as_deref)
     }
 
+    /// Which entry is shown while browsing, and how many there are.
+    pub fn shown(&self) -> Option<(usize, usize)> {
+        self.pos.map(|p| (p, self.entries.len()))
+    }
+
     /// All entries, oldest first.
     pub fn entries(&self) -> &[String] {
         &self.entries
@@ -156,8 +161,18 @@ impl History {
         let mut pos = match self.pos {
             None if self.entries.is_empty() => return None,
             None => {
+                // What's in the editor already (the query just run) isn't a
+                // step back; stored trimmed, so compared so.
+                let current_sql = current.trim();
+                let mut pos = self.entries.len() - 1;
+                while pos > 0 && self.entries[pos] == current_sql {
+                    pos -= 1;
+                }
+                if self.entries[pos] == current_sql {
+                    return None;
+                }
                 self.draft = current.to_string();
-                self.entries.len() - 1
+                pos
             }
             Some(p) => p.saturating_sub(1),
         };
@@ -281,6 +296,21 @@ mod tests {
         h.push(" select 1 \n", None);
         h.push("   ", None);
         assert_eq!(h.entries, ["select 1"]);
+    }
+
+    #[test]
+    fn the_first_step_back_skips_the_query_in_the_editor_however_spaced() {
+        let mut h = History::load_from(None);
+        h.push("select 1", None);
+        h.push("select 2", None);
+        // The editor still has the newline the run left out.
+        assert_eq!(h.older("select 2\n"), Some("select 1"));
+        // Nothing but the query in the editor: no step, the draft untouched.
+        let mut h = History::load_from(None);
+        h.push("select 1", None);
+        assert_eq!(h.older(" select 1\n"), None);
+        assert_eq!(h.shown(), None);
+        assert_eq!(h.older("select 9"), Some("select 1"));
     }
 
     #[test]

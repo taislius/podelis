@@ -1,6 +1,5 @@
 ---
 source: src/ui/tests/screens.rs
-assertion_line: 151
 expression: screen
 ---
 "   PODĖLIS v0.0.0     │  projects & connections                                           "
@@ -19,7 +18,7 @@ expression: screen
 "   │  podelis postgres://me@host/db     open a database right away                    │   "
 "   │  podelis app.db                    open a SQLite file                            │   "
 "   │                                                                                  │   "
-"   │                               ? keys · Ctrl+Q quits                              │   "
+"   │                              F1 keys · Ctrl+Q quits                              │   "
 "   └──────────────────────────────────────────────────────────────────────────────────┘   "
 "                                                                                          "
 "                                                                                          "

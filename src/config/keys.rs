@@ -2,9 +2,9 @@
 //!
 //! ```toml
 //! [keys]
-//! run = "Ctrl+Enter"
+//! run = "Ctrl+Enter"   # a key of your own instead of F5
 //! new_tab = ["Ctrl+T", "Ctrl+N"]
-//! zoom = ["Ctrl+K z", "F12"]
+//! zoom = ["Ctrl+K z", "F12"]   # or several
 //! ```
 //!
 //! A configured action replaces all of its default keys. `Ctrl+K x` is a
@@ -265,43 +265,41 @@ impl Action {
 
 /// Every action: its name in config.toml and default keys.
 const ACTIONS: &[(Action, &str, &[&str])] = &[
-    // Not Ctrl+R (vim's redo). Alt+Enter where Ctrl+Enter doesn't arrive
-    // (it needs the kitty keyboard protocol) and F5 needs Fn.
-    (Action::Run, "run", &["F5", "Ctrl+Enter", "Alt+Enter"]),
+    // One key each: the running ones on F5, F6, F7, most of the rest Ctrl+K
+    // letters, which reach every terminal; the few on Alt (history, Alt+R)
+    // need a Mac terminal's Option sent as Meta. A key of one's own goes in
+    // config.toml's [keys].
+    (Action::Run, "run", &["F5"]),
     (Action::RunStatement, "run_statement", &["F6"]),
-    (Action::Explain, "explain", &["F7", "Ctrl+K e"]),
+    (Action::Explain, "explain", &["F7"]),
     (Action::Complete, "complete", &["Ctrl+Space"]),
-    (Action::HistoryPrev, "history_prev", &["Ctrl+P"]),
-    (Action::HistoryNext, "history_next", &["Ctrl+N"]),
+    (Action::HistoryPrev, "history_prev", &["Alt+Up"]),
+    (Action::HistoryNext, "history_next", &["Alt+Down"]),
     (Action::Undo, "undo", &["Ctrl+Z"]),
     (Action::Redo, "redo", &["Ctrl+Y"]),
-    (Action::ToggleSchema, "toggle_schema", &["Ctrl+K n", "F2"]),
-    (Action::OpenConnection, "open_connection", &["Ctrl+K o", "Ctrl+O"]),
-    (Action::Disconnect, "disconnect", &["Ctrl+K d", "Ctrl+D"]),
+    (Action::ToggleSchema, "toggle_schema", &["Ctrl+K n"]),
+    (Action::OpenConnection, "open_connection", &["Ctrl+K o"]),
+    (Action::Disconnect, "disconnect", &["Ctrl+K d"]),
     (Action::NewTab, "new_tab", &["Ctrl+T"]),
     (Action::CloseTab, "close_tab", &["Ctrl+W"]),
-    // Ctrl+PageUp/Down are many terminals' own (GNOME's tabs): Ctrl+K ] and
-    // [ reach every one.
-    (Action::NextTab, "next_tab", &["Ctrl+PageDown", "Ctrl+K ]"]),
-    (Action::PrevTab, "prev_tab", &["Ctrl+PageUp", "Ctrl+K ["]),
+    (Action::NextTab, "next_tab", &["Ctrl+K ]"]),
+    (Action::PrevTab, "prev_tab", &["Ctrl+K ["]),
     (Action::SaveTab, "save_tab", &["Ctrl+S"]),
-    (Action::RenameTab, "rename_tab", &["Ctrl+K t", "F4"]),
-    (Action::Library, "library", &["Ctrl+K l", "F3"]),
-    (Action::Commit, "commit", &["F8", "Ctrl+K c"]),
-    (Action::Rollback, "rollback", &["Shift+F8", "Ctrl+K r"]),
+    (Action::RenameTab, "rename_tab", &["Ctrl+K t"]),
+    (Action::Library, "library", &["Ctrl+K l"]),
+    (Action::Commit, "commit", &["Ctrl+K c"]),
+    (Action::Rollback, "rollback", &["Ctrl+K r"]),
     (Action::Find, "find", &["Ctrl+F"]),
-    // Ctrl+/ reaches few terminals as itself (most send Ctrl+7, some a
-    // plain `/`): bound, not shown, so no hint promises it.
-    (Action::Comment, "comment", &["Ctrl+K -", "Alt+/", "~Ctrl+/", "~Ctrl+7"]),
-    (Action::Format, "format", &["Ctrl+K f", "F9"]),
+    (Action::Comment, "comment", &["Ctrl+K -"]),
+    (Action::Format, "format", &["Ctrl+K f"]),
     (Action::Palette, "palette", &["Ctrl+K"]),
     (Action::ConnectionInfo, "connection_info", &["Ctrl+K s i"]),
     (Action::Activity, "activity", &["Ctrl+K s s"]),
-    (Action::ExplainAnalyze, "explain_analyze", &["Shift+F7", "Ctrl+K a"]),
-    (Action::InsertSnippet, "insert_snippet", &["Ctrl+K i", "Ctrl+E"]),
-    (Action::Menu, "menu", &["Ctrl+K m", "Shift+F10", "F10"]),
-    (Action::Zoom, "zoom", &["Ctrl+K z", "F12"]),
-    (Action::ZoomStatement, "zoom_statement", &["Ctrl+K b", "Shift+F12"]),
+    (Action::ExplainAnalyze, "explain_analyze", &["Ctrl+K a"]),
+    (Action::InsertSnippet, "insert_snippet", &["Ctrl+K i"]),
+    (Action::Menu, "menu", &["Ctrl+K m"]),
+    (Action::Zoom, "zoom", &["Ctrl+K z"]),
+    (Action::ZoomStatement, "zoom_statement", &["Ctrl+K b"]),
     (Action::TabList, "tab_list", &["Ctrl+K g"]),
     (Action::ConnectionList, "connection_list", &["Ctrl+K j"]),
     (Action::Settings, "settings", &["Ctrl+K ,"]),
@@ -309,19 +307,19 @@ const ACTIONS: &[(Action, &str, &[&str])] = &[
     (Action::SelectWord, "select_word", &["Alt+W"]),
     (Action::Heartbeat, "heartbeat", &["Ctrl+K s h"]),
     (Action::ServerLoad, "server_load", &["Ctrl+K s l"]),
-    (Action::CheckConnection, "check_connection", &["Alt+R", "Ctrl+K s c"]),
+    (Action::CheckConnection, "check_connection", &["Alt+R"]),
     (Action::Projects, "projects", &["Ctrl+K p"]),
     (Action::TxMode, "transaction_mode", &["Ctrl+K x"]),
     (Action::Messages, "messages", &["Ctrl+K Space"]),
     (Action::NextWarning, "next_warning", &["Ctrl+K w"]),
-    (Action::Ask, "ask", &["Ctrl+K q", "Ctrl+K y q"]),
+    (Action::Ask, "ask", &["Ctrl+K q"]),
     (Action::AiExplain, "ai_explain", &["Ctrl+K y y"]),
     // Beside Ctrl+S (the tab's): the statement's.
     (Action::SaveStatement, "save_statement", &["Ctrl+K S"]),
     (Action::Memory, "memory", &["Ctrl+K y k"]),
     (Action::Agents, "agents", &["Ctrl+K y a"]),
     // The top bar's lists, as a click on them opens them: Ctrl+K p and
-    // Ctrl+O stay the whole projects and connections screens.
+    // Ctrl+K o stay the whole projects and connections screens.
     (Action::ProjectList, "project_list", &["Ctrl+K P"]),
     (Action::TabConnection, "tab_connection", &["Ctrl+K O"]),
     // Capitals: `u`, `h` and `k` stay free, for typing to search.
@@ -396,7 +394,7 @@ impl KeyMap {
             .iter()
             .find(|(a, _, _)| *a == Action::Palette)
             .and_then(|(_, name, defaults)| specs_of(name, defaults).into_iter().find(|s| leader_spec(s).is_none()))
-            .unwrap_or_else(|| "Ctrl+K".to_string());
+            .map_or_else(|| "Ctrl+K".to_string(), |s| shown_name(&s));
         for &(action, name, defaults) in ACTIONS {
             let specs = specs_of(name, defaults);
             let mut labels = Vec::new();
@@ -422,7 +420,7 @@ impl KeyMap {
                     Ok(binding) => {
                         map.bindings.push((binding, action));
                         if shown {
-                            labels.push(spec);
+                            labels.push(shown_name(&spec));
                         }
                     }
                     Err(e) => warnings.push(format!("[keys] {name}: {e}")),
@@ -488,7 +486,7 @@ impl KeyMap {
         self.bindings.iter().find(|((c, m), _)| *c == code && *m == mods).map(|(_, a)| *a)
     }
 
-    /// The keys for `action`, for help and hints ("F5 · Ctrl+Enter").
+    /// The keys for `action`, for help and hints ("Ctrl+K l").
     pub fn label(&self, action: Action) -> &str {
         self.labels.get(&action).map_or("", String::as_str)
     }
@@ -503,6 +501,19 @@ impl KeyMap {
         let first = self.first_label(action);
         first.strip_prefix("Ctrl+").map_or_else(|| first.to_string(), |rest| format!("^{rest}"))
     }
+}
+
+/// A key as the keyboard here names it: on macOS Alt is Option, `⌥`,
+/// a space after it, as it's hard to read right against the key
+/// (`Alt+Up` is `⌥ Up`). Not in tests, whose screens are the same
+/// everywhere.
+pub fn shown_name(spec: &str) -> String {
+    if cfg!(target_os = "macos") && !cfg!(test) { mac_name(spec) } else { spec.to_string() }
+}
+
+/// A key as a Mac keyboard names it: Alt is Option, `⌥`.
+fn mac_name(spec: &str) -> String {
+    spec.replace("Alt+", "⌥ ")
 }
 
 /// Letters compare case-insensitively, and Shift only counts for keys
@@ -615,16 +626,20 @@ mod tests {
         assert!(parse_key("F99").is_err());
     }
 
-    /// A key not every terminal sends is bound but not shown, so no hint
-    /// promises it (Ctrl+/ typed a `/`).
+    /// One key each by default; a key set with `~` in config.toml is bound
+    /// but not shown, so no hint promises it (one not every terminal sends).
     #[test]
-    fn keys_some_terminals_lack_work_unshown() {
+    fn one_key_each_and_unshown_ones() {
         let map = KeyMap::default();
+        for action in Action::all() {
+            assert!(!map.label(action).contains(" · "), "{action:?}: {}", map.label(action));
+        }
+        let overrides =
+            HashMap::from([("comment".to_string(), KeySpec::Many(vec!["Ctrl+K -".into(), "~Ctrl+/".into()]))]);
+        let (map, _) = KeyMap::new(&overrides);
         let ctrl = |c| KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL);
         assert_eq!(map.action(ctrl('/')), Some(Action::Comment));
-        assert_eq!(map.action(ctrl('7')), Some(Action::Comment));
-        assert_eq!(map.action(KeyEvent::new(KeyCode::Char('/'), KeyModifiers::ALT)), Some(Action::Comment));
-        assert_eq!(map.label(Action::Comment), "Ctrl+K - · Alt+/");
+        assert_eq!(map.label(Action::Comment), "Ctrl+K -");
     }
 
     #[test]
@@ -635,22 +650,33 @@ mod tests {
             map.action(event(KeyCode::Char('T'), KeyModifiers::CONTROL | KeyModifiers::SHIFT)),
             Some(Action::NewTab)
         );
-        assert_eq!(map.short_label(Action::HistoryPrev), "^P");
+        assert_eq!(map.short_label(Action::SaveTab), "^S");
+        assert_eq!(map.action(event(KeyCode::Up, KeyModifiers::ALT)), Some(Action::HistoryPrev));
+        assert_eq!(map.action(event(KeyCode::Down, KeyModifiers::ALT)), Some(Action::HistoryNext));
 
         let overrides = HashMap::from([
             ("run".to_string(), KeySpec::One("F9".into())),
-            ("new_tab".to_string(), KeySpec::Many(vec!["Ctrl+T".into(), "Ctrl+N".into()])),
+            ("new_tab".to_string(), KeySpec::Many(vec!["Ctrl+T".into(), "Ctrl+Z".into()])),
             ("frobnicate".to_string(), KeySpec::One("F1".into())),
             ("explain".to_string(), KeySpec::One("q".into())),
         ]);
         let (map, warnings) = KeyMap::new(&overrides);
         assert_eq!(map.action(event(KeyCode::F(9), KeyModifiers::NONE)), Some(Action::Run));
         assert_eq!(map.action(event(KeyCode::F(5), KeyModifiers::NONE)), None);
-        // Ctrl+N is now new_tab, taking precedence over history_next's default.
-        assert_eq!(map.action(event(KeyCode::Char('n'), KeyModifiers::CONTROL)), Some(Action::NewTab));
-        assert_eq!(map.label(Action::NewTab), "Ctrl+T · Ctrl+N");
+        // Ctrl+Z is now new_tab, taking precedence over undo's default.
+        assert_eq!(map.action(event(KeyCode::Char('z'), KeyModifiers::CONTROL)), Some(Action::NewTab));
+        assert_eq!(map.label(Action::NewTab), "Ctrl+T · Ctrl+Z");
         assert_eq!(warnings.len(), 2, "{warnings:?}");
         assert!(warnings[0].contains("frobnicate") && warnings[1].contains("explain"));
+    }
+
+    /// On a Mac Alt is ⌥, wherever it is in what's shown; Ctrl stays.
+    #[test]
+    fn a_mac_names_alt_option() {
+        assert_eq!(mac_name("Alt+Up"), "⌥ Up");
+        assert_eq!(mac_name("Alt+R · Ctrl+K z"), "⌥ R · Ctrl+K z");
+        assert_eq!(mac_name("Ctrl+Enter"), "Ctrl+Enter");
+        assert_eq!(shown_name("Alt+R"), "Alt+R", "tests show the same everywhere");
     }
 
     #[test]
@@ -662,9 +688,9 @@ mod tests {
             assert_eq!(leader_spec(spec), Some(Ok(vec![' '])), "{spec}");
         }
         assert_eq!(leader_spec("Ctrl+K y space"), Some(Ok(vec!['y', ' '])));
-        assert_eq!(map.label(Action::Zoom), "Ctrl+K z · F12");
+        assert_eq!(map.label(Action::Zoom), "Ctrl+K z");
         assert_eq!(map.short_label(Action::Zoom), "^K z");
-        assert_eq!(map.short_label(Action::Commit), "F8");
+        assert_eq!(map.short_label(Action::Explain), "F7");
 
         let overrides = HashMap::from([
             ("zoom".to_string(), KeySpec::Many(vec!["Leader Z".into(), "F12".into()])),
@@ -678,7 +704,7 @@ mod tests {
         // Rebinding the palette renames the leader in every label.
         let overrides = HashMap::from([("palette".to_string(), KeySpec::One("Ctrl+B".into()))]);
         let map = KeyMap::new(&overrides).0;
-        assert_eq!(map.label(Action::Zoom), "Ctrl+B z · F12");
+        assert_eq!(map.label(Action::Zoom), "Ctrl+B z");
     }
 
     #[test]
@@ -688,7 +714,7 @@ mod tests {
         assert_eq!(map.leader_step(&['s', 's']), LeaderStep::Run(Action::Activity));
         assert_eq!(map.leader_step(&['s', 'z']), LeaderStep::Nothing);
         assert_eq!(map.leader_step(&['q']), LeaderStep::Run(Action::Ask));
-        assert_eq!(map.leader_step(&['y', 'q']), LeaderStep::Run(Action::Ask));
+        assert_eq!(map.leader_step(&['y', 'q']), LeaderStep::Nothing, "one key: Ctrl+K q");
         assert_eq!(map.leader_step(&['y', 'y']), LeaderStep::Run(Action::AiExplain));
         assert_eq!(map.leader_step(&['y', 'k']), LeaderStep::Run(Action::Memory));
         // The letters given up are free again: typing them searches.

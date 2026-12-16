@@ -198,6 +198,15 @@ impl App {
     /// (they go to the editor and the popup refilters).
     pub(in crate::app) fn handle_completion_key(&mut self, key: KeyEvent) -> bool {
         let Some(c) = &mut self.popups.completion else { return false };
+        // The history keys (Alt+↑↓) aren't the list's: the list, made for
+        // what was typed, goes.
+        if matches!(
+            self.keymap.action(key),
+            Some(crate::config::keys::Action::HistoryPrev | crate::config::keys::Action::HistoryNext)
+        ) {
+            self.popups.completion = None;
+            return false;
+        }
         if let Some(i) = list::step(c.selected, c.items.len(), key, Nav::COMPLETION) {
             c.selected = i;
             return true;
@@ -244,6 +253,22 @@ impl App {
         }
     }
 
+    /// While browsing the queries run: which one of how many, when it ran
+    /// and on which connection, in the editor's note.
+    fn say_history_shown(&mut self) {
+        let Some((i, total)) = self.history.shown() else { return };
+        let mut parts = vec![format!("{}/{total}", i + 1)];
+        if let Some(at) = self.history.time(i) {
+            let when = crate::app::windows::library::when_label(at, chrono::Local::now());
+            parts.push(t!("editor.history_ran", when = when));
+        }
+        if let Some(conn) = self.history.conn(i) {
+            parts.push(conn.to_string());
+        }
+        self.notes.editor_note = Some(parts.join(" · "));
+        self.notes.editor_note_is_error = false;
+    }
+
     pub(in crate::app) fn history_older(&mut self) {
         if let Some(text) = self.history.older(&self.tab.editor.text()) {
             let text = text.to_string();
@@ -252,6 +277,7 @@ impl App {
             self.focus = Focus::Editor;
             self.tab.error_marker = None;
             self.tab.syntax_hint = None;
+            self.say_history_shown();
         }
     }
 
@@ -263,6 +289,7 @@ impl App {
             self.focus = Focus::Editor;
             self.tab.error_marker = None;
             self.tab.syntax_hint = None;
+            self.say_history_shown();
         }
     }
 }

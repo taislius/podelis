@@ -45,9 +45,6 @@ impl App {
         if let Some(a) = action.filter(|a| a.is_tab_action() && a.scope().allows(self.focus == Focus::Editor)) {
             return self.run_action(a);
         }
-        if self.handle_tab_key(key) {
-            return;
-        }
         if self.popups.cell_view.is_some() {
             return self.handle_cell_view_key(key);
         }
@@ -383,24 +380,6 @@ impl App {
                 self.edited();
             }
             Focus::Results => {}
-        }
-    }
-
-    /// Tab and library keys, available from every pane. True if handled.
-    /// Alt+1…9 switch tabs (Ctrl+K 1…9 does too, and works where Alt
-    /// doesn't). True if handled.
-    pub(in crate::app) fn handle_tab_key(&mut self, key: KeyEvent) -> bool {
-        match key.code {
-            KeyCode::Char(c @ '1'..='9') if key.modifiers == KeyModifiers::ALT => {
-                self.switch_tab(c as usize - '1' as usize);
-                true
-            }
-            // The last tab, as in browsers' Alt+9 (past nine, too).
-            KeyCode::Char('0') if key.modifiers == KeyModifiers::ALT => {
-                self.switch_tab(self.tabs.len() - 1);
-                true
-            }
-            _ => false,
         }
     }
 

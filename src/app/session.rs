@@ -679,7 +679,7 @@ impl App {
         self.apply_health(id, now);
     }
 
-    /// Ctrl+D: disconnects this tab. The connection stays open while other
+    /// Ctrl+K d: disconnects this tab. The connection stays open while other
     /// tabs use it.
     pub(super) fn disconnect(&mut self) {
         self.invalidate_tasks();
@@ -706,7 +706,7 @@ impl App {
         self.manager.connection_message = Some(("Disconnected".to_string(), false));
     }
 
-    /// Ctrl+O: picks a connection, for this tab (Enter) or a new one (`t`).
+    /// Ctrl+K o: picks a connection, for this tab (Enter) or a new one (`t`).
     pub(super) fn open_connection(&mut self) {
         if self.tab.run.executing {
             return self.set_status(t!("session.wait").into(), true);

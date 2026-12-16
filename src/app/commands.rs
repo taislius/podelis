@@ -164,7 +164,6 @@ const EMPTY_KEYS: Keys = &[(KeyCode::Char('y'), Command::CopyMessage), (KeyCode:
 /// Over a grid of rows.
 const GRID_KEYS: Keys = &[
     (KeyCode::Enter, Command::FullValue),
-    (KeyCode::Char('v'), Command::FullValue),
     (KeyCode::Char('x'), Command::RecordView),
     (KeyCode::Char('X'), Command::Vertical),
     (KeyCode::Char('z'), Command::Action(Action::Zoom)),
@@ -178,7 +177,6 @@ const GRID_KEYS: Keys = &[
     (KeyCode::Char('C'), Command::CopyMenu),
     // Export only through its form: no key writes a file without asking.
     (KeyCode::Char('e'), Command::ExportMenu),
-    (KeyCode::Char('E'), Command::ExportMenu),
     (KeyCode::Char('o'), Command::OpenRows),
     (KeyCode::Char('|'), Command::PipeRows),
     (KeyCode::Char('M'), Command::LoadMore),
@@ -193,7 +191,6 @@ const GRID_KEYS: Keys = &[
 const MESSAGES_KEYS: Keys = &[
     (KeyCode::Enter, Command::WholeMessage),
     (KeyCode::Char('g'), Command::GoToError),
-    (KeyCode::Char('v'), Command::WholeMessage),
     (KeyCode::Char('y'), Command::CopyMessage),
     (KeyCode::Char('Y'), Command::CopyMessages),
     (KeyCode::Char('w'), Command::GoToStatement),
@@ -1114,10 +1111,9 @@ mod tests {
 
     #[test]
     fn a_key_means_one_thing_in_a_pane() {
-        for keys in [RESULTS_KEYS, GRID_KEYS, MESSAGES_KEYS, PLAN_KEYS, NAVIGATOR_KEYS] {
-            for (i, (code, _)) in keys.iter().enumerate() {
-                assert!(!keys[i + 1..].iter().any(|(other, _)| other == code), "{code:?} twice");
-            }
+        // And a command has one key there.
+        for keys in [RESULTS_KEYS, EMPTY_KEYS, GRID_KEYS, MESSAGES_KEYS, PLAN_KEYS, NAVIGATOR_KEYS] {
+            crate::app::key_table::tests::no_key_twice(keys);
         }
         for keys in [GRID_KEYS, MESSAGES_KEYS, PLAN_KEYS] {
             for (code, _) in keys {

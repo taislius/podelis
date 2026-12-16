@@ -15,13 +15,13 @@ fn tab(app: &App) -> WinTab {
 }
 
 #[test]
-fn f10_opens_the_window_on_the_focused_panes_tab() {
+fn ctrl_k_m_opens_the_window_on_the_focused_panes_tab() {
     let (mut app, _dir) = query_app();
     for (focus, want) in
         [(Focus::Editor, WinTab::Query), (Focus::Results, WinTab::Results), (Focus::Schema, WinTab::Schema)]
     {
         app.focus = focus;
-        app.handle_key(key(KeyCode::F(10)));
+        app.press_leader("m");
         assert!(app.popups.palette.as_ref().is_some_and(Palette::menu_shown), "{focus:?}");
         assert_eq!(tab(&app), want, "{focus:?}");
         assert!(app.popups.menu.is_none(), "no floating menu by a key");
@@ -34,7 +34,7 @@ fn f10_opens_the_window_on_the_focused_panes_tab() {
 fn the_query_tab() {
     let (mut app, _dir) = query_app();
     app.focus = Focus::Editor;
-    app.handle_key(key(KeyCode::F(10)));
+    app.press_leader("m");
     assert_snapshot!(render(&mut app, 100, 40));
 }
 
@@ -42,7 +42,7 @@ fn the_query_tab() {
 fn every_tab_at_80_by_24() {
     let (mut app, _dir) = query_app();
     app.focus = Focus::Editor;
-    app.handle_key(key(KeyCode::F(10)));
+    app.press_leader("m");
     let mut screens = Vec::new();
     for _ in WinTab::ALL {
         screens.push(format!("{:?}\n{}", tab(&app), render(&mut app, 80, 24)));
@@ -56,7 +56,7 @@ fn every_tab_at_80_by_24() {
 fn arrows_move_and_change_tabs_enter_runs() {
     let (mut app, _dir) = query_app();
     app.focus = Focus::Editor;
-    app.handle_key(key(KeyCode::F(10)));
+    app.press_leader("m");
     app.handle_key(key(KeyCode::Right));
     assert_eq!(tab(&app), WinTab::Edit);
     app.handle_key(key(KeyCode::Left));
@@ -74,7 +74,7 @@ fn arrows_move_and_change_tabs_enter_runs() {
     assert!(app.popups.palette.is_none());
     assert!(app.ran_lately(Command::Action(Action::Format)));
     // Next time it's over the groups, run lately.
-    app.handle_key(key(KeyCode::F(10)));
+    app.press_leader("m");
     let first = app.win_items(WinTab::Query).first().map(|i| i.entry);
     assert_eq!(first, Some(Entry::Item(Command::Action(Action::Format))));
 }
@@ -84,7 +84,7 @@ fn a_letter_in_the_window_is_its_ctrl_k_letter() {
     let (mut app, _dir) = query_app();
     app.focus = Focus::Results;
     app.notes.status.clear();
-    app.handle_key(key(KeyCode::F(10)));
+    app.press_leader("m");
     assert_eq!(tab(&app), WinTab::Results);
     // `n`: the navigator, as Ctrl+K n, not a results' key.
     let shown = app.panes.schema_visible;
@@ -97,7 +97,7 @@ fn a_letter_in_the_window_is_its_ctrl_k_letter() {
 fn a_group_opens_by_its_letter_or_arrow_and_shows_beside() {
     let (mut app, _dir) = query_app();
     app.focus = Focus::Editor;
-    app.handle_key(key(KeyCode::F(10)));
+    app.press_leader("m");
     let at = app.win_items(WinTab::Query).iter().position(|i| i.entry == Entry::Group('y')).unwrap();
     for _ in 0..=at {
         app.handle_key(key(KeyCode::Down));
@@ -116,7 +116,7 @@ fn a_group_opens_by_its_letter_or_arrow_and_shows_beside() {
 fn a_dimmed_item_says_why_and_stays() {
     let (mut app, _dir) = query_app();
     app.focus = Focus::Editor;
-    app.handle_key(key(KeyCode::F(10)));
+    app.press_leader("m");
     let items = app.win_items(WinTab::Query);
     let commit = items.iter().position(|i| i.entry == Entry::Item(Command::Action(Action::Commit))).unwrap();
     assert!(items[commit].dimmed, "no transaction open");
@@ -173,7 +173,7 @@ fn the_window_opens_in_one_place() {
     let mut tops = Vec::new();
     for focus in [Focus::Editor, Focus::Results, Focus::Schema] {
         app.focus = focus;
-        app.handle_key(key(KeyCode::F(10)));
+        app.press_leader("m");
         let screen = render(&mut app, 100, 40);
         let top = screen.lines().position(|l| l.contains("┌ CTRL+K")).expect("drawn");
         let left = screen.lines().nth(top).and_then(|l| l.find("┌ CTRL+K"));
@@ -215,7 +215,7 @@ fn ctrl_l_redraws_and_changes_nothing() {
     assert_eq!(app.tab.editor.text(), text);
     assert_eq!(app.notes.status, "kept");
     // Over a window too, which stays.
-    app.handle_key(key(KeyCode::F(10)));
+    app.press_leader("m");
     app.handle_key(ctrl_l);
     assert!(app.take_redraw() && app.popups.palette.is_some());
 }
@@ -253,7 +253,7 @@ fn left_click(app: &mut App, x: u16, y: u16) {
 fn the_mouse_picks_tabs_and_items() {
     let (mut app, _dir) = query_app();
     app.focus = Focus::Editor;
-    app.handle_key(key(KeyCode::F(10)));
+    app.press_leader("m");
     render(&mut app, 100, 40);
     let &(x, _, _) = app.hits.window.tabs.iter().find(|(_, _, t)| *t == WinTab::Connection).unwrap();
     let ty = app.hits.window.tabs_y;
@@ -273,7 +273,7 @@ fn the_mouse_picks_tabs_and_items() {
     left_click(&mut app, 0, 39);
     assert!(app.popups.palette.is_none());
     // An item runs: Zoom, on the View tab.
-    app.handle_key(key(KeyCode::F(10)));
+    app.press_leader("m");
     while tab(&app) != WinTab::View {
         app.handle_key(key(KeyCode::Tab));
     }
@@ -319,7 +319,7 @@ fn the_search_says_each_commands_tab() {
     let screen = render(&mut app, 100, 40);
     assert!(screen.contains("Results"), "{screen}");
     assert_eq!(app.command_place(Command::ExportMenu), Some((WinTab::Results, None)));
-    assert_eq!(app.command_place(Command::Action(Action::Ask)), Some((WinTab::Query, Some('y'))));
+    assert_eq!(app.command_place(Command::Action(Action::Ask)), Some((WinTab::Query, None)));
 }
 
 /// With every hint shown, the editor's own bar has the run keys: the
@@ -363,7 +363,7 @@ fn names_and_descriptions_are_whole() {
 
 fn names_and_descriptions_are_whole_in_this_language() {
     let (mut app, _dir) = query_app();
-    app.handle_key(key(KeyCode::F(10)));
+    app.press_leader("m");
     for _ in WinTab::ALL {
         let tab = tab(&app);
         if tab != WinTab::Keys {
@@ -543,7 +543,7 @@ fn the_wheel_moves_the_windows_selection() {
     use crossterm::event::{MouseEvent, MouseEventKind};
     let (mut app, _dir) = query_app();
     app.focus = Focus::Editor;
-    app.handle_key(key(KeyCode::F(10)));
+    app.press_leader("m");
     render(&mut app, 100, 40);
     let wheel = |kind| MouseEvent { kind, column: 50, row: 10, modifiers: KeyModifiers::NONE };
     // The first turn picks the first item, as ↓ does.
@@ -561,7 +561,7 @@ fn the_wheel_moves_the_windows_selection() {
 fn the_window_keeps_its_height_as_the_selection_moves() {
     let (mut app, _dir) = query_app();
     app.focus = Focus::Editor;
-    app.handle_key(key(KeyCode::F(10)));
+    app.press_leader("m");
     while tab(&app) != WinTab::Tabs {
         app.handle_key(key(KeyCode::Tab));
     }
@@ -610,7 +610,7 @@ fn enter_on_a_window_just_shown_searches_and_runs_nothing() {
     app.tab.editor.set_text("select 1");
     for open in [true, false] {
         if open {
-            app.handle_key(key(KeyCode::F(10)));
+            app.press_leader("m");
         } else {
             app.handle_key(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::CONTROL));
             app.show_palette_menu();
@@ -651,7 +651,7 @@ fn backspace_out_of_a_group_keeps_its_item_picked() {
 fn a_click_before_the_window_is_drawn_does_nothing() {
     let (mut app, _dir) = query_app();
     app.focus = Focus::Editor;
-    app.handle_key(key(KeyCode::F(10)));
+    app.press_leader("m");
     left_click(&mut app, 50, 20);
     assert!(app.popups.palette.is_some(), "not drawn yet: not outside it");
     render(&mut app, 100, 40);
@@ -674,7 +674,7 @@ fn a_click_before_the_window_is_drawn_does_nothing() {
 fn the_search_from_the_window_is_drawn_in_it() {
     let (mut app, _dir) = query_app();
     app.focus = Focus::Editor;
-    app.handle_key(key(KeyCode::F(10)));
+    app.press_leader("m");
     render(&mut app, 100, 40);
     let window = app.hits.window.rect;
     app.handle_key(key(KeyCode::Char('/')));

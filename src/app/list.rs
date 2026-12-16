@@ -74,7 +74,7 @@ mod tests {
     #[test]
     fn lists_stop_at_the_ends_and_menus_go_round() {
         assert_eq!(step(0, 3, key(KeyCode::Up), Nav::LIST), Some(0));
-        assert_eq!(step(2, 3, key(KeyCode::Char('j')), Nav::LIST), Some(2));
+        assert_eq!(step(2, 3, key(KeyCode::Down), Nav::LIST), Some(2));
         assert_eq!(step(2, 3, key(KeyCode::Down), Nav::MENU), Some(0));
         assert_eq!(step(0, 3, key(KeyCode::BackTab), Nav::MENU), Some(2));
         assert_eq!(step(1, 30, key(KeyCode::PageDown), Nav::SEARCHED), Some(11));

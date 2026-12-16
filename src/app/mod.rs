@@ -463,6 +463,16 @@ impl App {
     }
 
     /// Text the UI layer should copy to the system clipboard.
+    /// Ctrl+K, then `keys` one by one: a command's Ctrl+K letters.
+    #[cfg(test)]
+    pub fn press_leader(&mut self, keys: &str) {
+        use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+        self.handle_key(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::CONTROL));
+        for c in keys.chars() {
+            self.handle_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
+        }
+    }
+
     pub fn take_clipboard(&mut self) -> Option<String> {
         self.for_terminal.clipboard.take()
     }
@@ -732,30 +742,6 @@ impl App {
         }
     }
 
-    /// Whether keys are going into a text field (so `?` types a `?`).
-    pub fn typing(&self) -> bool {
-        match self.screen {
-            Screen::Projects => self.manager.project_prompt.is_some(),
-            Screen::Connections => false,
-            Screen::Connect => true,
-            Screen::Query => match self.top_overlay() {
-                // The export form's name, on its line.
-                Some(Overlay::ExportForm) => {
-                    self.popups.export_form.as_ref().is_some_and(|f| f.line == export_form::ExportLine::Name)
-                }
-                Some(overlay) => overlay.takes_text(),
-                None => {
-                    self.focus == Focus::Editor
-                        || self.manager.project_prompt.is_some()
-                        || self.editing.find.is_some()
-                        || self.cell_edit.is_some()
-                        || self.tab.grid.filter_editing
-                        || self.connection.schema.as_ref().is_some_and(|s| s.filter_editing)
-                }
-            },
-        }
-    }
-
     /// Quits, asking first if a transaction would be rolled back.
     fn request_quit(&mut self) {
         if !self.any_open_transaction() {
@@ -895,7 +881,7 @@ impl App {
         }
         if self.help.visible {
             match key.code {
-                KeyCode::Esc | KeyCode::Char('?') | KeyCode::F(1) => {
+                KeyCode::Esc | KeyCode::F(1) => {
                     self.help.visible = false;
                     self.help.scroll = 0;
                 }
@@ -913,16 +899,11 @@ impl App {
             self.help.visible = true;
             return;
         }
-        // `?` is every key, wherever it isn't a character being typed.
-        if key.code == KeyCode::Char('?') && !self.typing() && !self.popup_open() {
-            self.help.visible = true;
-            return;
-        }
         let ctrl_c = key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c');
-        // Ctrl+Q quits from anywhere (on the query screen Ctrl+C copies).
+        // Ctrl+Q quits from anywhere.
         let ctrl_q = key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('q');
         if let Some(confirm) = self.popups.confirm.take() {
-            self.answer_confirm(confirm, key, ctrl_c || ctrl_q);
+            self.answer_confirm(confirm, key, ctrl_q);
             // An export's question, or a sharing one, waiting behind it comes next.
             self.offer_export_question();
             return self.share_tick();
@@ -930,13 +911,9 @@ impl App {
         if ctrl_q {
             return self.request_quit();
         }
-        if ctrl_c {
-            // On the query screen Ctrl+C copies, and Ctrl+Q quits; elsewhere
-            // it quits, asking first if a transaction is open.
-            if matches!(self.screen, Screen::Query) {
-                return self.copy_focused();
-            }
-            return self.request_quit();
+        // Ctrl+C copies (on the query screen); Ctrl+Q is the one key that quits.
+        if ctrl_c && matches!(self.screen, Screen::Query) {
+            return self.copy_focused();
         }
 
         if key.modifiers == KeyModifiers::CONTROL
