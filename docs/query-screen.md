@@ -23,8 +23,8 @@ goes back to the tab). A tab opens with nothing picked:
 `Enter` then searches too, as `Ctrl+K Enter` always has, and never runs
 whatever comes first; the first `↓` or `↑` (or the mouse) picks an item,
 and then `Enter` runs it. On the Keys tab `↑` `↓` and `Enter` do nothing:
-the letters aren't a list. `F1` (or `?` outside the editor) shows every key; `Ctrl+K m`,
-`F10` and `Shift+F10` show the window at once, without the pause.
+the letters aren't a list. `F1` shows every key; `Ctrl+K m`
+shows the window at once, without the pause.
 
 **The window is the menu.** Each tab lists its commands in named groups,
 the ones run lately first; each shows its Ctrl+K letter on the left and
@@ -53,16 +53,16 @@ before groups: `Ctrl+K s s`, `Ctrl+K y y`.
 
 | `Ctrl+K`, then | Action |
 |---|---|
-| `x`, then `a` / `m` / `r` / `s` | Transaction mode: *auto-commit* (each statement is committed as it runs), *manual commit* (changes wait for `F8` COMMIT / `Shift+F8` ROLLBACK), *rollback-only* (statements run, then are always rolled back) or *sandbox* (see *The sandbox* below). The editor's footer shows only the current mode (plain when it's auto-commit, orange otherwise); a click on it, or on `^K x` after it, opens this list with what each mode does, to pick one. With a sandbox open, `Ctrl+K x` shows it |
-| `c` / `r` | Commit / roll back the open transaction (also `F8` / `Shift+F8`) |
-| `e` / `a` | Explain / explain analyze (also `F7` / `Shift+F7`) |
+| `x`, then `a` / `m` / `r` / `s` | Transaction mode: *auto-commit* (each statement is committed as it runs), *manual commit* (changes wait for `Ctrl+K c` COMMIT / `Ctrl+K r` ROLLBACK), *rollback-only* (statements run, then are always rolled back) or *sandbox* (see *The sandbox* below). The editor's footer shows only the current mode (plain when it's auto-commit, orange otherwise); a click on it, or on `^K x` after it, opens this list with what each mode does, to pick one. With a sandbox open, `Ctrl+K x` shows it |
+| `c` / `r` | Commit / roll back the open transaction |
+| `a` | Explain analyze (explain is `F7`) |
 | `f` / `-` | Format the selection, or everything / comment or uncomment lines |
 | `i` | Insert a snippet or saved query at the cursor |
 | `n` | Show/hide the navigator |
 | `z` | Zoom the focused pane to the whole screen; again or `Esc` returns (a zoom goes before a running query or watch mode: the next `Esc` stops that, as the status bar then says). Tab still moves between panes (also `z` in results/schema, or double-click a pane's title) |
 | `v` | Select the statement at the cursor (a right-click puts the cursor under the pointer: *Select the statement* in its menu) |
-| `b` | The statement at the cursor (or the selected lines) alone, in a taller pop-over over the editor, the results under it (also `Shift+F12`). It's the tab's own text, edited in place; moving out of the statement shows the next one, and `F5` runs the one in sight. It stays while another pane has the keys (an Explain's plan, the results under it); again, or `Esc` in the editor, shows the whole text |
-| `m` | The window at once, without the pause (`F10`, `Shift+F10`; a right-click opens the pane's menu at the pointer) |
+| `b` | The statement at the cursor (or the selected lines) alone, in a taller pop-over over the editor, the results under it. It's the tab's own text, edited in place; moving out of the statement shows the next one, and `F5` runs the one in sight. It stays while another pane has the keys (an Explain's plan, the results under it); again, or `Esc` in the editor, shows the whole text |
+| `m` | The window at once, without the pause (a right-click opens the pane's menu at the pointer) |
 | `l` / `t` | Search saved queries and history / rename the tab |
 | `g` | Every tab, with its connection and what runs there (see *Tabs and the query library*) |
 | `o` / `d` | Pick a connection: `Enter` makes it this tab's, `t` opens it in a new tab / disconnect this tab (asks first, and says so when that rolls back a transaction or cancels the query running here) |
@@ -77,7 +77,7 @@ before groups: `Ctrl+K s s`, `Ctrl+K y y`.
 | `y`, then `y` | AI explain: a model says in plain words what the statement at the cursor (or the selection) does, in a pop-over; nothing runs and the editor isn't touched |
 | `y`, then `k` | The project's memory: what models are told about your data. `a` adds a fact (`orders.status 3 = cancelled`), `c` confirms one a model suggested (orange), `d` forgets one |
 | `1`…`9` | Jump to a tab (the menu lists the open tabs by number; `/` then a tab's name finds it too) |
-| `?` | Every key |
+| `?` | The menu, now (every key is `F1`) |
 
 The menu shows when no letter follows `Ctrl+K` within half a second. Who
 knows the letters can turn that off (`leader_menu = false`, or *Ctrl+K
@@ -91,14 +91,14 @@ Keys that work directly:
 
 | Key | Action |
 |---|---|
-| `F5` / `Ctrl+Enter`¹ / `Alt+Enter` | Run the selection, or everything in the editor. Like `F6`, `F7`, undo, find and the history, it works while the editor has the keys, not in the navigator or the results (`Tab` goes back). In a tab whose connection couldn't be opened again when Podėlis started (the server was down, the VPN off), `F5`, `F6` and `F7` try it again first and go ahead once it's open (or click **F5 Run** right of the tabs; *Statement* and *Explain* are there too). The results pane switches to RESULT as it starts, with a result of its own (the one before stays: `,` in the results) |
+| `F5` | Run the selection, or everything in the editor. Like `F6`, `F7`, undo, find and the history, it works while the editor has the keys, not in the navigator or the results (`Tab` goes back). In a tab whose connection couldn't be opened again when Podėlis started (the server was down, the VPN off), `F5`, `F6` and `F7` try it again first and go ahead once it's open (or click **F5 Run** right of the tabs; *Statement* and *Explain* are there too). The results pane switches to RESULT as it starts, with a result of its own (the one before stays: `,` in the results) |
 | `F6` | Run the selection, or the statement under the cursor. With several statements in the editor, its footer says which one that is (`stmt 2/3`) |
 | `F7` | Show the plan for the selection / statement under the cursor (not executed), switching to QUERY PLAN as it starts. Pressed while a query runs, PostgreSQL and MySQL make it at once on a connection of their own; where that would see something else (SQLite, an open transaction, after `USE` or `SET`, `:parameters`) it follows when the query finishes, and if that fails its error stays in view instead (`Esc` stops both). MySQL and MariaDB show the classic `EXPLAIN` table, as a grid (`possible_keys`, `key_len`…), its notes above and each note's number on its row in the `◀` column |
-| `Shift+F7` | `EXPLAIN ANALYZE`: runs the statement and shows actual times and rows (writes ask first and are rolled back). MySQL needs 8.0.18+, and runs only reads and UPDATE/DELETE of several tables this way (for the rest it shows the plan, `F7`'s); MariaDB runs `ANALYZE` |
-| `F8` / `Shift+F8` | Commit / roll back the open transaction |
+| `Ctrl+K a` | `EXPLAIN ANALYZE`: runs the statement and shows actual times and rows (writes ask first and are rolled back). MySQL needs 8.0.18+, and runs only reads and UPDATE/DELETE of several tables this way (for the rest it shows the plan, `F7`'s); MariaDB runs `ANALYZE` |
+| `Ctrl+K c` / `Ctrl+K r` | Commit / roll back the open transaction |
 | One at a time | A connection's session runs one query at a time (its transaction, `SET` and temporary tables are that session's). Running another while one runs, in this tab or another on the same connection, says so, which tab runs it, and how to stop it |
-| `Esc` | Cancel the running query, in its own tab (on the connection it runs on). In another tab `Esc` doesn't stop it: it says which tab, on which connection, is running it (`Tab “Query 1” on prod is running a query: Alt+1 goes to it`). The results pane's title counts how long it has run (`running… 12 s`). When the server can't be reached to be told (a VPN or network that dropped), it says so in orange, the status bar shows *connection lost*, and `Esc` again stops waiting: the next run opens a new session (a read runs on it; anything else isn't run and says so, since a transaction that was open is gone — run it again). A cancel the server refuses (a missing privilege) is only said |
-| `Ctrl+P` / `Ctrl+N` | Previous / next query from history |
+| `Esc` | Cancel the running query, in its own tab (on the connection it runs on). In another tab `Esc` doesn't stop it: it says which tab, on which connection, is running it (`Tab “Query 1” on prod is running a query: Ctrl+K 1 goes to it`). The results pane's title counts how long it has run (`running… 12 s`). When the server can't be reached to be told (a VPN or network that dropped), it says so in orange, the status bar shows *connection lost*, and `Esc` again stops waiting: the next run opens a new session (a read runs on it; anything else isn't run and says so, since a transaction that was open is gone — run it again). A cancel the server refuses (a missing privilege) is only said |
+| `Alt+↑` / `Alt+↓` (`⌥↑` / `⌥↓` on macOS) | Back / forward through the queries run (the first step back after a run skips the one just run). Beside the editor: which one of how many, when it ran and on which connection (`3/12 · ran 14:32 · prod`); the library (`Ctrl+K l`) opened then is on its History, the one shown selected |
 | `Tab` / `Shift+Tab` | Cycle focus: editor → results → schema (`Tab` right after a word completes it instead, when something would; `Esc` then `Tab` still moves on) |
 | `Ctrl+↑` / `Ctrl+↓` | Move the border between the editor and the results up / down |
 | `Ctrl+←` / `Ctrl+→` | Move the navigator's border left / right (from the navigator or the results; in the editor they move by word) |
@@ -106,10 +106,10 @@ Keys that work directly:
 | `Ctrl+C` / `Ctrl+V` in a one-line prompt | Renaming a tab, saving to the library, the palette's search, the pipe, asking: `Ctrl+C` copies what's typed, `Ctrl+V` pastes from the system clipboard (the terminal's own paste works too) |
 | `F1` | Every key |
 
-The function keys from earlier versions still work: `F2` navigator, `F3`
-library, `F4` rename tab, `F9` format,
-`F10` / `Shift+F10` menu, `F12` zoom, and `Ctrl+O`,
-`Ctrl+D`, `Ctrl+E`.
+Each command has one key. The keys of earlier versions for the same
+commands (`F2`, `F3`, `F4`, `F8`, `F9`, `F10`, `F12`, `Ctrl+O`, `Ctrl+D`,
+`Ctrl+E`, `Ctrl+Enter`, `Alt+Enter`, `Alt+1…9`, `Alt+R`) are gone; one can
+be set back in `config.toml`'s `[keys]` (see [Configuration](configuration.md)).
 
 ## Tabs and the query library
 
@@ -118,7 +118,7 @@ From any pane:
 | Key | Action |
 |---|---|
 | `Ctrl+T` / `Ctrl+W` | New tab on the same connection / close the tab, and its text with it (asks if it has unsaved changes); also a middle click on the tab, or *Close the tab* in the editor's menu. The last tab is emptied instead |
-| `Ctrl+K [` / `Ctrl+K ]` (or `Ctrl+PgUp` / `Ctrl+PgDn`, where the terminal doesn't keep them for its own tabs), `Ctrl+K 1…9` or `Alt+1…9`, `Ctrl+K 0` or `Alt+0` the last | Previous / next tab, or jump to one; past nine tabs, `Ctrl+K g` lists them all to search |
+| `Ctrl+K [` / `Ctrl+K ]`, `Ctrl+K 1…9`, `Ctrl+K 0` the last | Previous / next tab, or jump to one; past nine tabs, `Ctrl+K g` lists them all to search |
 | `Ctrl+S` | Save the tab to the library; the first time asks for `group/name` (e.g. `reports/churn by month`), later saves update it |
 | `Ctrl+K t` | Rename the tab and its saved query; a different `group/` moves it |
 | `Ctrl+K S` | Save the statement to the library: only the statement at the cursor (or the selection), under a `group/name` asked for, as a query of its own; the tab stays as it is (also in the editor's menu) |
@@ -162,9 +162,7 @@ for the next run. History keeps the placeholders, not the values, and leaves
 out statements that set a password (`CREATE`/`ALTER USER` or `ROLE … PASSWORD`,
 `IDENTIFIED BY`, `SET PASSWORD`), as the `mysql` client does.
 
-¹ `Ctrl+Enter` needs a terminal that supports the kitty keyboard protocol
-(kitty, WezTerm, Ghostty, foot, iTerm2 with CSI u enabled). Elsewhere it
-arrives as a plain `Enter`; use `F5` or `Alt+Enter`.
+
 
 ## Editor
 
@@ -184,8 +182,8 @@ When focused:
 | `Esc`, then `Tab` | Next pane, even right after a word (where plain Tab completes it) |
 | `Space` `Space` | The `Ctrl+K` menu, when `leader_double_space = true`: two quick Spaces, and the first is taken back |
 | `Ctrl+F` | Find and replace: `Enter`/`↓` next, `↑` previous, `Tab` to the replacement, `Enter` replaces, `Ctrl+A` replaces all |
-| `Ctrl+K -` · `Alt+/` | Comment / uncomment the selected lines (`gcc` in vim; `Ctrl+/` too where the terminal sends it, which few do: most send `Ctrl+7`, some a plain `/`) |
-| `Ctrl+K i` / `Ctrl+E` | Insert a snippet or saved query at the cursor (the library window, starting at the `snippets` group) |
+| `Ctrl+K -` | Comment / uncomment the selected lines (`gcc` in vim) |
+| `Ctrl+K i` | Insert a snippet or saved query at the cursor (the library window, starting at the `snippets` group) |
 | `Ctrl+K m` / right-click | Menu of what you can do in the editor: copy, cut and paste first (right-clicking the selection keeps it) |
 | `Ctrl+K f` | Format the selection, or the statement at the cursor. Strings, quoted names and block comments stay exactly as written; if formatting would change anything but spacing, it's refused |
 | `↑`/`↓`, `Tab`/`Enter`, `Esc` | In the completion list: choose, accept, close |
@@ -220,7 +218,7 @@ When focused:
 |---|---|
 | `↑`/`↓`/`PageUp`/`PageDown`/`Home`/`End` | Move between rows |
 | `←`/`→`, `0` / `$` | Move between columns, or to the first / last (scrolls sideways; `Shift`+wheel or a sideways wheel too). The footer shows which columns are on screen (`◀ cols 4–9 of 30 ▶`) |
-| `Enter` / `v` | Show the full value of the cell (JSON pretty-printed) |
+| `Enter` | Show the full value of the cell (JSON pretty-printed) |
 | `x` | Show the row vertically, one `column  value` line each. `↑`/`↓` scroll it and then go on to the previous / next row; `←`/`→` go straight to the previous / next row |
 | `X` | All rows one column per line, like the mysql client's `\G` (`*** 1. row ***`, then `name: value`), or back to the table. `↑`/`↓` go field by field into the next row, `PageUp`/`PageDown` a row at a time. Ending a statement with `\G` instead of `;` (`select * from users\G`) shows its result this way; the next run without it goes back to the table |
 | `f` | Follow the foreign key in the selected cell: the row it points to, in a pop-over (one column per line), without leaving the result. It works from a join too, when the column is a foreign key in one of its tables. In the pop-over, `e` opens the lookup in a tab of its own and runs it, `y` copies the row |
@@ -235,7 +233,7 @@ When focused:
 | `C` | Copy the marked rows (or all rows shown): a menu of the formats, CSV, TSV, JSON, a Markdown table, an ASCII table (`+--+`), `INSERT` statements. Markdown is selected: `C` again or `Enter` copies it |
 | Right-click | Menu of what you can do here, in groups, each with its key; what doesn't apply is dimmed, and says why when chosen (`Ctrl+K` has it all, on this pane's tab) |
 | `y` / `Y` or `Ctrl+C` | Copy the selected cell / row (tab-separated); `Y` and `Ctrl+C` copy the marked rows, a line each, when rows are marked |
-| `e` | Export (also `E`, and `export ▾` above the results): a form with where the rows go (a file or the clipboard), the format and, to a file, the rows shown or every row, and the file's name: the whole path of a new one with its time, to edit (it follows the format until you change it; without a folder it goes where exports go, without an extension it gets the format's; a file that's there already isn't written over). It offers only what can be done, and starts from the last choice, so the same again is `e`, `Enter`. `←`/`→` or a click changes a line, `↑`/`↓` moves, `Enter` runs it |
+| `e` | Export (also `export ▾` above the results): a form with where the rows go (a file or the clipboard), the format and, to a file, the rows shown or every row, and the file's name: the whole path of a new one with its time, to edit (it follows the format until you change it; without a folder it goes where exports go, without an extension it gets the format's; a file that's there already isn't written over). It offers only what can be done, and starts from the last choice, so the same again is `e`, `Enter`. `←`/`→` or a click changes a line, `↑`/`↓` moves, `Enter` runs it |
 | (formats) | Every format goes through the form (`e`): CSV, JSON, SQL `INSERT` statements, an ASCII table (`+--+` borders, `.txt`; long values cut at 120 columns) and Parquet, to `podelis-export-<timestamp>.<ext>` (in the current directory, or `export_dir`) unless you name it; no key writes a file without the form. For every row of a big result, not just those loaded or a filter's, pick "every row" there or use `Ctrl+K /`: it writes the rest straight to the file as it arrives, without loading it into the grid; `Esc` stops it |
 | Big exports | No export of *every row* leaves less than `export_min_free_gb` free on its disk (5 GB): one that would doesn't start, and one that gets there stops and removes its file; it's checked about every 32 MB written (rows come in pages of about that size). The rows shown only have to fit, as does every row of a result that's all loaded. While an export of every row reads, no query runs on its connection's session (it runs one at a time); Esc cancels a query running here first, then stops the export. Gigabytes here are 1024³ bytes, as sizes are shown. *Every row* first asks if the plan says it would reach `export_ask_gb` (1 GB; from the rows the plan expects, on a server, and the size of those loaded, so it's rough), and asks again at each multiple of it as it's written, and nothing reads the rows meanwhile: PostgreSQL waits, but MySQL drops the query after `net_write_timeout` (a minute by default), and a proxy may too. What's written is then kept as `podelis-export-….partial.csv`, as is what's written when anything else ends an export after a question was answered, with what ended it said. The question waits until it's answered, and comes back if another one was open; Ctrl+Q still quits. `export_max_gb` stops a file at a size without asking (off by default). The progress says the size and what's free. Where free space can't be read (not allowed there, or a mount that doesn't say) it says so and goes on without that check, and a full disk stops the export with the write's own error, removing its file. A file named `.parquet.rows` beside a Parquet export is its scratch file, counted too |
 | `M` | Load 10× more rows (streamed results fetch the next pages; scripts are re-run with a bigger limit, read-only ones only); the first of the new rows is selected, so they're in sight (sorted or filtered, the first place one of them is). Pressed while a page is still coming, its rows follow that page |
@@ -403,7 +401,7 @@ results pane's, with messages or nothing run yet, offers its tabs, copying
 the messages or the plan, and zoom. The panes' commands are in the palette
 too (`Ctrl+K /`), with the key and where it works, in longer words where a pane's menu
 can say less; choosing one there goes to that pane, so a filter takes what you
-type next. Over a menu or the keys (`?`), the wheel moves too.
+type next. Over a menu or the keys (`F1`), the wheel moves too.
 
 **The commands run.** A click, a menu item or the palette does what the
 key does, and the footer says no more than after the key. The commands run
@@ -422,7 +420,7 @@ the usual checks: production connections ask first, read-only ones refuse.
 connections, or `UPDATE`/`DELETE` without `WHERE`, `DROP`…), press `t`
 instead of `y`: it runs after a `BEGIN`, then shows how many rows changed —
 `c` commits, `r` rolls back, `Esc` leaves the transaction open so you can
-check the changes with SELECTs first (`F8` commits, `Shift+F8` rolls back).
+check the changes with SELECTs first (`Ctrl+K c` commits, `Ctrl+K r` rolls back).
 
 **Watch mode.** Ctrl+K, then "Watch", runs the last query again every 2,
 5, 10, 30 or 60 seconds, like `watch`: for a queue draining, replication
@@ -459,7 +457,7 @@ MySQL's InnoDB row lock waits, and on MySQL 8 its metadata locks, as an
 `ALTER TABLE` waiting for a transaction that read the table), refreshing
 every 2 s: `Enter` shows a
 session's full query, `c` cancels its query, `x` ends the session (both ask
-first; read-only connections refuse). **Check the connection** (`Alt+R`, or `Ctrl+K s c`) checks it now and reconnects a lost one. **Server load** (`Ctrl+K s l`)
+first; read-only connections refuse). **Check the connection** (`Alt+R`) checks it now and reconnects a lost one. **Server load** (`Ctrl+K s l`)
 reads the server's own statistics: on PostgreSQL connections in use of the
 most, running queries, sessions waiting on locks or idle in a transaction,
 the longest running query, the cache hit ratio, commits and rollbacks,
@@ -520,7 +518,7 @@ When focused:
 
 | Key | Action |
 |---|---|
-| `↑`/`↓`, `PageUp`/`PageDown`, `Home`/`End` (`g`/`G`) | Move by a row, a page, or to the first / last |
+| `↑`/`↓`, `PageUp`/`PageDown`, `Home`/`End` | Move by a row, a page, or to the first / last |
 | `/` | Filter tables, views and functions by name (or click the filter line): the name itself first, then names starting with it, then those with a word starting with it (after `_`, `.`, `-`), then the rest, each by name. While typing, `↑`/`↓` pick among what's left and `Enter` opens the one picked (the filter stays), `Tab` stops typing with the filter and the one picked kept (so `d`, `s`, `a`, `f` act on it); a paste goes into it; `Esc`, or a click on its `×`, clears it, the one picked staying picked |
 | `o` | Order the tables by name, by rows, or by size on disk (indexes included; the size then shows instead of the rows). Both are the server's estimates; SQLite has no sizes, and rows once `ANALYZE` has counted them |
 | `Enter` / `→` | Expand a table: its columns (with `→ table.column` for foreign keys) and indexes, scrolled into view; on a function, show its definition |
@@ -528,7 +526,7 @@ When focused:
 | `d` | Show the definition (on a column or index too, its table's): `CREATE VIEW`, the function source, or a table's overview: its columns, keys, foreign keys with their ON DELETE / ON UPDATE (listed on their own too), checks and indexes (SQLite: its stored `CREATE TABLE`, its foreign keys listed after it in comments). In it, `c` shows a PostgreSQL or MySQL table as the server writes it (MySQL's `SHOW CREATE TABLE`; PostgreSQL's from its own functions, with its indexes, triggers, policies and comments after it), and `c` again goes back; `←`/`→` show the previous / next table's (the navigator's selection follows), `y` copies what's shown |
 | `s` | Add `SELECT * FROM <table> LIMIT 100;` at the end of the editor and run it (only it, as `F6` would). A last statement left without its `;` gets one first (before a comment after it), so the two stay apart. The keys stay in the navigator, for the next table |
 | `a` | Update the table's statistics for the planner, the same way: `ANALYZE` (PostgreSQL, SQLite), `ANALYZE TABLE` (MySQL); not on DuckDB, which keeps them itself |
-| `f` | Related tables: what the table points to and what points to it through foreign keys, two steps each way |
+| `f` | Related tables: the table's own foreign keys, what it points to and what points to it, each as the join it makes, `invoice.customer_id → customer.id`, the arrows lined up. A neighbour's links are its own: `f` on it |
 | `y` / `Ctrl+C` | Copy the selection's name as SQL writes it: a table with its schema (`public.orders`), a column, an index or a function |
 | `r` | Refresh (also happens automatically after DDL, `USE` and `SET`) |
 | `.` | Show or hide system tables (`pg_catalog` and `information_schema`; MySQL's `information_schema`, `performance_schema`, `mysql` and `sys`; SQLite's `sqlite_schema` and `sqlite_*`) in a SYSTEM section |

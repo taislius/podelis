@@ -7,14 +7,13 @@ project's **connections**, and the selected connection's **settings**.
 `Ctrl+K p` or clicking the project's name in the top bar shows it
 with the projects focused; `Ctrl+K o` with the connections focused.
 `Tab` / `Shift+Tab` move to the next / previous pane, round all three
-(out of the settings, unsaved changes are dropped). `←`/`→` move between the
-lists too, and `Esc` goes back to your tabs as you left them. A tab opened to pick a connection (`Ctrl+K o`
+(out of the settings, unsaved changes are dropped), and `Esc` goes back to your tabs as you left them. A tab opened to pick a connection (`Ctrl+K o`
 on a connected tab), or one you disconnected, is dropped on the way back
 if it's still empty and unconnected. A `●` marks the open project and the
 connections open in tabs. On a narrow terminal the focused pane and the
 next one show. Clicking a row selects it; clicking it again (or a double
 click) opens it, and clicking a field in the settings focuses it.
-Quitting from here (`Ctrl+Q`, `Ctrl+C`; not a plain `q`, which could be pressed by accident) asks first if a transaction is open.
+Quitting from here (`Ctrl+Q`; not a plain `q`, which could be pressed by accident) asks first if a transaction is open.
 
 ## Projects
 
@@ -22,7 +21,7 @@ Quitting from here (`Ctrl+Q`, `Ctrl+C`; not a plain `q`, which could be pressed 
 |---|---|
 | `↑`/`↓` | Move selection (the open project, or the last one you opened, is preselected) |
 | `Enter` | Open the project (its tabs come back and reconnect, as you left them), or create a new one. Switching saves this project's tabs and closes its connections (asks if a transaction is open). On the open project, `Enter` goes to its connections |
-| `→` / `Tab` | The project's connections, opening it first if it isn't the open one (its tabs come back behind them) |
+| `Tab` | The project's connections, opening it first if it isn't the open one (its tabs come back behind them) |
 | `n` | New project |
 | `r` | Rename project |
 | `d` | Delete project, with all its connections, their saved passwords, its history and its memory for AI models (asks for confirmation; not the open one) |
@@ -39,19 +38,19 @@ project allows more (`share_schema = "all"`): see [AI models](ai.md).
 
 ## Connections
 
-Another project selected shows its connections, to look at; `→` opens it.
+Another project selected shows its connections, to look at; `Tab` opens it.
 
 | Key | Action |
 |---|---|
 | `↑`/`↓` | Move selection; the settings pane shows the selected connection |
 | `Enter` | Connect this tab to it (one already open in another tab is joined), or add a new connection |
 | `t` | Connect in a new tab |
-| `e` / `→` | Edit the connection's settings in the settings pane (your tab keeps its connection) |
+| `Tab` | Edit the connection's settings in the settings pane (your tab keeps its connection) |
 | `n` | New connection |
 | `d` | Delete selected connection (asks for confirmation) |
 | `m` | Move selected connection (and its saved password) to another project |
 | `c` | Find running PostgreSQL and MySQL containers (Docker or Podman): `↵` fills in a new connection from one, with its published port, user and database, and a password command that reads the password from the container (`docker exec … printenv POSTGRES_PASSWORD`) rather than a copy |
-| `←` | Back to the projects |
+| `Shift+Tab` | Back to the projects |
 | `Esc` | Back to the project's tabs (connected or not) |
 | `Ctrl+Q` | Quit (asks if a transaction is open) |
 

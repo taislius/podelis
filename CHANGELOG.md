@@ -15,6 +15,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Stepping through the queries run (Alt+↑ / Alt+↓) says which one of how many, when it ran and on which connection; F3 then opens the library's History on it.
 - The library copies: `Ctrl+C` copies the selected query's SQL, or the part of its preview (under the list) picked with a mouse drag.
 - History keeps which connection ran each query: the library's History tab has Connection and When columns (`—` for runs from before), its title names the project, the search finds by it, and `Enter` opens the query in a tab on that connection while it's open (an empty tab it was opened from gives way). One that isn't open: the query opens on the current connection, and the status says so. In a narrow window the columns narrow, then go, so the query keeps its room. Older history files read as before; older versions read the new ones.
 - `Ctrl+L` draws the whole screen again, on every screen: after the terminal cleared it (Cmd+K on a Mac is the terminal's *Clear*, not Ctrl+K) or something wrote over it.
@@ -29,7 +30,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The running-queries window shows who a MySQL session waits for, as it did on PostgreSQL: a row another transaction changed (InnoDB's lock waits) and, on MySQL 8, a table an `ALTER TABLE` waits to have to itself.
 - The server's load (`Ctrl+K s l`) lists the statements that took longest over all their runs, with how many runs, the time each took on average and the rows: from `pg_stat_statements` where it's installed, and MySQL's statement digests (`performance_schema`, on by default, though not on MariaDB). Where they aren't kept, it says why.
 - PostgreSQL: aggregates and range types are listed in the navigator with the functions and types, `d` showing each as a `CREATE AGGREGATE` or `CREATE TYPE … AS RANGE`. A test now checks every kind of object the server's catalog has, so one a new version adds fails it until the navigator knows it.
-- `Alt+R` (or `Ctrl+K s c`) checks the connection now and reconnects a lost one, from any pane; the results' menu lists it too.
+- `Alt+R` checks the connection now and reconnects a lost one, from any pane; the results' menu lists it too.
 - Another database on the same server for a tab: `D` in the navigator, a click on its database line, or `Ctrl+K` "Databases…" lists the server's databases to search; the one picked opens as the tab's connection with that database (a reconnect keeps it; other tabs stay on theirs). A connection with no database set is no longer stuck with the server's default.
 - A lost connection shows `×` in the status bar.
 - Each database's ontology: its tables, views, columns and keys, with what the project's memory says of them, as one graph. `Ctrl+K y k` on a saved connection shows it by table, column and term, with a model's suggestions and stale facts apart; `a` on a line adds a fact about it.
@@ -44,6 +45,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- The navigator's related tables (`f`) say each foreign key as the join it makes, `Invoice.CustomerId → Customer.CustomerId`, the arrows lined up, only the table's own (no longer a second step through its neighbours), with headings in the interface's language; the table's name isn't repeated under the title. Agents still get the plain list.
+- **One key per command.** Running stays on `F5` / `F6` / `F7`, most of the rest are Ctrl+K letters, which every terminal sends (F-keys need `fn` on a Mac). Gone: `Ctrl+Enter` / `Alt+Enter` (run: `F5`), `Ctrl+K e` (explain: `F7`), `F2` (`Ctrl+K n`), `F3` (`Ctrl+K l`), `F4` (`Ctrl+K t`), `F8` / `Shift+F8` (`Ctrl+K c` / `Ctrl+K r`), `F9` (`Ctrl+K f`), `F10` / `Shift+F10` (`Ctrl+K m`), `F12` / `Shift+F12` (`Ctrl+K z` / `Ctrl+K b`), `Shift+F7` (`Ctrl+K a`), `Ctrl+O` (`Ctrl+K o`), `Ctrl+D` (`Ctrl+K d`), `Ctrl+E` (`Ctrl+K i`), `Ctrl+PageUp` / `Ctrl+PageDown` (`Ctrl+K [` / `]`), `Alt+1…9` / `Alt+0` (`Ctrl+K 1…9` / `0`), `Alt+/` and `Ctrl+/` (`Ctrl+K -`), `Ctrl+K y q` (`Ctrl+K q`). In the results `v` (`Enter` shows a value or a message) and `E` (`e` exports); in the tab list `Ctrl+W` (`Ctrl+D` closes the one selected); a value, the activity, agents and memory windows close with `Esc` only; on the projects and connections screens `Tab` / `Shift+Tab` move between the panes (not `←` `→` `h` `l`, nor `e` to edit). Lists and windows move with the arrows, `PgUp`/`PgDn` and `Home`/`End` only (not `j` `k` `h` `l` `g` `G`); every key is `F1` (not `?`, nor `Ctrl+K ?`, which shows Ctrl+K's menu); `Ctrl+Q` quits (`Ctrl+C` no longer does on the projects and connections screens). Checking the connection stays `Alt+R`. A key can be set back in `config.toml`'s `[keys]`.
+- On macOS keys with Alt are shown with ⌥, as the keyboard names it (`⌥ R`, `⌥ ↑↓`), a space after ⌥ to read it apart from the key: in the footer, the keys list, menus, Ctrl+K's window and messages.
+- Back and forward through the queries run is `Alt+↑` / `Alt+↓` (`⌥↑` / `⌥↓` on macOS), instead of `Ctrl+P` / `Ctrl+N`; the editor's footer says `Alt+↑↓  query history` (it said `^P  history`). A `history_prev` / `history_next` in `[keys]` still sets them.
 - A click, a menu item or the palette no longer adds “<key> …, next time” to the footer: doing something with the mouse ends the same as with its key (clicking the plan's tab said `3  Show the plan, next time`).
 - The library (`Ctrl+K l`, `F3`) has two tabs, Saved and History, instead of saved queries and past runs in one list: it opens on Saved (on History while nothing's saved), `[` / `]` (as in the results) or a click switches with the search kept, and each tab says how many it finds. History's keys line drops rename and delete, which only saved queries have.
 - `/` in Ctrl+K's window filters in the window, under its tabs and in the same place, instead of opening a list of its own; `Esc` goes back to the tab.
@@ -105,6 +110,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- A step back right after a run went to the query just run (already in the editor), so the first press seemed to do nothing; it now goes to the one before.
 - The library renames with `Ctrl+R` instead of `F4`, which a Mac's system can take (Launchpad, Spotlight); on a history row, which can't be renamed, it says to open and save it instead of doing nothing.
 - The text view (`Enter` on a value, a message…) offers `↑↓` to scroll only when there's more than it shows: on a value that fits, the arrows did nothing.
 - The results filter is a field to type in, at least 30 characters wide (as much as the tabs leave), not just the letters typed so far; longer text scrolls with its cursor.

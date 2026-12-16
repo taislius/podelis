@@ -126,7 +126,7 @@ OS and the server version when something is off.
   reasonable.
 - [ ] Run another query while rows are still streaming: the stream is
   cancelled on the server (check with the activity monitor, `Ctrl+K s s`).
-- [ ] Sort (`s`), filter (`/`), export (`e` or `E` opens the form; `J`, `i` do nothing), and pipe through
+- [ ] Sort (`s`), filter (`/`), export (`e` opens the form; `J`, `i` do nothing), and pipe through
   `sort | uniq -c` (`|`) on a large result.
 - [ ] Open the rows (`o`) as each format, on macOS and on Linux: CSV in a
   spreadsheet, JSON and SQL in an editor, each in its own window while
@@ -144,7 +144,7 @@ OS and the server version when something is off.
 - [ ] A wide table (many columns): sideways scrolling, and the record view
   (`x`).
 - [ ] Over a slow link (a public server): the UI stays responsive while a
-  query runs, and `Esc` cancels it. Zoomed (`Ctrl+K z`, or `Shift+F12` on
+  query runs, and `Esc` cancels it. Zoomed (`Ctrl+K z` on
   the statement), the first `Esc` leaves the zoom and the status bar says
   the query still runs; the second cancels it.
 - [ ] A dropped link (turn the VPN off, or `docker pause` the server's
@@ -221,12 +221,12 @@ OS and the server version when something is off.
 - [ ] F7 on `select * from events where user_id = 5`: the findings at the
   top point (`◀ 1`) at the sequential scan. After
   `create index on events (user_id)`, F7 again: the scan finding is gone.
-- [ ] Shift+F7 (EXPLAIN ANALYZE) on a join of big tables: the slowest step
+- [ ] Ctrl+K a (EXPLAIN ANALYZE) on a join of big tables: the slowest step
   with its share of the time. After a big `insert` without `ANALYZE`, a row
   estimate far off the actual count.
 - [ ] A sort bigger than `work_mem` (`set work_mem = '64kB'`, then sort a
   big table): "Sort spilled to disk".
-- [ ] MySQL: F7 and Shift+F7 on a full table scan of a big table.
+- [ ] MySQL: F7 and Ctrl+K a on a full table scan of a big table.
 - [ ] SQLite: F7 on a join without an index on the inner table: "Full scan
   of … for every row of the outer loop".
 - [ ] A long plan: click a line, drag past the bottom (it scrolls, and stops
@@ -236,9 +236,9 @@ OS and the server version when something is off.
 ### Writes and safety
 
 - [ ] On a production connection, an `update` asks first; `t` runs it in a
-  transaction to review, then F8 commits or Shift+F8 rolls back.
+  transaction to review, then Ctrl+K c commits or Ctrl+K r rolls back.
 - [ ] A read-only connection refuses writes, and the server enforces it too.
-- [ ] Transaction modes (`Ctrl+K x`): manual commit holds writes until F8;
+- [ ] Transaction modes (`Ctrl+K x`): manual commit holds writes until Ctrl+K c;
   rollback-only shows how many rows changed and rolls them back.
 - [ ] Quitting or disconnecting with a transaction open asks first.
   Disconnecting (`Ctrl+K d`) always asks, in orange when it would roll back
@@ -266,7 +266,7 @@ OS and the server version when something is off.
 Use two databases with the same tables, e.g. `pgbench -i -s 10 a` and
 `pgbench -i -s 20 b`, then change one: add a column, an index and a table.
 
-- [ ] Open both in tabs (`Ctrl+O`), then Ctrl+K, `/` and type "compare":
+- [ ] Open both in tabs (`Ctrl+K o`), then Ctrl+K, `/` and type "compare":
   "Compare the schema with …" lists what's only on one side and what
   differs, with the SQL to align the other side. `y` copies it; `e` opens
   it in a tab on the other connection, where running it makes the schemas
@@ -315,7 +315,7 @@ Use two databases with the same tables, e.g. `pgbench -i -s 10 a` and
   on a column that isn't one, the message lists those that are.
 - [ ] A script of several statements: `Ctrl+K v` (and right-click →
   *Select the statement*) selects the one under the cursor or pointer;
-  `Shift+F12` shows it alone, `F5` there runs only it, moving out of it
+  `Ctrl+K b` shows it alone, `F5` there runs only it, moving out of it
   shows the next, `Esc` returns. Run the script: the line above each result
   set shows the statement that made it, and a click there selects only
   that statement. Drag a selection up past the editor's top edge: it
@@ -423,14 +423,14 @@ With a real key (a few cents) and, if you have it, Ollama:
   unconnected, and `F5` there doesn't reconnect by itself. With a
   transaction open the question says it's rolled back; with a query
   running it says to stop it first.
-- [ ] Renaming a tab (`F4` or `Ctrl+K t`): `Ctrl+C` copies the name,
+- [ ] Renaming a tab (`Ctrl+K t`): `Ctrl+C` copies the name,
   `Ctrl+U` then `Ctrl+V` (and the terminal's own paste) puts text in.
 
 - [ ] A dozen tabs with long names: the active one shows its whole name (up
   to 40 characters), the others shortened; `‹N` and `›N` say how many
   don't fit (a click on one lists every tab, to search by name and pick
   from, as `Ctrl+K g` does), and the active tab
-  is always in sight (Ctrl+PageUp/PageDown through them all). In a narrow
+  is always in sight (Ctrl+K [ / ] through them all). In a narrow
   window its name shortens too, and the `+` stays.
 - [ ] `Ctrl+K g` while a query runs in one tab, a transaction is open in
   another and a third has no connection: each says so (`running 0:12`,
@@ -441,17 +441,21 @@ With a real key (a few cents) and, if you have it, Ollama:
   stays empty after a restart. While a query runs, a middle click leaves
   you where you were.
 - [ ] Right-click a statement in a script, *Save the statement to the
-  library*: only that statement is saved, the tab stays unsaved. `F3`:
+  library*: only that statement is saved, the tab stays unsaved. `Ctrl+K l`:
   opens on Saved (on History with nothing saved), `[` `]` switch with
   the search kept, each tab's count matches its rows; History has
   Connection and When columns, and `Enter` on a run from another open
   connection opens a tab there (one that isn't open: here, said);
   `^R` renames a saved query; a drag over the preview picks a part and
-  `^C` copies it (nothing picked: the whole query); rows show their time, the selected one's first five lines show under
+  `^C` copies it (nothing picked: the whole query); rows show their time,
+  the selected one's first five lines show under
   the list; `@today`, `@7d`, `@2026-10`, `@2026-10-01..` narrow it;
-  click selects, double click opens, the wheel moves; `Ctrl+E` with no
+  click selects, double click opens, the wheel moves; `Ctrl+K i` with no
   `snippets` group lists everything.
-- [ ] `leader_menu = false`: `Ctrl+K` shows nothing, `Ctrl+K e` explains,
+- [ ] ⌥↑ after two runs goes to the first (not the one just run); the
+  note says `1/2 · ran … · <connection>`; Ctrl+K l opens History on it;
+  ⌥↓ past the newest gives back what was typed, the note gone.
+- [ ] `leader_menu = false`: `Ctrl+K` shows nothing, `Ctrl+K a` explains analyze,
   `Ctrl+K ?` shows the menu, `?` again every key. In kitty / WezTerm /
   Ghostty, `Ctrl+Shift+K` shows the menu at once.
 
@@ -489,7 +493,7 @@ Run the basics (connect, run, scroll, a popup, the mouse, copying with
 - [ ] macOS Terminal: Cmd+K clears the screen; `Ctrl+L` draws it all again
   (on the query screen, the projects and connections screens, over a
   window). `Ctrl+K E` from the editor opens the export form.
-- [ ] Ctrl+K's window: `F10` in the editor opens it on Query, in the
+- [ ] Ctrl+K's window: `Ctrl+K m` in the editor opens it on Query, in the
   results on Results, in the navigator on Schema, always in the same place.
   `←` `→` / `Tab` change tabs; `↑` `↓` move, `Enter` runs (the footer says
   no more than the key would); a dimmed item says why under the list and stays. A
@@ -505,13 +509,13 @@ Run the basics (connect, run, scroll, a popup, the mouse, copying with
   you are. A click takes the row it's on, scrolled or not.
 - [ ] "Export every row" of a loaded result with a filter on writes every row.
 - [ ] `C` opens the copy menu (`C` again or `Enter`: Markdown; pasting TSV into a
-  spreadsheet gives columns); `e` (or `E`) opens the export form: to a file or the clipboard, its format and rows, starting from the last choice. Palette: `Ctrl+K /`,
+  spreadsheet gives columns); `e` opens the export form: to a file or the clipboard, its format and rows, starting from the last choice. Palette: `Ctrl+K /`,
   "filter" from the editor, then type: it goes in the filter, not the SQL.
-- [ ] `?` outside the editor, and `F1` anywhere, show every key; `↑↓`,
-  `PgUp`/`PgDn` scroll it. In the editor `?` is just a character.
-- [ ] Ctrl+K groups: `Ctrl+K s` then `s`, `i`, `h`; `Ctrl+K y` then `y`, `q`,
+- [ ] `F1` shows every key, anywhere; `↑↓`, `PgUp`/`PgDn` scroll it. `?`
+  is just a character (outside a text, nothing).
+- [ ] Ctrl+K groups: `Ctrl+K s` then `s`, `i`, `h`; `Ctrl+K y` then `y`,
   `k`. The group's menu after the pause, or with `?`. A letter not in it
-  (`Ctrl+K s c` with a transaction open) runs nothing and shows the group;
+  (`Ctrl+K s z`) runs nothing and shows the group;
   `Backspace` goes back, `Esc` closes. A key file with `zoom = "Ctrl+K s"`
   warns at startup that the group's keys won't work.
 - [ ] `export ▾` opens the export form and `menu ▾` its menu, right of the results' tabs,

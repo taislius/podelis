@@ -52,7 +52,7 @@ same way tools like `lazygit` do.
   movement, autocomplete for tables, columns and keywords — including CTE
   names, subquery aliases and the columns they produce — run the selection
   or the statement under the cursor, select it (`Ctrl+K v`) or **zoom it**
-  alone into a taller pop-over (`Shift+F12`), find and replace, comment toggling,
+  alone into a taller pop-over (`Ctrl+K b`), find and replace, comment toggling,
   bracket matching, **SQL formatting**, **one menu for every action**
   (Ctrl+K, then a letter — or pause, and its tabs show every command by
   kind of work, `/` to search), a **menu in each pane** (right-click), `F1`
@@ -65,7 +65,7 @@ same way tools like `lazygit` do.
   library under a name and group (`reports/churn by month`), or just the
   statement under the cursor; rename or move it, and search everything —
   names, groups, SQL text and your history, by date too (`@today`, `@7d`,
-  `@2026-10`) — from one window (F3) that previews the selected query.
+  `@2026-10`) — from one window (`Ctrl+K l`) that previews the selected query.
   `Ctrl+K j` lists the open connections, to go to or close one;
   `Ctrl+K g` lists every tab with its connection and what runs there
 - **Compare two connections** open in tabs (Ctrl+K `/`, type “compare”):
@@ -115,7 +115,7 @@ same way tools like `lazygit` do.
 - **Results:** type-aware columns, sideways scrolling, sort, filter, a
   full-value view (JSON pretty-printed), copying (Ctrl+C: a cell, rows, marked
   rows; `C` as CSV, TSV, JSON, Markdown, an ASCII table or `INSERT`s), CSV, JSON, SQL
-  `INSERT`, ASCII-table (`+--+`) and **Parquet** export (`E` or `export ▾` above the
+  `INSERT`, ASCII-table (`+--+`) and **Parquet** export (`e` or `export ▾` above the
   rows lists them all; Parquet from any engine, MongoDB's too, its columns
   typed: integers, decimals, dates and timestamps as Parquet's own, a column
   whose values don't all read so as text), **opening rows in an

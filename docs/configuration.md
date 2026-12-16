@@ -50,29 +50,28 @@ says which line is wrong. The AI features say it too, rather than
 reporting no models set up: `podelis gateway models` and asking show the
 error.
 
-Rebindable actions (defaults in brackets): `run` (F5, Ctrl+Enter, Alt+Enter),
-`run_statement` (F6), `explain` (F7, Ctrl+K e), `complete` (Ctrl+Space),
-`history_prev` / `history_next` (Ctrl+P / Ctrl+N), `undo` / `redo`
-(Ctrl+Z / Ctrl+Y), `toggle_schema` (Ctrl+K n, F2), `open_connection`
-(Ctrl+K o, Ctrl+O), `disconnect` (Ctrl+K d, Ctrl+D), `new_tab` (Ctrl+T),
-`close_tab` (Ctrl+W), `next_tab` / `prev_tab` (Ctrl+PageDown /
-Ctrl+PageUp, Ctrl+K ] / Ctrl+K [), `save_tab` (Ctrl+S), `rename_tab` (Ctrl+K t, F4), `library`
-(Ctrl+K l, F3), `commit` / `rollback` (F8 / Shift+F8, Ctrl+K c / r),
-`find` (Ctrl+F), `comment` (Ctrl+K -, Alt+/; Ctrl+/ and Ctrl+7 work but aren't shown), `format` (Ctrl+K f,
-F9), `palette` (Ctrl+K), `explain_analyze` (Shift+F7, Ctrl+K a),
+Every action has one key by default: the running ones `F5`, `F6`, `F7`,
+the rest mostly Ctrl+K letters, which every terminal sends. Rebindable
+actions (defaults in brackets): `run` (F5),
+`run_statement` (F6), `explain` (F7), `complete` (Ctrl+Space),
+`history_prev` / `history_next` (Alt+Up / Alt+Down), `undo` / `redo`
+(Ctrl+Z / Ctrl+Y), `toggle_schema` (Ctrl+K n), `open_connection`
+(Ctrl+K o), `disconnect` (Ctrl+K d), `new_tab` (Ctrl+T),
+`close_tab` (Ctrl+W), `next_tab` / `prev_tab` (Ctrl+K ] / Ctrl+K [), `save_tab` (Ctrl+S), `rename_tab` (Ctrl+K t), `library`
+(Ctrl+K l), `commit` / `rollback` (Ctrl+K c / Ctrl+K r),
+`find` (Ctrl+F), `comment` (Ctrl+K -), `format` (Ctrl+K f), `palette` (Ctrl+K), `explain_analyze` (Ctrl+K a),
 `connection_info` (Ctrl+K s i), `activity` (Ctrl+K s s), `heartbeat`
-(Ctrl+K s h), `server_load` (Ctrl+K s l), `check_connection` (Ctrl+K s c), `insert_snippet` (Ctrl+K i, Ctrl+E), `menu` (Ctrl+K m,
-Shift+F10, F10), `zoom` (Ctrl+K z, F12), `zoom_statement` (Ctrl+K b,
-Shift+F12), `select_statement` (Ctrl+K v), `select_word` (Alt+W; a double click too), `projects` (Ctrl+K p),
-`transaction_mode` (Ctrl+K x), `messages` (Ctrl+K Space), `next_warning` (Ctrl+K w), `ask` (Ctrl+K q, Ctrl+K y q),
+(Ctrl+K s h), `server_load` (Ctrl+K s l), `check_connection` (Alt+R), `insert_snippet` (Ctrl+K i), `menu` (Ctrl+K m), `zoom` (Ctrl+K z), `zoom_statement` (Ctrl+K b), `select_statement` (Ctrl+K v), `select_word` (Alt+W; a double click too), `projects` (Ctrl+K p),
+`transaction_mode` (Ctrl+K x), `messages` (Ctrl+K Space), `next_warning` (Ctrl+K w), `ask` (Ctrl+K q),
 `ai_explain` (Ctrl+K y y), `memory` (Ctrl+K y k), `tab_list` (Ctrl+K g), `connection_list` (Ctrl+K j),
 `settings` (Ctrl+K ,), `save_statement` (Ctrl+K S), `agents` (Ctrl+K y a),
 `project_list` (Ctrl+K P), `tab_connection` (Ctrl+K O), `watch` (Ctrl+K W),
 `compare_schema` (Ctrl+K C c), `compare_rows` (Ctrl+K C r), `snapshot_schema`
 (Ctrl+K C s), `compare_snapshot` (Ctrl+K C o). After Ctrl+K a capital is a
-letter of its own (`C` opens the comparing group, `c` commits). To
-have AI explain on `F8`, move commit off it: `commit = "Ctrl+K c"`,
-`ai_explain = ["F8", "Ctrl+K y y"]`. Keys are written like `F5`, `Ctrl+R`,
+letter of its own (`C` opens the comparing group, `c` commits). A key
+of your own goes beside the default or instead of it: `format = ["Ctrl+K f",
+"F9"]`, `ai_explain = "F8"`; one written `~F9` works but isn't shown in
+hints (for a key not every terminal sends). Keys are written like `F5`, `Ctrl+R`,
 `Ctrl+Shift+PageUp`, `Ctrl+Space`; `Ctrl+K x` is a letter in the Ctrl+K
 menu, `Ctrl+K s i` a letter in its group `s` (a group goes no deeper, and has no `m` or `?`). Unknown actions or keys are reported at startup, and the help screen
 (`F1`) shows the keys in use.
