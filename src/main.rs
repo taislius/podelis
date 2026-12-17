@@ -231,9 +231,11 @@ fn handle_input(app: &mut App, event: Event) {
         }
         Event::Paste(text) => app.handle_paste(&text),
         Event::Mouse(mouse) => app.handle_mouse(mouse),
+        Event::Resize(..) => app.resized(),
         Event::FocusGained => app.set_terminal_focus(true),
         Event::FocusLost => app.set_terminal_focus(false),
-        _ => {}
+        // Releases.
+        Event::Key(_) => {}
     }
 }
 

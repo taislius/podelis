@@ -115,6 +115,12 @@ impl App {
         self.reach(command, true);
     }
 
+    /// Whether `command` is kept with what was run from menus.
+    #[cfg(test)]
+    pub fn recently_run(&self, command: Command) -> bool {
+        self.recent.rank(command).is_some()
+    }
+
     /// A click that runs `command`: run as its key would, not kept (the
     /// history is what was run from the palette, the menus and Ctrl+K's
     /// letters).

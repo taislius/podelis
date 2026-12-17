@@ -461,3 +461,129 @@ fn the_footer_gives_both_history_keys() {
     let screen = render(&mut app, 200, 30);
     assert!(screen.contains("Alt+↑↓  query history"), "{screen}");
 }
+
+/// Mouse first on a narrow bar: every hint runs what it says when
+/// clicked; those that don't fit are `⋯ +N`, whose menu, above the bar,
+/// lists them, each run by a click. With room, no `⋯`.
+#[test]
+fn the_status_bars_hints_are_clicked_and_the_hidden_ones_listed() {
+    use crate::app::commands::Command;
+    use crate::config::keys::Action;
+    let click = |app: &mut App, x: u16, y: u16| {
+        app.handle_mouse(crossterm::event::MouseEvent {
+            kind: crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left),
+            column: x,
+            row: y,
+            modifiers: KeyModifiers::NONE,
+        });
+    };
+    let (mut app, _dir) = query_app();
+    app.settings.hints = crate::config::settings::Hints::Full;
+    app.notes.status.clear();
+    app.focus = Focus::Editor;
+    let wide = render(&mut app, 240, 24);
+    assert!(!wide.lines().last().unwrap().contains('⋯'), "{wide}");
+
+    let screen = render(&mut app, 90, 24);
+    let bar = screen.lines().last().unwrap();
+    assert!(bar.contains("⋯ ") && bar.contains(&format!("+{}", app.hits.footer_hidden.len())), "{bar}");
+    assert!(!app.hits.footer_hidden.is_empty() && !app.hits.footer_hints.is_empty());
+    // A hint shown: its click runs it (a new tab here).
+    let (place, _) = *app
+        .hits
+        .footer_hints
+        .iter()
+        .find(|(_, c)| *c == Command::Action(Action::NewTab))
+        .unwrap_or_else(|| panic!("{bar}"));
+    let tabs = app.tabs.len();
+    click(&mut app, place.x + 1, place.y);
+    assert_eq!(app.tabs.len(), tabs + 1);
+    // Not kept with what's picked from menus and the palette.
+    assert!(!app.recently_run(Command::Action(Action::NewTab)));
+    // A double click's second runs nothing more.
+    render(&mut app, 90, 24);
+    let place = app.hits.footer_hints.iter().find(|(_, c)| *c == Command::Action(Action::NewTab)).unwrap().0;
+    let text = app.hits.editor_text;
+    click(&mut app, text.x, text.y);
+    click(&mut app, place.x + 1, place.y);
+    click(&mut app, place.x + 1, place.y);
+    assert_eq!(app.tabs.len(), tabs + 2);
+    // A right click runs nothing.
+    render(&mut app, 90, 24);
+    app.handle_mouse(crossterm::event::MouseEvent {
+        kind: crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Right),
+        column: place.x + 1,
+        row: place.y,
+        modifiers: KeyModifiers::NONE,
+    });
+    assert_eq!(app.tabs.len(), tabs + 2);
+    app.popups.menu = None;
+
+    // `⋯`: the hidden ones, in a menu above the bar.
+    let screen = render(&mut app, 90, 24);
+    let hidden = app.hits.footer_hidden.clone();
+    let more = app.hits.footer_more;
+    click(&mut app, more.x + 1, more.y);
+    let menu = app.popups.menu.as_ref().unwrap_or_else(|| panic!("{screen}"));
+    assert_eq!(menu.items.iter().map(|i| i.command).collect::<Vec<_>>(), hidden);
+    let screen = render(&mut app, 90, 24);
+    assert!(app.hits.menu.bottom() <= more.y, "above the bar: {screen}");
+    // A new size closes it: the `⋯` it rose from is gone or moved.
+    app.resized();
+    assert!(app.popups.menu.is_none());
+    let wide = render(&mut app, 240, 24);
+    assert!(!wide.contains("More keys") && !wide.lines().last().unwrap().contains('⋯'), "{wide}");
+    render(&mut app, 90, 24);
+    click(&mut app, text.x, text.y);
+    click(&mut app, more.x + 1, more.y);
+    let screen = render(&mut app, 90, 24);
+    assert!(screen.contains("More keys"), "{screen}");
+    // A click on one of them runs it.
+    let (row, _) = *app.hits.menu_rows.iter().find(|(_, i)| hidden[*i] == Command::Action(Action::Explain)).unwrap();
+    let menu_x = app.hits.menu.x;
+    click(&mut app, menu_x + 2, row);
+    assert!(app.popups.menu.is_none());
+}
+
+/// A footer hint is a click away, like its key: a step through the history
+/// goes on with each click, even two quick ones; `⋯` opens again right
+/// after its menu was closed.
+#[test]
+fn quick_clicks_on_the_status_bars_hints() {
+    use crate::app::commands::Command;
+    use crate::config::keys::Action;
+    let click = |app: &mut App, x: u16, y: u16| {
+        app.handle_mouse(crossterm::event::MouseEvent {
+            kind: crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left),
+            column: x,
+            row: y,
+            modifiers: KeyModifiers::NONE,
+        });
+    };
+    let (mut app, _dir) = query_app();
+    app.settings.hints = crate::config::settings::Hints::Full;
+    app.notes.status.clear();
+    app.focus = Focus::Editor;
+    for sql in ["select 1", "select 2", "select 3"] {
+        app.push_history_for_tests(sql);
+    }
+    render(&mut app, 240, 24);
+    let history = app.hits.footer_hints.iter().find(|(_, c)| *c == Command::Action(Action::HistoryPrev)).unwrap().0;
+    click(&mut app, history.x + 1, history.y);
+    app.notes.status.clear();
+    render(&mut app, 240, 24);
+    click(&mut app, history.x + 1, history.y);
+    assert_eq!(app.tab.editor.text(), "select 2", "two quick clicks, two steps");
+
+    app.notes.status.clear();
+    render(&mut app, 90, 24);
+    let more = app.hits.footer_more;
+    click(&mut app, more.x + 1, more.y);
+    assert!(app.popups.menu.is_some());
+    click(&mut app, 0, 0);
+    assert!(app.popups.menu.is_none());
+    render(&mut app, 90, 24);
+    click(&mut app, more.x + 1, more.y);
+    assert!(app.popups.menu.is_some(), "opened again at once");
+    app.popups.menu = None;
+}

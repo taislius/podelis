@@ -848,6 +848,7 @@ title = "EXPORT DATA"
 to = "To"
 
 [menu]
+more_keys_title = "More keys"
 ask = "Ask AI to write the SQL…"
 memory = "What AI is told about the data…"
 agents = "What AI agents ran…"

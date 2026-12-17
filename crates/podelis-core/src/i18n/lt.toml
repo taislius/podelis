@@ -864,6 +864,7 @@ title = "DUOMENŲ EKSPORTAS"
 to = "Kur"
 
 [menu]
+more_keys_title = "Daugiau klavišų"
 ask = "Paprašyti DI parašyti SQL…"
 memory = "Ką DI žino apie duomenis…"
 agents = "Ką vykdė DI agentai…"

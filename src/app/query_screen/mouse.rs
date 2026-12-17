@@ -62,7 +62,9 @@ impl App {
             }
             MouseEventKind::Down(MouseButton::Left) => {
                 let double = self.double_click(x, y);
-                self.click(x, y, double);
+                if !self.click_footer(x, y, double) {
+                    self.click(x, y, double);
+                }
             }
             MouseEventKind::Down(MouseButton::Middle) if y == self.hits.tabs_y && inside(self.hits.editor, x, y) => {
                 self.middle_click_tab(x);
@@ -137,6 +139,36 @@ impl App {
 
     pub(in crate::app) fn popup_open(&self) -> bool {
         self.top_overlay().is_some() || self.help.visible
+    }
+
+    /// A left click on the status bar's hints: one runs what it says (as
+    /// its key would, not kept with what's picked from menus); `⋯` lists
+    /// those that didn't fit, above it. A double click's second runs
+    /// nothing (one new tab, a zoom not undone), but a step through the
+    /// history goes on, a step a click. True if it was on them.
+    fn click_footer(&mut self, x: u16, y: u16, double: bool) -> bool {
+        let hits = &self.hits;
+        let hint = hits.footer_hints.iter().find(|(r, _)| inside(*r, x, y)).map(|&(_, c)| c);
+        let more = inside(hits.footer_more, x, y);
+        if hint.is_none() && !more {
+            return false;
+        }
+        let step = matches!(
+            hint,
+            Some(crate::app::commands::Command::Action(
+                crate::config::keys::Action::HistoryPrev | crate::config::keys::Action::HistoryNext
+            ))
+        );
+        if double && hint.is_some() && !step {
+            return true;
+        }
+        if let Some(command) = hint {
+            self.run_command_clicked(command);
+        } else {
+            let (hidden, at) = (hits.footer_hidden.clone(), (hits.footer_more.x, hits.footer_more.y));
+            self.open_hidden_hints(hidden, at);
+        }
+        true
     }
 
     /// A click on the screen: its bars, then the pane under it.

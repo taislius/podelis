@@ -285,7 +285,7 @@ fn the_write_mode_is_one_word_and_a_click_picks_another() {
 
     // Only the current mode: the others are in the picker.
     let screen = render(&mut app, 120, 30);
-    assert!(screen.contains("auto-commit ▾") && !screen.contains(TxMode::Manual.short()), "{screen}");
+    assert!(screen.contains("auto-commit") && !screen.contains(TxMode::Manual.short()), "{screen}");
     // A click on it opens the picker, changing nothing yet; the row stays.
     let modes = app.hits.tx_mode;
     let height = app.panes.editor_height;
@@ -298,14 +298,14 @@ fn the_write_mode_is_one_word_and_a_click_picks_another() {
     let screen = click(&mut app, picker.x + 2, picker.y + 2);
     assert!(app.popups.tx_picker.is_none());
     assert_eq!(app.connection.tx_mode, TxMode::Manual);
-    assert!(screen.contains(&format!("{} ▾", TxMode::Manual.short())), "{screen}");
+    assert!(screen.contains(TxMode::Manual.short()), "{screen}");
 
     // The picker's key is with the key hints, not after the mode; a click
     // on the mode opens every mode's explanation, keeping the mode.
     // (Hints are said while no message is.)
     app.notes.status.clear();
     let bar = render(&mut app, 120, 30).lines().last().unwrap().to_string();
-    assert!(bar.contains("manual ▾  ") && bar.contains("^K x  transaction"), "{bar}");
+    assert!(bar.contains("manual  ") && bar.contains("^K x  transaction"), "{bar}");
     let modes = app.hits.tx_mode;
     let screen = click(&mut app, modes.x + 1, modes.y);
     assert_eq!(app.popups.tx_picker, Some(TxMode::Manual));
@@ -583,9 +583,9 @@ fn the_transaction_is_in_the_status_bar_whatever_pane_shows() {
     let bar = |app: &mut App, width| render(app, width, 24).lines().last().unwrap().to_string();
     // The picker's key with the key hints, before F1.
     let wide = bar(&mut app, 120);
-    assert!(wide.contains("Transaction: auto-commit ▾  ") && wide.contains("^K x  transaction   F1"), "{wide}");
+    assert!(wide.contains("Transaction: auto-commit  ") && wide.contains("^K x  transaction   F1"), "{wide}");
     let narrow = bar(&mut app, 90);
-    assert!(narrow.contains("auto-commit ▾") && !narrow.contains("Transaction:"), "{narrow}");
+    assert!(narrow.contains("auto-commit") && !narrow.contains("Transaction:"), "{narrow}");
     let tiny = bar(&mut app, 70);
     assert!(tiny.contains("F1") && !tiny.contains("auto-commit"), "{tiny}");
     // Not in the editor's footer any more.
@@ -594,12 +594,12 @@ fn the_transaction_is_in_the_status_bar_whatever_pane_shows() {
     // The results zoomed: still there.
     app.focus = Focus::Results;
     app.panes.zoomed = true;
-    assert!(bar(&mut app, 120).contains("auto-commit ▾"));
+    assert!(bar(&mut app, 120).contains("auto-commit"));
     // A message: beside it unlabelled while both fit; a long one gets the
     // room; an open transaction stays.
     app.notes.status = "Saved".into();
     let said = bar(&mut app, 120);
-    assert!(said.contains("Saved") && said.contains("auto-commit ▾") && !said.contains("Transaction:"), "{said}");
+    assert!(said.contains("Saved") && said.contains("auto-commit") && !said.contains("Transaction:"), "{said}");
     app.notes.status = format!("Saved {}", "and more ".repeat(8));
     let long = bar(&mut app, 100);
     assert!(long.contains("and more and more") && !long.contains("auto-commit"), "{long}");
@@ -610,7 +610,7 @@ fn the_transaction_is_in_the_status_bar_whatever_pane_shows() {
 }
 
 /// In Lithuanian the modes agree with *transakcija*: the status bar says
-/// "Transakcija: automatinė ▾", then the one picked.
+/// "Transakcija: automatinė", then the one picked.
 #[test]
 fn the_lithuanian_modes_agree_with_transakcija() {
     use crate::app::TxMode;
@@ -619,8 +619,8 @@ fn the_lithuanian_modes_agree_with_transakcija() {
     app.focus = Focus::Editor;
     app.notes.status.clear();
     let screen = render(&mut app, 120, 30);
-    assert!(screen.contains("Transakcija: automatinė ▾"), "{screen}");
-    for (mode, word) in [(TxMode::Manual, "rankinė ▾"), (TxMode::RollbackOnly, "visada atšaukiama ▾")] {
+    assert!(screen.contains("Transakcija: automatinė"), "{screen}");
+    for (mode, word) in [(TxMode::Manual, "rankinė"), (TxMode::RollbackOnly, "visada atšaukiama")] {
         app.connection.tx_mode = mode;
         let screen = render(&mut app, 120, 30);
         assert!(screen.contains(word), "{screen}");
@@ -653,7 +653,7 @@ fn the_transaction_mode_leaves_f1_its_place() {
     let (mut app, _dir) = query_app();
     app.notes.status.clear();
     let model: podelis_ai::models::ModelConfig = toml::from_str(
-        "name = \"claude\"\napi = \"anthropic\"\nmodel = \"claude-opus-5-5\"\nurl = \"http://localhost:11434\"",
+        "name = \"claude-opus\"\napi = \"anthropic\"\nmodel = \"claude-opus-5-5\"\nurl = \"http://localhost:11434\"",
     )
     .unwrap();
     app.settings.models = vec![model];

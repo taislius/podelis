@@ -491,6 +491,12 @@ impl App {
         self.for_terminal.notification.take()
     }
 
+    /// The terminal changed size: a menu placed where a click was (or by
+    /// the bar's `⋯`) no longer belongs there, so it closes.
+    pub fn resized(&mut self) {
+        self.popups.menu = None;
+    }
+
     /// The terminal window gained or lost focus.
     pub fn set_terminal_focus(&mut self, focused: bool) {
         self.terminal_focused = Some(focused);

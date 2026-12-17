@@ -103,6 +103,13 @@ impl App {
         (pane.x + 2, pane.y + 2)
     }
 
+    /// The key hints the status bar had no room for (`⋯ +N`), as a menu
+    /// rising from `at`, where it was clicked.
+    pub(super) fn open_hidden_hints(&mut self, commands: Vec<C>, (x, y): (u16, u16)) {
+        let rows = commands.len() as u16 + 2;
+        self.show_menu(t!("menu.more_keys_title"), [commands], Some((x, y.saturating_sub(rows))));
+    }
+
     /// The focused pane's menu, at `at` (a click) or next to the pane.
     pub(super) fn open_menu(&mut self, at: Option<(u16, u16)>) {
         let here = self.here();

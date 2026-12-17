@@ -30,6 +30,11 @@ pub struct Hits {
     pub editor_text: Rect,
     /// The transaction mode in the status bar: a click opens the picker.
     pub tx_mode: Rect,
+    /// The status bar's key hints, each with the command a click runs.
+    pub footer_hints: Vec<(Rect, crate::app::commands::Command)>,
+    /// `⋯ +N` where hints didn't fit, and the commands its menu lists.
+    pub footer_more: Rect,
+    pub footer_hidden: Vec<crate::app::commands::Command>,
     pub tx_picker: Rect,
     pub export_form: Rect,
     pub export_form_spots: Vec<(Rect, super::export_form::ExportClick)>,

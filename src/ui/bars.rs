@@ -303,8 +303,21 @@ pub(super) fn draw_status_bar(f: &mut Frame, app: &mut App, area: Rect) {
     // A message takes the middle; otherwise key hints, at the right. A
     // run's outcome is in the results pane, unless that's hidden
     // (another pane zoomed).
+    app.hits.footer_hints.clear();
+    app.hits.footer_more = Rect::default();
+    app.hits.footer_hidden.clear();
     let middle = if quiet {
-        Line::from(key_hints(app, mid.width)).alignment(Alignment::Right)
+        // Right-aligned: placed from where they start, to click.
+        let hints = key_hints(app, mid.width);
+        let used = Line::from(hints.spans.clone()).width() as u16;
+        let x0 = mid.right().saturating_sub(used);
+        let at = |(from, to): (u16, u16)| Rect { x: x0 + from, y: mid.y, width: to - from, height: 1 };
+        app.hits.footer_hints = hints.places.iter().map(|&(from, to, c)| (at((from, to)), c)).collect();
+        if let Some(place) = hints.more {
+            app.hits.footer_more = at(place);
+            app.hits.footer_hidden = hints.hidden;
+        }
+        Line::from(hints.spans).alignment(Alignment::Right)
     } else {
         Line::from(Span::styled(
             truncate(&one_line(&app.notes.status), mid.width as usize),
@@ -351,7 +364,7 @@ fn tx_status(app: &App, labelled: bool) -> (Vec<Span<'static>>, bool) {
             if labelled {
                 spans.push(Span::styled(format!("{} ", t!("tx.label")), muted()));
             }
-            spans.push(Span::styled(format!("{} ▾", mode.short()), style));
+            spans.push(Span::styled(mode.short().to_string(), style));
             spans.push(Span::raw("  "));
             return (spans, true);
         }
@@ -423,64 +436,79 @@ fn manager_hints(screen: Screen) -> Vec<(String, &'static str)> {
 }
 
 /// As many key hints as fit in `width` cells, most important first.
-fn key_hints(app: &App, width: u16) -> Vec<Span<'static>> {
+/// A hint as said: its key, what it does, and the command it runs.
+type Said = (String, &'static str, Option<Command>);
+
+/// A key hint on the bar: its chip, and on the query screen the command it
+/// stands for (a click runs it).
+type Hint = (Vec<Span<'static>>, Option<Command>);
+
+/// The key hints that fit `width`: their spans, where each one that runs a
+/// command is (from the start of the spans), and, when some don't fit, the
+/// `⋯ +N` chip's place and the commands it lists (a click shows them).
+pub(super) struct KeyHints {
+    pub spans: Vec<Span<'static>>,
+    pub places: Vec<(u16, u16, Command)>,
+    pub more: Option<(u16, u16)>,
+    pub hidden: Vec<Command>,
+}
+
+fn key_hints(app: &App, width: u16) -> KeyHints {
     let keys = &app.keymap;
+    let query = matches!(app.screen, Screen::Query);
     // In the editor its own bar shows the run keys (F5, F6, F7) when they
     // fit there: not again here.
-    let on_editor = |a: Action| {
-        matches!(app.screen, Screen::Query)
-            && app.focus == Focus::Editor
-            && app.hits.run_buttons.iter().any(|(_, _, b)| *b == a)
-    };
+    let on_editor =
+        |a: Action| query && app.focus == Focus::Editor && app.hits.run_buttons.iter().any(|(_, _, b)| *b == a);
+    let action = |a: Action, label: &'static str| (keys.short_label(a), label, Some(Command::Action(a)));
     // Tab to the next pane, as Ctrl+K, is the key to learn: never said.
-    let editor_hints: Vec<(Option<Action>, (String, &str))> = [
-        (Some(Action::RunStatement), Some((keys.short_label(Action::RunStatement), t!("hint.statement")))),
-        (None, Some((keys.short_label(Action::NewTab), t!("hint.new_tab")))),
-        (None, Some((keys.short_label(Action::SaveTab), t!("hint.save")))),
-        (None, Some((keys.short_label(Action::Library), t!("hint.library")))),
+    let editor_hints: Vec<(Option<Action>, Said)> = vec![
+        (Some(Action::RunStatement), action(Action::RunStatement, t!("hint.statement"))),
+        (None, action(Action::NewTab, t!("hint.new_tab"))),
+        (None, action(Action::SaveTab, t!("hint.save"))),
+        (None, action(Action::Library, t!("hint.library"))),
         (
             None,
-            Some((
+            (
                 pair_label(&keys.short_label(Action::HistoryPrev), &keys.short_label(Action::HistoryNext)),
                 t!("hint.history"),
-            )),
+                Some(Command::Action(Action::HistoryPrev)),
+            ),
         ),
-        (Some(Action::Explain), Some((keys.short_label(Action::Explain), t!("hint.explain")))),
-    ]
-    .into_iter()
-    .filter_map(|(a, hint)| hint.map(|h| (a, h)))
-    .collect();
-    let hints: Vec<(String, &str)> = match app.screen {
-        Screen::Projects | Screen::Connections => manager_hints(app.screen),
-        Screen::Connect => owned(&[
+        (Some(Action::Explain), action(Action::Explain, t!("hint.explain"))),
+    ];
+    let plain = |hints: Vec<(String, &'static str)>| hints.into_iter().map(|(k, l)| (k, l, None)).collect();
+    let hints: Vec<Said> = match app.screen {
+        Screen::Projects | Screen::Connections => plain(manager_hints(app.screen)),
+        Screen::Connect => plain(owned(&[
             ("↵", t!("hint.connect")),
             (&crate::app::key_table::ctrl_label(crate::app::SAVE_KEY), t!("hint.save")),
             (&crate::app::key_table::ctrl_label(crate::app::TEST_KEY), t!("hint.test")),
             ("↑↓", t!("hint.field")),
             ("←→", t!("hint.option")),
             ("Tab", t!("hint.next_pane")),
-        ]),
+        ])),
         Screen::Query => match app.focus {
             Focus::Results => {
-                let key = |c| pane_key(Here::Rows, c);
+                let key = |c, label| (pane_key(Here::Rows, c), label, Some(c));
                 vec![
-                    (key(Command::FullValue), t!("hint.view")),
-                    (key(Command::Sort), t!("hint.sort")),
-                    (key(Command::FilterRows), t!("hint.filter")),
-                    (key(Command::EditCell), t!("hint.edit")),
-                    (key(Command::ExportMenu), t!("hint.export")),
-                    ("[ ]".to_string(), t!("hint.tabs")),
+                    key(Command::FullValue, t!("hint.view")),
+                    key(Command::Sort, t!("hint.sort")),
+                    key(Command::FilterRows, t!("hint.filter")),
+                    key(Command::EditCell, t!("hint.edit")),
+                    key(Command::ExportMenu, t!("hint.export")),
+                    ("[ ]".to_string(), t!("hint.tabs"), None),
                 ]
             }
             Focus::Schema => {
-                let key = |c| pane_key(Here::Navigator, c);
+                let key = |c, label| (pane_key(Here::Navigator, c), label, Some(c));
                 vec![
-                    (key(Command::Expand), t!("hint.expand")),
-                    (key(Command::SelectFrom), t!("hint.select")),
-                    (key(Command::Definition), t!("hint.definition")),
-                    (key(Command::FilterNames), t!("hint.filter")),
-                    (key(Command::OrderNames), t!("hint.order")),
-                    (key(Command::RefreshSchema), t!("hint.refresh")),
+                    key(Command::Expand, t!("hint.expand")),
+                    key(Command::SelectFrom, t!("hint.select")),
+                    key(Command::Definition, t!("hint.definition")),
+                    key(Command::FilterNames, t!("hint.filter")),
+                    key(Command::OrderNames, t!("hint.order")),
+                    key(Command::RefreshSchema, t!("hint.refresh")),
                 ]
             }
             Focus::Editor => {
@@ -488,54 +516,121 @@ fn key_hints(app: &App, width: u16) -> Vec<Span<'static>> {
             }
         },
     };
-    let mut chips = Vec::new();
+    // Commands only on the query screen (the others' keys are their own).
+    let command = |c: Option<Command>| c.filter(|_| query);
+    let mut chips: Vec<Hint> = Vec::new();
     // The way back out of a zoom first: on a narrow bar it mustn't be cut.
-    if matches!(app.screen, Screen::Query) && app.panes.zoomed {
+    if query && app.panes.zoomed {
         let back = if app.focus == Focus::Editor { keys.short_label(Action::Zoom) } else { "z".to_string() };
-        chips.push(chip(&back, t!("hint.unzoom"), true));
+        chips.push((chip(&back, t!("hint.unzoom"), true), Some(Command::Action(Action::Zoom))));
     }
     if app.settings.hints == Hints::Full {
         // Run works only from the editor: its key, there, when its bar
         // doesn't already show it.
-        if matches!(app.screen, Screen::Query) && app.focus == Focus::Editor && !on_editor(Action::Run) {
-            chips.push(chip(&keys.short_label(Action::Run), t!("hint.run"), true));
+        if query && app.focus == Focus::Editor && !on_editor(Action::Run) {
+            chips
+                .push((chip(&keys.short_label(Action::Run), t!("hint.run"), true), Some(Command::Action(Action::Run))));
         }
-        chips.extend(hints.iter().map(|(key, label)| chip(key, label, false)));
+        chips.extend(hints.iter().map(|(key, label, c)| (chip(key, label, false), command(*c))));
     } else {
         // The main key of the screen (the editor shows the run keys), then
         // where the rest are.
-        if !matches!(app.screen, Screen::Query) {
-            chips.extend(hints.iter().take(1).map(|(key, label)| chip(key, label, false)));
+        if !query {
+            chips.extend(hints.iter().take(1).map(|(key, label, c)| (chip(key, label, false), command(*c))));
         }
         // Every key: one key shown in every pane, F1, which is never typed.
         // Full hints don't: Ctrl+K, the key to learn, isn't said either.
-        chips.push(chip("F1", t!("hint.all_keys"), false));
+        chips.push((chip("F1", t!("hint.all_keys"), false), command(Some(Command::Help))));
     }
     // The transaction modes' picker, while one can be picked, before F1;
     // the first to go where the bar's short.
-    let pickable = matches!(app.screen, Screen::Query)
+    let pickable = query
         && app.connected()
         && app.connection.txn == TxnState::Idle
         && app.connection.mode != ConnectionMode::ReadOnly;
     if pickable {
         let tx = chip(&keys.short_label(Action::TxMode), t!("hint.transaction"), false);
-        let all: usize = chips.iter().flatten().map(Span::width).sum();
+        let all: usize = chips.iter().flat_map(|(c, _)| c).map(Span::width).sum();
         if all + tx.iter().map(Span::width).sum::<usize>() <= width as usize {
             let at = chips.len().saturating_sub(1);
-            chips.insert(at, tx);
+            chips.insert(at, (tx, Some(Command::Action(Action::TxMode))));
         }
     }
-    let mut spans = Vec::new();
-    let mut used = 0;
-    for c in chips {
-        let w: usize = c.iter().map(Span::width).sum();
-        if used + w > width as usize {
-            break;
+    let pinned = usize::from(query && app.panes.zoomed);
+    fit_hints(chips, width as usize, pinned)
+}
+
+/// As many hints as fit, in order; when some don't, the last ones give
+/// way to `⋯ +N`, which lists those that run a command (on the query
+/// screen; elsewhere they're only cut).
+fn fit_hints(chips: Vec<Hint>, width: usize, pinned: usize) -> KeyHints {
+    let back = Command::Action(Action::HistoryPrev);
+    let forward = Command::Action(Action::HistoryNext);
+    let w = |c: &Hint| c.0.iter().map(Span::width).sum::<usize>();
+    let more_w = |n: usize| more_chip(n).iter().map(Span::width).sum::<usize>();
+    // How many hints are kept: the most whose widths, with the `⋯ +N` of
+    // the commands cut after them (if any), fit. The history's chip is two
+    // commands.
+    let listed = |from: usize| {
+        chips[from..].iter().map(|c| if c.1 == Some(back) { 2 } else { usize::from(c.1.is_some()) }).sum()
+    };
+    let used = |k: usize| chips[..k].iter().map(w).sum::<usize>();
+    let fits = |k: usize| {
+        let rest = listed(k);
+        used(k) + if rest > 0 { more_w(rest) } else { 0 } <= width
+    };
+    // The first `pinned` (the way back out of a zoom) stay before `⋯` does.
+    let pinned = pinned.min(chips.len());
+    let (kept, more) = match (pinned..=chips.len()).rev().find(|&k| fits(k)) {
+        Some(k) => (k, Some(listed(k)).filter(|&n| n > 0)),
+        None if used(pinned) <= width => (pinned, None),
+        None => (0, None),
+    };
+    let mut out = KeyHints { spans: Vec::new(), places: Vec::new(), more: None, hidden: Vec::new() };
+    let mut x = 0u16;
+    for (i, (spans, command)) in chips.into_iter().enumerate() {
+        let cw = spans.iter().map(Span::width).sum::<usize>() as u16;
+        if i < kept {
+            // The history's pair of keys: a click on its second key goes
+            // forward; elsewhere on it (the word too), back.
+            if command == Some(back) {
+                let key_w = spans.first().map_or(0, |key| key.width() as u16);
+                let split = spans.first().map_or(0, |key| forward_at(&key.content)).min(key_w);
+                out.places.push((x + split, x + key_w, forward));
+                out.places.push((x, x + cw, back));
+            } else if let Some(c) = command {
+                out.places.push((x, x + cw, c));
+            }
+            out.spans.extend(spans);
+            x += cw;
+        } else if let Some(c) = command {
+            out.hidden.push(c);
+            if c == back {
+                out.hidden.push(forward);
+            }
         }
-        used += w;
-        spans.extend(c);
     }
-    spans
+    if let Some(n) = more {
+        let spans = more_chip(n);
+        let cw = spans.iter().map(Span::width).sum::<usize>() as u16;
+        out.more = Some((x, x + cw));
+        out.spans.extend(spans);
+    } else {
+        out.hidden.clear();
+    }
+    out
+}
+
+/// Where the forward key starts in the history's key chip (` ⌥↑↓ ` at the
+/// `↓`, ` Ctrl+P Ctrl+N ` at the second key), in cells.
+fn forward_at(key: &str) -> u16 {
+    let at = key.find('↓').or_else(|| key.trim_end().rfind(' ').map(|i| i + 1)).unwrap_or(key.len());
+    Line::from(&key[..at]).width() as u16
+}
+
+/// What stands for the hints that didn't fit: `⋯ +N`, a click lists them.
+fn more_chip(n: usize) -> Vec<Span<'static>> {
+    chip("⋯", &format!("+{n}"), false)
 }
 
 #[cfg(test)]
@@ -547,5 +642,71 @@ mod pair_tests {
         assert_eq!(super::pair_label("Alt+Up", "Alt+Down"), "Alt+↑↓");
         assert_eq!(super::pair_label("⌥ Up", "⌥ Down"), "⌥ ↑↓");
         assert_eq!(super::pair_label("^P", "^N"), "^P ^N");
+    }
+}
+
+#[cfg(test)]
+mod fit_tests {
+    use super::*;
+
+    /// At every width each command is on the bar or behind `⋯ +N`, which
+    /// counts them; the bar is never wider than it may be.
+    #[test]
+    fn every_cut_command_is_listed_at_every_width() {
+        let commands = [Action::NewTab, Action::SaveTab, Action::Library, Action::Explain, Action::Zoom];
+        // Chips of several widths, ten more commands than fit in `⋯ +9`,
+        // and one that runs nothing.
+        let mut chips: Vec<Hint> = (0..12)
+            .map(|i| {
+                let label = "x".repeat(1 + i % 5);
+                (chip(&format!("k{i}"), &label, false), Some(Command::Action(commands[i % commands.len()])))
+            })
+            .collect();
+        chips.insert(3, (chip("[ ]", "tabs", false), None));
+        let total: usize = chips.iter().flat_map(|c| &c.0).map(Span::width).sum();
+        let all = chips.iter().filter(|c| c.1.is_some()).count();
+        for width in 0..=total + 2 {
+            let hints = fit_hints(chips.clone(), width, 0);
+            assert!(Line::from(hints.spans.clone()).width() <= width, "too wide at {width}");
+            if hints.more.is_some() {
+                let said = Line::from(hints.spans.clone()).to_string();
+                assert!(said.ends_with(&format!("+{}  ", hints.hidden.len())), "{width}: {said}");
+                assert_eq!(hints.places.len() + hints.hidden.len(), all, "at {width}");
+            } else {
+                // No `⋯`: all of them shown, or no room even for it.
+                let least = more_chip(all).iter().map(Span::width).sum::<usize>();
+                assert!(hints.places.len() == all || width < least, "lost at {width}");
+            }
+        }
+    }
+
+    /// The way back out of a zoom stays when the bar has room for it but
+    /// not for it and `⋯` too.
+    #[test]
+    fn the_way_out_of_a_zoom_stays_before_more_does() {
+        let zoom = (chip("z", "unzoom", true), Some(Command::Action(Action::Zoom)));
+        let other = |k: &str| (chip(k, "something", false), Some(Command::Action(Action::NewTab)));
+        let chips = vec![zoom.clone(), other("a"), other("b")];
+        let width = zoom.0.iter().map(Span::width).sum::<usize>() + 2;
+        let hints = fit_hints(chips, width, 1);
+        assert_eq!(hints.places.iter().map(|p| p.2).collect::<Vec<_>>(), [Command::Action(Action::Zoom)]);
+    }
+
+    /// The history's chip: a click on its second key goes forward, the rest
+    /// of it back; behind `⋯` it's both.
+    #[test]
+    fn the_historys_two_keys_are_clicked_apart() {
+        let back = Command::Action(Action::HistoryPrev);
+        let forward = Command::Action(Action::HistoryNext);
+        let hints = fit_hints(vec![(chip("⌥↑↓", "history", false), Some(back))], 80, 0);
+        // ` ⌥↑↓ `: the `↓` is the fourth cell; the word goes back too.
+        assert_eq!(hints.places, [(3, 5, forward), (0, 15, back)]);
+        let pair = fit_hints(vec![(chip("Ctrl+P Ctrl+N", "history", false), Some(back))], 80, 0);
+        assert_eq!(pair.places[0].0, 8, "at the second key");
+        let filler = (chip("F1", "all keys and more", false), Some(Command::Help));
+        let filler_w: usize = filler.0.iter().map(Span::width).sum();
+        let cut = fit_hints(vec![filler, (chip("⌥↑↓", "history", false), Some(back))], filler_w + 8, 0);
+        assert_eq!(cut.hidden, [back, forward]);
+        assert!(Line::from(cut.spans).to_string().ends_with("+2  "));
     }
 }
