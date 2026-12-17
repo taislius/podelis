@@ -144,6 +144,7 @@ const QUERY: &[(Heading, &[Entry])] = &[
             I(C::Action(A::RunStatement)),
             I(C::Action(A::Explain)),
             I(C::Action(A::ExplainAnalyze)),
+            I(C::Action(A::CompareRows)),
             I(C::Action(A::Ask)),
             G('y'),
         ],
@@ -214,7 +215,7 @@ const RESULTS: &[(Heading, &[Entry])] = &[
 const SCHEMA: &[(Heading, &[Entry])] = &[
     (Heading::Look, &[I(C::Expand), I(C::Definition), I(C::Related)]),
     (Heading::Use, &[I(C::SelectFrom), I(C::AnalyzeTable), I(C::CopyName), I(C::PickDatabase)]),
-    (Heading::Find, &[I(C::FilterNames), I(C::OrderNames), I(C::SystemTables), I(C::RefreshSchema), G('C')]),
+    (Heading::Find, &[I(C::FilterNames), I(C::OrderNames), I(C::SystemTables), I(C::RefreshSchema)]),
 ];
 
 const TABS: &[(Heading, &[Entry])] = &[(
@@ -641,7 +642,6 @@ pub fn group_name(letter: char) -> &'static str {
     match letter {
         's' => t!("window.group_server"),
         'y' => t!("window.group_ai"),
-        'C' => t!("window.group_compare"),
         _ => t!("menu.group_other"),
     }
 }

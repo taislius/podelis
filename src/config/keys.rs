@@ -74,11 +74,8 @@ pub enum Action {
     Agents,
     /// Run the last query again every few seconds: the intervals to pick.
     Watch,
-    CompareSchema,
+    /// The query's rows here and on another connection, compared.
     CompareRows,
-    SnapshotSchema,
-    /// The saved snapshots to compare the schema with.
-    CompareSnapshot,
     /// The rows to a file or the clipboard: the export form (`E` in the
     /// results), from any pane.
     Export,
@@ -157,10 +154,7 @@ impl Action {
             Action::TabConnection => t!("action.tab_connection"),
             Action::Agents => t!("action.agents"),
             Action::Watch => t!("action.watch"),
-            Action::CompareSchema => t!("action.compare_schema"),
             Action::CompareRows => t!("action.compare_rows"),
-            Action::SnapshotSchema => t!("action.snapshot_schema"),
-            Action::CompareSnapshot => t!("action.compare_snapshot"),
             Action::Export => t!("action.export"),
             Action::Redraw => t!("action.redraw"),
         }
@@ -206,10 +200,7 @@ impl Action {
             Action::TabConnection => t!("action_brief.tab_connection"),
             Action::Agents => t!("action_brief.agents"),
             Action::Watch => t!("action_brief.watch"),
-            Action::CompareSchema => t!("action_brief.compare_schema"),
             Action::CompareRows => t!("action_brief.compare_rows"),
-            Action::SnapshotSchema => t!("action_brief.snapshot_schema"),
-            Action::CompareSnapshot => t!("action_brief.compare_snapshot"),
             Action::Export => t!("action_brief.export"),
             Action::Redraw => t!("action_brief.redraw"),
             _ => self.describe(),
@@ -324,11 +315,9 @@ const ACTIONS: &[(Action, &str, &[&str])] = &[
     (Action::TabConnection, "tab_connection", &["Ctrl+K O"]),
     // Capitals: `u`, `h` and `k` stay free, for typing to search.
     (Action::Watch, "watch", &["Ctrl+K W"]),
-    // `C`: comparing (a schema, rows, with an old snapshot; saving one).
-    (Action::CompareSchema, "compare_schema", &["Ctrl+K C c"]),
-    (Action::CompareRows, "compare_rows", &["Ctrl+K C r"]),
-    (Action::SnapshotSchema, "snapshot_schema", &["Ctrl+K C s"]),
-    (Action::CompareSnapshot, "compare_snapshot", &["Ctrl+K C o"]),
+    // Capital: `c` is commit. (A schema is compared from the search:
+    // "compare the schema with …".)
+    (Action::CompareRows, "compare_rows", &["Ctrl+K C"]),
     // Capital: `e` is explain.
     (Action::Export, "export", &["Ctrl+K E"]),
     // As vim, less and the shells.
@@ -722,9 +711,8 @@ mod tests {
             assert_eq!(map.leader_step(&[c]), LeaderStep::Nothing);
         }
         assert_eq!(map.label(Action::ConnectionInfo), "Ctrl+K s i");
-        // Capitals are letters of their own: `C` a group, `c` commit.
-        assert_eq!(map.leader_step(&['C']), LeaderStep::Group);
-        assert_eq!(map.leader_step(&['C', 'c']), LeaderStep::Run(Action::CompareSchema));
+        // Capitals are letters of their own: `C` compares rows, `c` commits.
+        assert_eq!(map.leader_step(&['C']), LeaderStep::Run(Action::CompareRows));
         assert_eq!(map.leader_step(&['c']), LeaderStep::Run(Action::Commit));
 
         // A user's own: into a group of their own, or the old flat letter.

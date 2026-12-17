@@ -227,13 +227,48 @@ pub(super) fn draw_status_bar(f: &mut Frame, app: &mut App, area: Rect) {
     };
     left.push(Span::raw(" "));
     let mode_w = Line::from(left.clone()).width() as u16;
+    let mut connection_w = 0;
+    let in_results = app.notes.status_in_results && app.hits.results.width > 0;
+    let quiet = app.notes.status.is_empty() || in_results;
+    app.hits.tx_mode = Rect::default();
     if matches!(app.screen, Screen::Query) {
         // Leave the middle for messages: up to half the bar for the
         // connection, down to a third while a long message needs the room.
+        // The session's transaction, after the connection it's of: seen
+        // whatever pane is shown or zoomed. An open or failed one always;
+        // the idle mode where it fits: from 80 columns (F1 keeps its
+        // place), and beside a message only if both are whole. Labelled
+        // from 100 while nothing's said.
         let width = area.width as usize;
-        let message = app.notes.status.chars().count() + 6;
+        let (mut tx, mut idle) = tx_status(app, quiet && width >= 100);
+        if idle {
+            let mode_w = Line::from(tx.clone()).width();
+            let fits = if quiet {
+                // Beside the connection (at most half the bar), AI's state
+                // and F1, all whole.
+                let connection = Line::from(connection_status(app, width / 2)).width();
+                let ai = Line::from(ai_status(app)).width();
+                let f1: usize = chip("F1", t!("hint.all_keys"), false).iter().map(Span::width).sum();
+                width >= 80 && connection + mode_w + ai + f1 <= width
+            } else {
+                let whole = Line::from(connection_status(app, width)).width() + mode_w;
+                whole + app.notes.status.chars().count() + 4 <= width
+            };
+            if !fits {
+                (tx, idle) = (Vec::new(), false);
+            }
+        }
+        let tx_w = Line::from(tx.clone()).width() as u16;
+        let message = app.notes.status.chars().count() + 6 + usize::from(tx_w);
         let room = width.saturating_sub(message).clamp(width / 3, width / 2).max(24);
         left.extend(connection_status(app, room));
+        connection_w = Line::from(left.clone()).width() as u16 - mode_w;
+        let x = area.x + mode_w + connection_w;
+        if idle && x + tx_w <= area.right() {
+            // A click on the mode: the picker (its key is with the hints).
+            app.hits.tx_mode = Rect { x, y: area.y, width: tx_w, height: 1 };
+        }
+        left.extend(tx);
     }
 
     // Rows and timing are in the results pane. What agents did that's worth
@@ -245,8 +280,6 @@ pub(super) fn draw_status_bar(f: &mut Frame, app: &mut App, area: Rect) {
     // While no message needs the room: whether AI is on, beside the
     // connection's badges (READ-ONLY…). Not Ctrl+K: the one key to learn,
     // it needs no reminder.
-    let in_results = app.notes.status_in_results && app.hits.results.width > 0;
-    let quiet = app.notes.status.is_empty() || in_results;
     if matches!(app.screen, Screen::Query) && quiet {
         left.extend(ai_status(app));
     }
@@ -264,7 +297,7 @@ pub(super) fn draw_status_bar(f: &mut Frame, app: &mut App, area: Rect) {
     f.render_widget(Paragraph::new(Line::from(left)), l);
     f.render_widget(Paragraph::new(Line::from(right)).alignment(Alignment::Right), r);
     // Clicking the connection opens the connection info.
-    app.hits.connection = Rect { x: l.x + mode_w, width: l.width.saturating_sub(mode_w), ..l };
+    app.hits.connection = Rect { x: l.x + mode_w, width: connection_w.min(l.width.saturating_sub(mode_w)), ..l };
     app.hits.agent_note = if right_w > 0 { r } else { Rect::default() };
 
     // A message takes the middle; otherwise key hints, at the right. A
@@ -279,6 +312,51 @@ pub(super) fn draw_status_bar(f: &mut Frame, app: &mut App, area: Rect) {
         ))
     };
     f.render_widget(Paragraph::new(middle), mid);
+}
+
+/// The transaction after the connection: the mode while none is open (in
+/// orange when not the usual auto-commit; the picker's key, `Ctrl+K x`, is
+/// with the key hints); an open or failed one in full, with what to do.
+/// Nothing on a read-only connection: its badge says so. And whether it's
+/// the mode, to click. `labelled`:
+/// "Transaction:" before the mode, where there's room (in Lithuanian the
+/// mode agrees with it).
+fn tx_status(app: &App, labelled: bool) -> (Vec<Span<'static>>, bool) {
+    let t = theme();
+    if !app.connected() {
+        return (Vec::new(), false);
+    }
+    let key = |a: Action| app.keymap.short_label(a);
+    let spans = match app.connection.txn {
+        // A sandbox: its steps, in orange, and how to see and end it.
+        TxnState::Open if app.connection.sandbox.is_some() => {
+            let steps = app.connection.sandbox.as_ref().map_or(0, |s| s.steps.len());
+            vec![Span::styled(format!("● {}", tn!("tx.sandbox_steps", steps, key = key(Action::TxMode))), bold(t.warn))]
+        }
+        TxnState::Open => vec![Span::styled(
+            format!("● {}", t!("tx.uncommitted", commit = key(Action::Commit), rollback = key(Action::Rollback))),
+            bold(t.warn),
+        )],
+        TxnState::Aborted => {
+            vec![Span::styled(format!("✕ {}", t!("tx.failed", rollback = key(Action::Rollback))), bold(t.error))]
+        }
+        TxnState::Idle if app.connection.mode == ConnectionMode::ReadOnly => return (Vec::new(), false),
+        // Only the current one: the picker (a click, or its key) lists and
+        // explains them all. Auto-commit is the usual, said plainly; the
+        // others in orange, to be noticed.
+        TxnState::Idle => {
+            let mode = app.connection.tx_mode;
+            let style = if mode == TxMode::AutoCommit { fg(t.text) } else { bold(t.warn) };
+            let mut spans = Vec::new();
+            if labelled {
+                spans.push(Span::styled(format!("{} ", t!("tx.label")), muted()));
+            }
+            spans.push(Span::styled(format!("{} ▾", mode.short()), style));
+            spans.push(Span::raw("  "));
+            return (spans, true);
+        }
+    };
+    (spans.into_iter().chain([Span::raw("  ")]).collect(), false)
 }
 
 /// Whether AI is on, and with which model (`Ctrl+K q` asks it).
@@ -432,6 +510,20 @@ fn key_hints(app: &App, width: u16) -> Vec<Span<'static>> {
         // Every key: one key shown in every pane, F1, which is never typed.
         // Full hints don't: Ctrl+K, the key to learn, isn't said either.
         chips.push(chip("F1", t!("hint.all_keys"), false));
+    }
+    // The transaction modes' picker, while one can be picked, before F1;
+    // the first to go where the bar's short.
+    let pickable = matches!(app.screen, Screen::Query)
+        && app.connected()
+        && app.connection.txn == TxnState::Idle
+        && app.connection.mode != ConnectionMode::ReadOnly;
+    if pickable {
+        let tx = chip(&keys.short_label(Action::TxMode), t!("hint.transaction"), false);
+        let all: usize = chips.iter().flatten().map(Span::width).sum();
+        if all + tx.iter().map(Span::width).sum::<usize>() <= width as usize {
+            let at = chips.len().saturating_sub(1);
+            chips.insert(at, tx);
+        }
     }
     let mut spans = Vec::new();
     let mut used = 0;

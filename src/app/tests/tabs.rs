@@ -800,7 +800,8 @@ fn a_command_reached_without_its_key_comes_first_next_time() {
 
 /// A refused command says why, and isn't kept; a list to pick
 /// from (the watch's intervals) has only its picks, not the command that
-/// opened it again; with no snapshots, Ctrl+K C o says how to save one.
+/// opened it again; with no other connection, comparing rows says to open
+/// one.
 #[test]
 fn refused_commands_arent_kept_and_pick_lists_have_only_picks() {
     use crate::app::commands::Command;
@@ -812,10 +813,10 @@ fn refused_commands_arent_kept_and_pick_lists_have_only_picks() {
     let items = app.palette_items();
     assert!(!items.is_empty() && items.iter().all(|c| matches!(c, Command::Watch(_))), "{items:?}");
     app.popups.palette = None;
-    app.run_command_reached(Command::Action(Action::CompareSnapshot));
+    app.run_command_reached(Command::Action(Action::CompareRows));
     assert!(app.popups.palette.is_none());
-    assert!(!app.ran_lately(Command::Action(Action::CompareSnapshot)), "refused: not kept");
-    assert!(app.notes.status.contains(&app.keymap.label(Action::SnapshotSchema).to_string()), "{}", app.notes.status);
+    assert!(!app.ran_lately(Command::Action(Action::CompareRows)), "refused: not kept");
+    assert!(app.notes.status.starts_with("Open another connection in a tab first"), "{}", app.notes.status);
 }
 
 /// `w` on a failed run goes to where that run failed: its own place, kept
@@ -899,7 +900,7 @@ fn back_from_a_pick_list_the_whole_list_again() {
 }
 
 /// A pick list keeps to its kind: the watch's intervals, not the
-/// comparisons or snapshots, whatever's left of its words.
+/// comparisons, whatever's left of its words.
 #[test]
 fn a_pick_list_keeps_to_its_kind() {
     use crate::app::commands::Command;

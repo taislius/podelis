@@ -5,7 +5,7 @@ expression: "screens.join(\"\\n\")"
 Query
 "   PODĖLIS v0.0.0     │  project:  shop  · connection:  prod                    "
 "┎ QUERY ──┰────────────────────────────────────────────────────────────────────┐"
-"┌ CTRL+K  1/17 ────────────────────────────────────────────────────────────────┐"
+"┌ CTRL+K  1/18 ────────────────────────────────────────────────────────────────┐"
 "│  Keys  Query  Edit  Results  Schema  Tabs  Connection  View                  │"
 "│                                                                              │"
 "│ Run                                                                          │"
@@ -13,6 +13,7 @@ Query
 "│     Run the statement at the cursor                                       F6 │"
 "│     Explain (plan only)                                                   F7 │"
 "│ a   Explain analyze (runs it)                                                │"
+"│ C   Compare the query's rows with another connection                         │"
 "│ q   Ask AI to write the SQL…                                                 │"
 "│ y   AI                                                                     ► │"
 "│                                                                              │"
@@ -21,12 +22,11 @@ Query
 "│ r   Roll back the open transaction                                           │"
 "│ x   Transaction mode…                                                        │"
 "│                                                                              │"
-"│ Statement                                                                    │"
 "│                                                                              │"
 "│                                                                              │"
 "│                                                                              │"
 "│ ←→ tabs · ↑↓ move · ↵ run · a letter runs it · / search · Esc                │"
-" ● prod  db.internal:3306 · MySQL   AI off ────────────────────── F1  all keys  "
+" ● prod  db.internal:3306 · MySQL  auto-commit ▾   AI off ─────── F1  all keys  "
 
 Edit
 "   PODĖLIS v0.0.0     │  project:  shop  · connection:  prod                    "
@@ -52,7 +52,7 @@ Edit
 "│ ←→ tabs · ↑↓ move · ↵ run · a letter runs it · / search · Esc                │"
 "└──────────────────────────────────────────────────────────────────────────────┘"
 "└──────────────────────────────────────────────────────────────────────────────┘"
-" ● prod  db.internal:3306 · MySQL   AI off                        F1  all keys  "
+" ● prod  db.internal:3306 · MySQL  auto-commit ▾   AI off         F1  all keys  "
 
 Results
 "   PODĖLIS v0.0.0     │  project:  shop  · connection:  prod                    "
@@ -78,12 +78,12 @@ Results
 "│                                                                              │"
 "│                                                                              │"
 "│ ←→ tabs · ↑↓ move · ↵ run · a letter runs it · / search · Esc                │"
-" ● prod  db.internal:3306 · MySQL   AI off ────────────────────── F1  all keys  "
+" ● prod  db.internal:3306 · MySQL  auto-commit ▾   AI off ─────── F1  all keys  "
 
 Schema
 "   PODĖLIS v0.0.0     │  project:  shop  · connection:  prod                    "
 "┎ QUERY ──┰────────────────────────────────────────────────────────────────────┐"
-"┌ CTRL+K  1/12 ────────────────────────────────────────────────────────────────┐"
+"┌ CTRL+K  1/11 ────────────────────────────────────────────────────────────────┐"
 "│  Keys  Query  Edit  Results  Schema  Tabs  Connection  View                  │"
 "│                                                                              │"
 "│ Look                                                                         │"
@@ -99,12 +99,12 @@ Schema
 "│                                                                              │"
 "│ Find                                                                         │"
 "│     Filter by name                                                         / │"
-"│                                                                              │"
-"│                                                                              │"
+"│     Order by name, rows or size                                            o │"
+"│     Show / hide system tables                                              . │"
 "│                                                                              │"
 "│                                                                              │"
 "│ ←→ tabs · ↑↓ move · ↵ run · a letter runs it · / search · Esc                │"
-" ● prod  db.internal:3306 · MySQL   AI off ────────────────────── F1  all keys  "
+" ● prod  db.internal:3306 · MySQL  auto-commit ▾   AI off ─────── F1  all keys  "
 
 Tabs
 "   PODĖLIS v0.0.0     │  project:  shop  · connection:  prod                    "
@@ -130,7 +130,7 @@ Tabs
 "│                                                                              │"
 "│ CELL 01:id  int4   NULL AS ∅                       1–3 / 3  · 3 cols  · 4 ms │"
 "└──────────────────────────────────────────────────────────────────────────────┘"
-" ● prod  db.internal:3306 · MySQL   AI off                        F1  all keys  "
+" ● prod  db.internal:3306 · MySQL  auto-commit ▾   AI off         F1  all keys  "
 
 Connection
 "   PODĖLIS v0.0.0     │  project:  shop  · connection:  prod                    "
@@ -156,7 +156,7 @@ Connection
 "│                                                                              │"
 "│ CELL 01:id  int4   NULL AS ∅                       1–3 / 3  · 3 cols  · 4 ms │"
 "└──────────────────────────────────────────────────────────────────────────────┘"
-" ● prod  db.internal:3306 · MySQL   AI off                        F1  all keys  "
+" ● prod  db.internal:3306 · MySQL  auto-commit ▾   AI off         F1  all keys  "
 
 View
 "   PODĖLIS v0.0.0     │  project:  shop  · connection:  prod                    "
@@ -182,7 +182,7 @@ View
 "│ ←→ tabs · ↑↓ move · ↵ run · a letter runs it · / search · Esc                │"
 "└──────────────────────────────────────────────────────────────────────────────┘"
 "└──────────────────────────────────────────────────────────────────────────────┘"
-" ● prod  db.internal:3306 · MySQL   AI off                        F1  all keys  "
+" ● prod  db.internal:3306 · MySQL  auto-commit ▾   AI off         F1  all keys  "
 
 Keys
 "   PODĖLIS v0.0.0     │  project:  shop  · connection:  prod                    "
@@ -199,7 +199,7 @@ Keys
 "│ AI            q  ask   y  AI…                                                │"
 "│ CONNECTION    o  open   d  disconnect   j  open connections…                 │"
 "│               O  tab's connection…   p  projects   P  switch project…        │"
-"│               s  server…   C  compare…                                       │"
+"│               s  server…   C  compare rows                                   │"
 "│ TABS          g  tabs…   t  rename tab   l  library   [  Previous tab        │"
 "│               ]  Next tab                                                    │"
 "│ VIEW          n  navigator   z  zoom   Space  messages…   W  watch…          │"
@@ -208,4 +208,4 @@ Keys
 "│                                                                              │"
 "│ ←→ the menus · / searches every command · Esc closes                         │"
 "└──────────────────────────────────────────────────────────────────────────────┘"
-" ● prod  db.internal:3306 · MySQL   AI off                        F1  all keys  "
+" ● prod  db.internal:3306 · MySQL  auto-commit ▾   AI off         F1  all keys  "

@@ -11,6 +11,7 @@ Run (the selection, or everything)  [F5]
 Run the statement at the cursor  [F6]
 Explain (plan only)  [F7]
 Explain analyze (runs it)  [Ctrl+K a]
+Compare the query's rows with another connection  [Ctrl+K C]  (dimmed)
 Ask AI to write the SQL…  [Ctrl+K q]  (dimmed)
 Explain in plain words (AI)  [Ctrl+K y y]  (dimmed)
 What AI is told about the data…  [Ctrl+K y k]

@@ -421,11 +421,9 @@ impl App {
             DbEventKind::PipeDone(command, result) => self.pipe_done(&command, result),
             DbEventKind::TableDetails { schema, table, result } => self.apply_details(&schema, &table, result),
             DbEventKind::SchemaCompared { other, result } => self.schema_compared(&other, result),
-            DbEventKind::SnapshotSaved(result) => self.snapshot_saved(result),
             DbEventKind::Guarded { sql, offset, infos, filled, scans } => {
                 self.guarded(sql, offset, infos, filled, &scans);
             }
-            DbEventKind::SnapshotCompared(result) => self.snapshot_compared(result),
             DbEventKind::RowsCompared { other, result } => self.rows_compared(&other, *result),
             DbEventKind::Opened { what, command, result } => self.opened(&what, &command, result),
             DbEventKind::Followed(followed) => {
@@ -1120,10 +1118,6 @@ pub(super) enum DbEventKind {
         line: usize,
         plan: Option<QueryOutcome>,
     },
-    /// A schema snapshot saved: its file and how many tables, or why not.
-    SnapshotSaved(Result<(PathBuf, usize), String>),
-    /// This connection's schema and a saved snapshot of it, to compare.
-    SnapshotCompared(Result<(Vec<crate::transfer::diff::TableShape>, crate::transfer::snapshots::Snapshot), String>),
     /// Both sides' schemas, for comparing.
     SchemaCompared {
         other: query_screen::compare::Other,

@@ -28,10 +28,8 @@ pub struct Hits {
     pub conn_menu: Rect,
     pub editor: Rect,
     pub editor_text: Rect,
-    /// The write modes in the editor's footer.
+    /// The transaction mode in the status bar: a click opens the picker.
     pub tx_mode: Rect,
-    /// The `?` beside the modes: opens the picker, with what each one does.
-    pub tx_help: Rect,
     pub tx_picker: Rect,
     pub export_form: Rect,
     pub export_form_spots: Vec<(Rect, super::export_form::ExportClick)>,

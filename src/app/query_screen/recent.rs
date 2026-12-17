@@ -26,7 +26,7 @@ pub struct Recent {
 }
 
 /// A command's name in the file: none for one picked from a list by its
-/// place (a tab, a project, a snapshot), which is another one next time.
+/// place (a tab, a project, a connection), which is another one next time.
 fn name(command: Command) -> Option<String> {
     match command {
         Command::SwitchTab(_)
@@ -34,7 +34,6 @@ fn name(command: Command) -> Option<String> {
         | Command::OpenDatabase(_)
         | Command::SwitchProject(_)
         | Command::OpenSaved(_)
-        | Command::CompareSnapshot(_)
         | Command::CompareSchema(Some(_))
         | Command::CompareRows(Some(_))
         | Command::AllCommands

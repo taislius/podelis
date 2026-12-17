@@ -432,7 +432,7 @@ pub fn row_diff(here: &QueryOutcome, there: &QueryOutcome) -> Result<RowDiff, St
             match theirs.get(key) {
                 None => {
                     missing += 1;
-                    out.push(tagged("− here", row));
+                    out.push(tagged(t!("compare.tag_only_here"), row));
                 }
                 Some(other) => {
                     matched.insert(key);
@@ -440,15 +440,15 @@ pub fn row_diff(here: &QueryOutcome, there: &QueryOutcome) -> Result<RowDiff, St
                         same += 1;
                     } else {
                         changed += 1;
-                        out.push(tagged("≠ here", row));
-                        out.push(tagged("≠ there", other));
+                        out.push(tagged(t!("compare.tag_changed_here"), row));
+                        out.push(tagged(t!("compare.tag_changed_there"), other));
                     }
                 }
             }
         }
         for row in there.rows.iter().filter(|r| !matched.contains(r[0].as_deref().unwrap_or_default())) {
             extra += 1;
-            out.push(tagged("+ there", row));
+            out.push(tagged(t!("compare.tag_only_there"), row));
         }
     } else {
         // Whole rows, counting repeats.
@@ -464,7 +464,7 @@ pub fn row_diff(here: &QueryOutcome, there: &QueryOutcome) -> Result<RowDiff, St
                 }
                 _ => {
                     missing += 1;
-                    out.push(tagged("− here", row));
+                    out.push(tagged(t!("compare.tag_only_here"), row));
                 }
             }
         }
@@ -474,11 +474,11 @@ pub fn row_diff(here: &QueryOutcome, there: &QueryOutcome) -> Result<RowDiff, St
             {
                 *n -= 1;
                 extra += 1;
-                out.push(tagged("+ there", row));
+                out.push(tagged(t!("compare.tag_only_there"), row));
             }
         }
     }
-    let columns = std::iter::once("diff".to_string()).chain(here.columns.iter().cloned()).collect();
+    let columns = std::iter::once(t!("compare.tag_column").to_string()).chain(here.columns.iter().cloned()).collect();
     let column_types = std::iter::once(String::new()).chain(here.column_types.iter().cloned()).collect();
     let outcome = QueryOutcome {
         columns,
@@ -777,6 +777,16 @@ mod tests {
         assert_eq!((diff.only_here, diff.only_there, diff.changed, diff.same), (1, 1, 1, 1));
         assert_eq!(tags(&diff), ["≠ here 2 ben", "≠ there 2 benas", "− here 3 cleo", "+ there 4 dan"]);
         assert_eq!(diff.outcome.columns, ["diff", "id", "name"]);
+    }
+
+    #[test]
+    fn the_tags_are_in_the_interfaces_language() {
+        let _language = crate::i18n::on_this_thread("lt");
+        let here = result(&["id", "name"], &[&["1", "ana"], &["2", "ben"], &["3", "cleo"]]);
+        let there = result(&["id", "name"], &[&["1", "ana"], &["2", "benas"], &["4", "dan"]]);
+        let diff = row_diff(&here, &there).unwrap();
+        assert_eq!(tags(&diff), ["≠ čia 2 ben", "≠ ten 2 benas", "− čia 3 cleo", "+ ten 4 dan"]);
+        assert_eq!(diff.outcome.columns, ["skirtumas", "id", "name"]);
     }
 
     #[test]

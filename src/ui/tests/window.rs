@@ -347,7 +347,9 @@ fn the_footer_leaves_the_run_keys_to_the_editor() {
         let footer = screen.lines().last().unwrap();
         // Nor F1, nor Ctrl+K: the one key to learn needs no reminder.
         assert!(footer.contains("sort") || footer.contains("expand"), "{focus:?}: {footer}");
-        assert!(!footer.contains("^K") && !footer.contains("F5") && !footer.contains("F1"), "{focus:?}: {footer}");
+        // (Bar the transaction modes' picker, said where there's room.)
+        let hints = footer.replace("^K x  transaction", "");
+        assert!(!hints.contains("^K") && !hints.contains("F5") && !hints.contains("F1"), "{focus:?}: {footer}");
     }
 }
 

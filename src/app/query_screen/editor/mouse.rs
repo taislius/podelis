@@ -108,10 +108,10 @@ impl App {
         true
     }
 
-    /// The footer's write mode, or its key: the picker, to choose one on
+    /// The status bar's transaction mode: the picker, to choose one on
     /// purpose. True if it was one.
     pub(in crate::app) fn click_tx_footer(&mut self, hits: &Hits, x: u16, y: u16) -> bool {
-        if !inside(hits.tx_help, x, y) && !inside(hits.tx_mode, x, y) {
+        if !inside(hits.tx_mode, x, y) {
             return false;
         }
         self.open_tx_picker();

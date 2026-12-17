@@ -287,7 +287,7 @@ fn the_write_mode_is_one_word_and_a_click_picks_another() {
     let screen = render(&mut app, 120, 30);
     assert!(screen.contains("auto-commit ▾") && !screen.contains(TxMode::Manual.short()), "{screen}");
     // A click on it opens the picker, changing nothing yet; the row stays.
-    let (modes, help) = (app.hits.tx_mode, app.hits.tx_help);
+    let modes = app.hits.tx_mode;
     let height = app.panes.editor_height;
     click(&mut app, modes.x + 1, modes.y);
     assert_eq!(app.popups.tx_picker, Some(TxMode::AutoCommit));
@@ -300,10 +300,14 @@ fn the_write_mode_is_one_word_and_a_click_picks_another() {
     assert_eq!(app.connection.tx_mode, TxMode::Manual);
     assert!(screen.contains(&format!("{} ▾", TxMode::Manual.short())), "{screen}");
 
-    // The picker's key after them says how to open it from the keyboard;
-    // a click there opens every mode's explanation, keeping the mode.
-    assert!(screen.contains("^K x "), "{screen}");
-    let screen = click(&mut app, help.x + 1, help.y);
+    // The picker's key is with the key hints, not after the mode; a click
+    // on the mode opens every mode's explanation, keeping the mode.
+    // (Hints are said while no message is.)
+    app.notes.status.clear();
+    let bar = render(&mut app, 120, 30).lines().last().unwrap().to_string();
+    assert!(bar.contains("manual ▾  ") && bar.contains("^K x  transaction"), "{bar}");
+    let modes = app.hits.tx_mode;
+    let screen = click(&mut app, modes.x + 1, modes.y);
     assert_eq!(app.popups.tx_picker, Some(TxMode::Manual));
     assert_eq!(app.connection.tx_mode, TxMode::Manual);
     for mode in TxMode::ALL {
@@ -314,7 +318,7 @@ fn the_write_mode_is_one_word_and_a_click_picks_another() {
     assert!(app.popups.tx_picker.is_none());
     assert_eq!(app.connection.tx_mode, TxMode::Manual);
     // A click on a row picks that mode; on its border, nothing happens.
-    click(&mut app, help.x + 1, help.y);
+    click(&mut app, modes.x + 1, modes.y);
     let picker = app.hits.tx_picker;
     click(&mut app, picker.x + 2, picker.y);
     assert!(app.popups.tx_picker.is_some(), "the border");
@@ -322,14 +326,15 @@ fn the_write_mode_is_one_word_and_a_click_picks_another() {
     assert!(app.popups.tx_picker.is_none());
     assert_eq!(app.connection.tx_mode, TxMode::RollbackOnly);
 
-    // Read-only has no modes to explain.
+    // Read-only has no modes to pick: neither the mode nor its key.
     app.connection.mode = ConnectionMode::ReadOnly;
-    render(&mut app, 120, 30);
-    assert_eq!(app.hits.tx_help.width, 0);
+    let screen = render(&mut app, 120, 30);
+    assert_eq!(app.hits.tx_mode.width, 0);
+    assert!(!screen.lines().last().unwrap().contains("^K x"), "{screen}");
 }
 
 #[test]
-fn a_long_message_is_cut_beside_the_write_modes_and_opens_whole() {
+fn a_long_message_is_cut_and_opens_whole() {
     let click = |app: &mut App, r: ratatui::layout::Rect| {
         app.handle_mouse(crossterm::event::MouseEvent {
             kind: crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left),
@@ -345,10 +350,8 @@ fn a_long_message_is_cut_beside_the_write_modes_and_opens_whole() {
     app.focus = Focus::Editor;
     app.notes.editor_note = Some(long.clone());
     let screen = render(&mut app, 120, 30);
-    // (The write mode said without its label: the message has the room.)
-    let row = screen.lines().find(|l| l.contains("auto-commit")).unwrap_or_else(|| panic!("{screen}"));
-    assert!(row.contains("Refused because") && row.contains('…') && row.contains("^K x"), "{row}");
-    assert!(app.hits.tx_mode.width > 0 && !row.contains("the end"), "{row}");
+    let row = screen.lines().find(|l| l.contains("Refused because")).unwrap_or_else(|| panic!("{screen}"));
+    assert!(row.contains('…') && !row.contains("the end"), "{row}");
 
     // A click opens it whole.
     let note = app.hits.editor_note;
@@ -429,16 +432,13 @@ fn picking_a_mode_by_key_is_quiet_too_and_what_stops_a_change_still_says_why() {
     assert_eq!(app.connection.tx_mode, TxMode::RollbackOnly);
     assert!(app.notes.editor_note.is_none() && app.notes.status.is_empty());
 
-    // Read-only: a click on the mode changes nothing, and says why.
+    // Read-only: no mode in the status bar (its badge says it), and the
+    // picker's key changes nothing, saying why.
     app.connection.mode = ConnectionMode::ReadOnly;
     render(&mut app, 120, 30);
-    let modes = app.hits.tx_mode;
-    app.handle_mouse(crossterm::event::MouseEvent {
-        kind: crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left),
-        column: modes.x + 1,
-        row: modes.y,
-        modifiers: KeyModifiers::NONE,
-    });
+    assert_eq!(app.hits.tx_mode.width, 0);
+    app.handle_key(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::CONTROL));
+    app.handle_key(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE));
     assert_eq!(app.connection.tx_mode, TxMode::RollbackOnly);
     assert_eq!(app.notes.editor_note.as_deref(), Some(t!("review.read_only")));
     assert!(app.notes.editor_note_is_error);
@@ -565,49 +565,51 @@ fn the_footer_says_only_the_cursors_statements_problem() {
         source: HintSource::Server,
         nth: None,
     });
-    let footer = |app: &mut App| {
-        let screen = render(app, 100, 20);
-        screen.lines().find(|l| l.contains("auto-commit")).unwrap_or_default().to_string()
-    };
+    let footer = |app: &mut App| render(app, 100, 20);
     app.tab.editor.set_cursor((0, 3));
     assert!(footer(&mut app).contains("SERVER line 1"), "{}", footer(&mut app));
     app.tab.editor.set_cursor((1, 3));
     assert!(!footer(&mut app).contains("SERVER"), "{}", footer(&mut app));
 }
 
-/// Beside a problem it shows, the write mode is said without its label
-/// where the footer's under 100 columns; with room, with nothing to say,
-/// or with a problem it doesn't show (another statement's), with it.
+/// The transaction is the connection's: in the status bar, after it, seen
+/// whatever pane is shown (the results zoomed too). Labelled where there's
+/// room and nothing's said; beside a message only if both fit whole (an
+/// open transaction always); under 80 columns F1 keeps its place.
 #[test]
-fn the_write_mode_gives_a_shown_problem_room_where_the_footer_is_narrow() {
+fn the_transaction_is_in_the_status_bar_whatever_pane_shows() {
     let (mut app, _dir) = query_app();
-    let hint = |offset| SyntaxHint {
-        message: "syntax error at or near \"form\"".into(),
-        offset: Some(offset),
-        len: Some(4),
-        source: HintSource::Server,
-        nth: None,
-    };
-    let footer = |app: &mut App, width| {
-        let screen = render(app, width, 24);
-        screen.lines().find(|l| l.contains("auto-commit")).unwrap_or_else(|| panic!("{screen}")).to_string()
-    };
-    app.tab.syntax_hint = Some(hint(0));
-    let narrow = footer(&mut app, 90);
-    assert!(narrow.contains("syntax error") && !narrow.contains("Transaction"), "{narrow}");
-    let wide = footer(&mut app, 170);
-    assert!(wide.contains("syntax error") && wide.contains("Transaction"), "{wide}");
-    app.tab.syntax_hint = None;
-    assert!(footer(&mut app, 90).contains("Transaction"));
-    // Another statement's problem isn't shown: nothing to give room to.
-    app.tab.editor.set_text("select * from nope;\nselect * from users;");
-    app.tab.editor.set_cursor((1, 3));
-    app.tab.syntax_hint = Some(hint(14));
-    let other = footer(&mut app, 90);
-    assert!(!other.contains("SERVER") && other.contains("Transaction"), "{other}");
+    app.notes.status.clear();
+    let bar = |app: &mut App, width| render(app, width, 24).lines().last().unwrap().to_string();
+    // The picker's key with the key hints, before F1.
+    let wide = bar(&mut app, 120);
+    assert!(wide.contains("Transaction: auto-commit ▾  ") && wide.contains("^K x  transaction   F1"), "{wide}");
+    let narrow = bar(&mut app, 90);
+    assert!(narrow.contains("auto-commit ▾") && !narrow.contains("Transaction:"), "{narrow}");
+    let tiny = bar(&mut app, 70);
+    assert!(tiny.contains("F1") && !tiny.contains("auto-commit"), "{tiny}");
+    // Not in the editor's footer any more.
+    let screen = render(&mut app, 120, 24);
+    assert_eq!(screen.matches("auto-commit").count(), 1, "{screen}");
+    // The results zoomed: still there.
+    app.focus = Focus::Results;
+    app.panes.zoomed = true;
+    assert!(bar(&mut app, 120).contains("auto-commit ▾"));
+    // A message: beside it unlabelled while both fit; a long one gets the
+    // room; an open transaction stays.
+    app.notes.status = "Saved".into();
+    let said = bar(&mut app, 120);
+    assert!(said.contains("Saved") && said.contains("auto-commit ▾") && !said.contains("Transaction:"), "{said}");
+    app.notes.status = format!("Saved {}", "and more ".repeat(8));
+    let long = bar(&mut app, 100);
+    assert!(long.contains("and more and more") && !long.contains("auto-commit"), "{long}");
+    app.notes.status = "Saved".into();
+    app.connection.txn = TxnState::Open;
+    let open = bar(&mut app, 90);
+    assert!(open.contains("● uncommitted · ^K c commit · ^K r undo") && open.contains("Saved"), "{open}");
 }
 
-/// In Lithuanian the modes agree with *transakcija*: the footer says
+/// In Lithuanian the modes agree with *transakcija*: the status bar says
 /// "Transakcija: automatinė ▾", then the one picked.
 #[test]
 fn the_lithuanian_modes_agree_with_transakcija() {
@@ -615,6 +617,7 @@ fn the_lithuanian_modes_agree_with_transakcija() {
     let _language = crate::i18n::on_this_thread("lt");
     let (mut app, _dir) = query_app();
     app.focus = Focus::Editor;
+    app.notes.status.clear();
     let screen = render(&mut app, 120, 30);
     assert!(screen.contains("Transakcija: automatinė ▾"), "{screen}");
     for (mode, word) in [(TxMode::Manual, "rankinė ▾"), (TxMode::RollbackOnly, "visada atšaukiama ▾")] {
@@ -622,4 +625,43 @@ fn the_lithuanian_modes_agree_with_transakcija() {
         let screen = render(&mut app, 120, 30);
         assert!(screen.contains(word), "{screen}");
     }
+}
+
+/// An open sandbox is said in the status bar, with how to see it: its
+/// steps in orange, whatever pane is shown.
+#[test]
+fn an_open_sandbox_is_said_in_the_status_bar() {
+    let (mut app, _dir) = query_app();
+    let step = |i: usize| crate::app::SandboxStep {
+        sql: format!("update orders set status = 'shipped' where id = {i}"),
+        tables: vec!["orders".into()],
+        rows: 1,
+        ddl: false,
+    };
+    app.connection.sandbox = Some(crate::app::Sandbox::for_tests((1..=2).map(step).collect()));
+    app.connection.txn = TxnState::Open;
+    app.focus = Focus::Results;
+    app.panes.zoomed = true;
+    let bar = render(&mut app, 140, 24).lines().last().unwrap().to_string();
+    assert!(bar.contains("● SANDBOX · 2 steps · ^K x to see, undo or end it"), "{bar}");
+}
+
+/// The idle transaction mode never pushes F1 off the bar: with a long host
+/// and AI on at 80 columns it gives way; with room, it's there.
+#[test]
+fn the_transaction_mode_leaves_f1_its_place() {
+    let (mut app, _dir) = query_app();
+    app.notes.status.clear();
+    let model: podelis_ai::models::ModelConfig = toml::from_str(
+        "name = \"claude\"\napi = \"anthropic\"\nmodel = \"claude-opus-5-5\"\nurl = \"http://localhost:11434\"",
+    )
+    .unwrap();
+    app.settings.models = vec![model];
+    app.connection.form.host = "replica-07.billing.eu-west-1.internal.example.com".into();
+    let bar = render(&mut app, 80, 24).lines().last().unwrap().to_string();
+    assert!(bar.contains("F1") && !bar.contains("auto-commit"), "{bar}");
+    app.connection.form.host = "db".into();
+    app.settings.models.clear();
+    let bar = render(&mut app, 80, 24).lines().last().unwrap().to_string();
+    assert!(bar.contains("F1") && bar.contains("auto-commit"), "{bar}");
 }

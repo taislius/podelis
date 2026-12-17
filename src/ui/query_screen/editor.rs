@@ -595,13 +595,11 @@ fn draw_run_buttons(f: &mut Frame, buttons: &[(String, Action)], area: Rect) -> 
     hits
 }
 
-/// Notes about typing (completions, the syntax hint) on the left, the write
-/// modes on the right.
+/// Notes about typing (completions, the syntax hint), and which statement
+/// F6 runs. (The transaction is the connection's: in the status bar.)
 fn draw_controls(f: &mut Frame, app: &mut App, area: Rect) {
     let t = theme();
     f.render_widget(Block::default().style(Style::default().bg(t.inset)), area);
-    app.hits.tx_mode = Rect::default();
-    app.hits.tx_help = Rect::default();
     app.hits.editor_note = Rect::default();
     app.hits.syntax_hint = Rect::default();
     if let Some(bar) = &app.editing.find {
@@ -619,29 +617,20 @@ fn draw_controls(f: &mut Frame, app: &mut App, area: Rect) {
         |offset: Option<usize>| offset.is_none_or(|o| here.as_ref().is_none_or(|r| r.contains(&o) || o == r.end));
     // What the left says, decided once: the editor's own message first
     // (what was done here, or why not), else the cursor's statement's
-    // problem. Something to say: the write mode gives it room, said
-    // without its label where the footer's narrow.
+    // problem.
     let note = app.notes.editor_note.as_ref();
     let hint = app.tab.syntax_hint.as_ref().filter(|h| note.is_none() && hint_is_here(h.offset));
-    let saying = note.is_some() || hint.is_some();
-    let right = Line::from(tx_status(app, area.width, saying));
-    let right_w = right.width() as u16;
     // Which statement F6 runs, when there's more than one and no selection.
     let position = position
         .filter(|&(_, total)| total > 1 && area.width >= 60 && app.tab.editor.selection().is_none())
         .map(|(nth, total)| format!("{}   ", t!("editor.statement_of", nth = nth, total = total)))
         .unwrap_or_default();
-    let [l, middle, r] = Layout::default()
+    let [l, middle] = Layout::default()
         .direction(Direction::Horizontal)
-        .constraints([
-            Constraint::Min(0),
-            Constraint::Length(position.chars().count() as u16),
-            Constraint::Length(right_w.min(area.width)),
-        ])
+        .constraints([Constraint::Min(0), Constraint::Length(position.chars().count() as u16)])
         .areas(area);
     f.render_widget(Paragraph::new(Span::styled(position, muted())), middle);
-    // In the room the write modes leave; a click or Ctrl+K Space shows the
-    // message whole.
+    // A click or Ctrl+K Space shows the message whole.
     let left = if let Some(note) = note {
         let style = if app.notes.editor_note_is_error { bold(t.error) } else { fg(t.text) };
         let room = usize::from(l.width.saturating_sub(1));
@@ -678,7 +667,6 @@ fn draw_controls(f: &mut Frame, app: &mut App, area: Rect) {
         Line::default()
     };
     f.render_widget(Paragraph::new(left), l);
-    f.render_widget(Paragraph::new(right).alignment(Alignment::Right), r);
     if app.notes.editor_note.is_some() {
         app.hits.editor_note = l;
     }
@@ -687,20 +675,6 @@ fn draw_controls(f: &mut Frame, app: &mut App, area: Rect) {
         && app.tab.syntax_hint.as_ref().is_some_and(|h| h.offset.is_some() && hint_is_here(h.offset))
     {
         app.hits.syntax_hint = l;
-    }
-    // Clicking the write modes cycles them; the picker's key at their end
-    // opens it, explaining them.
-    if app.connection.txn == TxnState::Idle {
-        app.hits.tx_mode = r;
-        let help_w = tx_help_width(app);
-        if app.connection.mode != ConnectionMode::ReadOnly && r.width >= help_w {
-            let [modes, help] = Layout::default()
-                .direction(Direction::Horizontal)
-                .constraints([Constraint::Min(0), Constraint::Length(help_w)])
-                .areas(r);
-            app.hits.tx_mode = modes;
-            app.hits.tx_help = help;
-        }
     }
 }
 
@@ -729,59 +703,6 @@ fn with_statements<T>(app: &App, ask: impl FnOnce(&crate::language::Statements, 
         let cached = cache.as_ref()?;
         ask(&cached.statements, app.tab.editor.cursor_offset())
     })
-}
-
-/// What follows the modes: the key of the picker that explains them
-/// (`Ctrl+K x`), a click there opening it too.
-fn tx_help(app: &App) -> String {
-    format!(" {}", app.keymap.short_label(Action::TxMode))
-}
-
-/// The picker's key and the room around it, to click.
-fn tx_help_width(app: &App) -> u16 {
-    tx_help(app).chars().count() as u16 + 1
-}
-
-/// The footer's right: the transaction modes to pick from, or, while a
-/// transaction is open, what to do about it (the status bar shows the
-/// connection's production or read-only mode). `saying`: the footer's left
-/// says something (a note, a problem it shows): under 100 columns an idle
-/// mode is said without its label then (an open or failed transaction is
-/// said whole: it's what matters most).
-fn tx_status(app: &App, width: u16, saying: bool) -> Vec<Span<'static>> {
-    let compact = saying && width < 100;
-    let t = theme();
-    let key = |a: Action| app.keymap.short_label(a);
-    let mut spans = match app.connection.txn {
-        // A sandbox: its steps, in orange, and how to see and end it.
-        TxnState::Open if app.connection.sandbox.is_some() => {
-            let steps = app.connection.sandbox.as_ref().map_or(0, |s| s.steps.len());
-            vec![Span::styled(format!("● {}", tn!("tx.sandbox_steps", steps, key = key(Action::TxMode))), bold(t.warn))]
-        }
-        TxnState::Open => vec![Span::styled(
-            format!("● {}", t!("tx.uncommitted", commit = key(Action::Commit), rollback = key(Action::Rollback))),
-            bold(t.warn),
-        )],
-        TxnState::Aborted => {
-            vec![Span::styled(format!("✕ {}", t!("tx.failed", rollback = key(Action::Rollback))), bold(t.error))]
-        }
-        TxnState::Idle if app.connection.mode == ConnectionMode::ReadOnly => {
-            vec![Span::styled(t!("tx.label"), muted()), Span::styled(format!(" {}", t!("tx.read_only")), dim())]
-        }
-        // Only the current one: the picker (a click, or its key) lists and
-        // explains them all. Automatic is the usual, said plainly; the others
-        // in orange, to be noticed.
-        TxnState::Idle => {
-            let mut spans = if compact { Vec::new() } else { vec![Span::styled(t!("tx.label"), muted())] };
-            let mode = app.connection.tx_mode;
-            let style = if mode == TxMode::AutoCommit { fg(t.text) } else { bold(t.warn) };
-            spans.push(Span::styled(format!(" {} ▾", mode.short()), style));
-            spans.push(Span::styled(tx_help(app), muted()));
-            spans
-        }
-    };
-    spans.push(Span::raw(" "));
-    spans
 }
 
 /// The autocomplete list, just below the cursor (or above it when there's

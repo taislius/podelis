@@ -1,13 +1,12 @@
 ---
 source: src/ui/tests/agents.rs
-assertion_line: 61
 expression: "render(&mut app, 120, 14)"
 ---
 "   PODĖLIS v0.0.0     │  project:  shop  · connection:  prod                                                            "
 "┌ NAVIGATOR ────── 3 objects ┐┎ QUERY ──┰──────────────────────────────────────────────────────────────────────────────┐"
 "│ /┌ AGENT ACTIVITY ────────────────────────────────────────────────────────────────────────────────────────────────┐n │"
 "│ ▼│ /    2 of 2 sessions                                                                                           │  │"
-"│ T│» 10-13 09:40  billing (claude-code 2.0.31)  /src/shop  shop  1 call                                            │x │"
+"│ T│» 10-13 09:40  billing (claude-code 2.0.31)  /src/shop  shop  1 call                                            │  │"
 "│  │! 10-13 09:18  claude-code 2.0.31  /src/shop  shop, prod  3 calls  1 refused · 1 dry run                        │──┘"
 "│  │                                                                                                                │──┐"
 "│  │                                                                                                                │▾ │"
@@ -16,4 +15,4 @@ expression: "render(&mut app, 120, 14)"
 "│ V│                                                                                                                │  │"
 "│  └──────────────────────────────────────────────────────────────── ↵ open · / search · ! worth a look · Esc close ┘s │"
 "└────────────────────────────┘└────────────────────────────────────────────────────────────────────────────────────────┘"
-" ● prod  db.internal:3306 · MySQL  3 rows in 4 ms                                                                       "
+" ● prod  db.internal:3306 · MySQL  auto-commit ▾  3 rows in 4 ms                                                        "

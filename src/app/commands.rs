@@ -100,9 +100,6 @@ pub enum Command {
     CompareSchema(Option<ConnId>),
     /// Run the last query again every this many seconds.
     Watch(u64),
-    /// Compare the schema now with a saved snapshot (by its place in the
-    /// list, newest first).
-    CompareSnapshot(usize),
     CompareRows(Option<ConnId>),
 }
 
@@ -364,10 +361,7 @@ pub const ACTION_GROUPS: &[(Group, &[Action])] = &[
             Action::Heartbeat,
             Action::ServerLoad,
             Action::CheckConnection,
-            Action::CompareSchema,
             Action::CompareRows,
-            Action::SnapshotSchema,
-            Action::CompareSnapshot,
         ],
     ),
     (
@@ -529,7 +523,6 @@ impl Command {
             Command::OpenSaved(_) => t!("palette.connections_title"),
             Command::CompareSchema(_) => t!("palette.compare_schema"),
             Command::Watch(_) => t!("palette.watch"),
-            Command::CompareSnapshot(_) => t!("palette.compare_snapshot"),
             Command::CompareRows(_) => t!("palette.compare_rows"),
         };
         said.to_string()
@@ -593,10 +586,6 @@ impl Command {
             Command::OpenSaved(i) => app.saved_entry(i),
             Command::Watch(0) => t!("palette.stop_watch").to_string(),
             Command::Watch(s) => t!("palette.watch_every", s = s),
-            Command::CompareSnapshot(i) => match app.popups.palette.as_ref().and_then(|p| p.snapshot(i)) {
-                Some(s) => t!("palette.compare_with_snapshot", connection = s.connection, taken = s.taken),
-                None => self.label(app),
-            },
             Command::CompareSchema(Some(id)) | Command::CompareRows(Some(id)) => {
                 let name = app.other_connections().into_iter().find(|(i, _)| *i == id).map(|(_, n)| n);
                 let name = name.unwrap_or_default();
@@ -815,12 +804,11 @@ impl App {
             | C::FilterNames
             | C::OrderNames
             | C::SystemTables => no(self.connection.schema.is_none(), t!("commands.no_navigator")),
-            C::CompareSchema(None) | C::CompareRows(None) | C::Action(Action::CompareSchema | Action::CompareRows)
+            C::CompareSchema(None) | C::CompareRows(None) | C::Action(Action::CompareRows)
                 if self.other_connections().is_empty() =>
             {
                 Can::refused(t!("compare.need_other"))
             }
-            C::Action(Action::CompareSnapshot) if !self.has_snapshots() => Can::refused(&self.no_snapshots()),
             // As Ctrl+C: the selection, else the line the cursor is on.
             C::ClipCopy => {
                 no(self.tab.editor.selection().is_none() && self.editor_line().is_none(), t!("copy.nothing"))
@@ -1099,7 +1087,6 @@ impl App {
             }
             C::Watch(0) => self.stop_watch(""),
             C::Watch(s) => self.start_watch(s),
-            C::CompareSnapshot(i) => self.compare_snapshot(i),
             C::CompareRows(id) => self.compare_rows(id),
         }
     }

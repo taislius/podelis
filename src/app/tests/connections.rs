@@ -823,6 +823,16 @@ async fn comparing_from_the_menu_with_several_picks_from_the_list() {
     for name in ["one", "two"] {
         assert!(texts.iter().any(|t| *t == format!("Compare the schema with {name}")), "{texts:?}");
     }
+    // Comparing rows is one key, Ctrl+K C: the same pick, of rows.
+    app.popups.palette = None;
+    app.press_leader("C");
+    let texts: Vec<String> = app.palette_items().iter().map(|c| c.text(&app)).collect();
+    assert!(!texts.is_empty() && texts.iter().all(|t| t.starts_with("Compare the query's rows with ")), "{texts:?}");
+    // The schema has no key of its own (found by searching): comparing
+    // rows is the one with a key.
+    let comparing: Vec<_> =
+        app.keymap.leader_keys().into_iter().filter(|(_, a)| format!("{a:?}").starts_with("Compare")).collect();
+    assert_eq!(comparing, [(vec!['C'], crate::config::keys::Action::CompareRows)]);
 }
 
 #[cfg(feature = "sqlite")]

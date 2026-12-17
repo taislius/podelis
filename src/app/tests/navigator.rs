@@ -73,32 +73,6 @@ async fn system_tables_toggle_in_their_own_section() {
     assert_eq!(sections(&app), [SchemaSection::Tables]);
 }
 
-/// A schema snapshot saved, then the schema changed: comparing with the
-/// snapshot shows what changed since, and the SQL for it.
-#[cfg(feature = "sqlite")]
-#[tokio::test]
-async fn schema_snapshots_show_what_changed_since() {
-    let (mut app, dir) = connected_app(ConnectionMode::Normal).await;
-    app.set_data_dir(dir.path().to_path_buf());
-    run_sql(&mut app, "create table people (id integer primary key, name text)").await;
-    app.snapshot_schema();
-    until_event(&mut app, |k| matches!(k, DbEventKind::SnapshotSaved(_))).await;
-    assert!(app.notes.status.starts_with("Saved a schema snapshot (1 tables)"), "{}", app.notes.status);
-    assert_eq!(app.snapshots().len(), 1);
-    app.open_palette(false);
-    let entry = app.palette_command_text(crate::app::commands::Command::CompareSnapshot(0));
-    app.popups.palette = None;
-    assert!(entry.starts_with("Compare the schema with the snapshot: "), "{entry}");
-
-    run_sql(&mut app, "alter table people add column email text; create table orders (id integer primary key)").await;
-    app.compare_snapshot(0);
-    until_event(&mut app, |k| matches!(k, DbEventKind::SnapshotCompared(_))).await;
-    assert!(app.notes.status.starts_with("2 changes since the snapshot"), "{}", app.notes.status);
-    let text = &app.popups.cell_view.as_ref().unwrap().text;
-    assert!(text.contains("ONLY HERE\n  table orders") && text.contains("column email TEXT: only here"), "{text}");
-    assert!(text.contains("people ADD COLUMN email TEXT;"), "{text}");
-}
-
 #[test]
 fn space_in_the_schema_opens_the_command_menu() {
     let (mut app, _dir) = test_app();

@@ -85,7 +85,6 @@ fn leader_group_name(letter: char) -> &'static str {
     match letter {
         's' => t!("menu.group_server"),
         'y' => t!("menu.group_ai"),
-        'C' => t!("menu.group_compare"),
         _ => t!("menu.group_other"),
     }
 }

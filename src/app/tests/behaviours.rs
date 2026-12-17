@@ -55,8 +55,6 @@ behaviours!(CONNECTION, connection_kind, DbEventKind {
     SyntaxChecked => "a syntax problem",
     Guarded => "a big read on production",
     PlanAside => "a plan not made beside a run",
-    SnapshotSaved => "a schema snapshot saved",
-    SnapshotCompared => "a snapshot not compared",
     SchemaCompared => "schemas not compared",
     RowsCompared => "rows not compared",
     Background => "the sandbox's locks",
@@ -405,18 +403,6 @@ fn scenarios() -> Vec<Scenario> {
                 let tab = app.tabs[app.active_tab].id;
                 feed(app, DbEventKind::PlanAside { tab, stmt: "select 1".into(), line: 0, plan: None });
             },
-            said,
-        ),
-        s(
-            "a schema snapshot saved",
-            |app, _, _| {
-                feed(app, DbEventKind::SnapshotSaved(Ok((std::path::PathBuf::from("/tmp/shop-2026-11-25.json"), 12))));
-            },
-            said,
-        ),
-        s(
-            "a snapshot not compared",
-            |app, _, _| feed(app, DbEventKind::SnapshotCompared(Err("the snapshot can't be read".into()))),
             said,
         ),
         s(
@@ -773,7 +759,7 @@ fn recorded_scenarios() -> Vec<Scenario> {
                         let text = app.tab.editor.text();
                         feed(app, DbEventKind::SyntaxChecked { text, hint: Some(hint) });
                     },
-                    // Beside the write mode from 60 columns: its start.
+                    // From 60 columns: its start.
                     |app, width, _| {
                         let hint = app.tab.syntax_hint.as_ref().map(|h| start(&h.message, 12));
                         if width >= 60 { hint.into_iter().collect() } else { Vec::new() }
