@@ -45,6 +45,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- The transaction is in the status bar, after the connection it belongs to, instead of the editor's footer: the mode (`Transaction: auto-commit ▾`, a click picks another; its key, `^K x  transaction`, is with the key hints), and an open or failed transaction with its keys, seen whatever pane is shown or zoomed. The idle mode gives way under 80 columns and beside a message it would cut.
+- Comparing is one key: `Ctrl+K C` compares the query's rows with another connection (it was `Ctrl+K C r`). The schema is compared from the search (Ctrl+K `/`, "compare"), no longer with a key of its own (`Ctrl+K C c`).
+- Comparing rows with another connection: the `diff` column and its tags (`≠ here`, `+ there`…) are in the interface's language (`skirtumas`, `≠ čia`, `+ ten` in Lithuanian).
 - The navigator's related tables (`f`) say each foreign key as the join it makes, `Invoice.CustomerId → Customer.CustomerId`, the arrows lined up, only the table's own (no longer a second step through its neighbours), with headings in the interface's language; the table's name isn't repeated under the title. Agents still get the plain list.
 - **One key per command.** Running stays on `F5` / `F6` / `F7`, most of the rest are Ctrl+K letters, which every terminal sends (F-keys need `fn` on a Mac). Gone: `Ctrl+Enter` / `Alt+Enter` (run: `F5`), `Ctrl+K e` (explain: `F7`), `F2` (`Ctrl+K n`), `F3` (`Ctrl+K l`), `F4` (`Ctrl+K t`), `F8` / `Shift+F8` (`Ctrl+K c` / `Ctrl+K r`), `F9` (`Ctrl+K f`), `F10` / `Shift+F10` (`Ctrl+K m`), `F12` / `Shift+F12` (`Ctrl+K z` / `Ctrl+K b`), `Shift+F7` (`Ctrl+K a`), `Ctrl+O` (`Ctrl+K o`), `Ctrl+D` (`Ctrl+K d`), `Ctrl+E` (`Ctrl+K i`), `Ctrl+PageUp` / `Ctrl+PageDown` (`Ctrl+K [` / `]`), `Alt+1…9` / `Alt+0` (`Ctrl+K 1…9` / `0`), `Alt+/` and `Ctrl+/` (`Ctrl+K -`), `Ctrl+K y q` (`Ctrl+K q`). In the results `v` (`Enter` shows a value or a message) and `E` (`e` exports); in the tab list `Ctrl+W` (`Ctrl+D` closes the one selected); a value, the activity, agents and memory windows close with `Esc` only; on the projects and connections screens `Tab` / `Shift+Tab` move between the panes (not `←` `→` `h` `l`, nor `e` to edit). Lists and windows move with the arrows, `PgUp`/`PgDn` and `Home`/`End` only (not `j` `k` `h` `l` `g` `G`); every key is `F1` (not `?`, nor `Ctrl+K ?`, which shows Ctrl+K's menu); `Ctrl+Q` quits (`Ctrl+C` no longer does on the projects and connections screens). Checking the connection stays `Alt+R`. A key can be set back in `config.toml`'s `[keys]`.
 - On macOS keys with Alt are shown with ⌥, as the keyboard names it (`⌥ R`, `⌥ ↑↓`), a space after ⌥ to read it apart from the key: in the footer, the keys list, menus, Ctrl+K's window and messages.
@@ -107,6 +110,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The gateway's methods are types that the gateway, the app and the command line share, so a field one side renames no longer quietly reads as nothing on the other. What's sent is unchanged (protocol 2). A key that has expired, and a schema past its five minutes, leave the gateway's memory once they're past their time, not only when they're next asked for. Two questions about one connection at once read its catalog once.
 - A result's statement row says `l: 8–14` for its lines (it was `lines 8–14`), and a statement too long for the row fades into the background before its `…`.
 - In the navigator's filter, Tab stops the typing and keeps the filter and the table picked, so `d`, `s`, `a` and `f` act on it at once; clearing the filter keeps the table picked rather than going back to the top.
+
+### Removed
+
+- Schema snapshots (`Ctrl+K C s` / `Ctrl+K C o`): saving a schema to compare with later. Files saved before stay in `snapshots/` in the config folder, unread.
 
 ### Fixed
 

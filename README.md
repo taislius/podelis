@@ -40,7 +40,7 @@ same way tools like `lazygit` do.
   `TRUNCATE` and `ALTER … DROP` ask first — and can instead **run in a
   transaction for review**: see how many rows changed, check with SELECTs,
   then commit or roll back. **Transaction modes** (Ctrl+K x then
-  `a`/`m`/`r`, or click them in the editor's footer): *auto-commit*
+  `a`/`m`/`r`, or click the mode in the status bar): *auto-commit*
   commits each statement as it runs, *manual commit* holds every write in
   a transaction for COMMIT or ROLLBACK, and *rollback-only* runs writes,
   shows how many rows they changed and always rolls them back (a dry run).
@@ -68,17 +68,16 @@ same way tools like `lazygit` do.
   `@2026-10`) — from one window (`Ctrl+K l`) that previews the selected query.
   `Ctrl+K j` lists the open connections, to go to or close one;
   `Ctrl+K g` lists every tab with its connection and what runs there
-- **Compare two connections** open in tabs (Ctrl+K `/`, type “compare”):
-  - the **schema**: tables, views, columns, indexes and foreign keys only
+- **Compare two connections** open in tabs:
+  - the **rows** the statement at the cursor returns on each (`Ctrl+K C`,
+    reads only): matched by the first column when it identifies them, the
+    result shows rows only here (`−`), only there (`+`) and changed pairs
+    (`≠`)
+  - the **schema** (Ctrl+K `/`, type “compare”): tables, views, columns, indexes and foreign keys only
     on one side or different, with the SQL that makes the other side match
     (drops left commented out) — `e` opens it in a tab on that connection.
     Across engines (say PostgreSQL and MySQL) the same type under another
     name isn't a difference, and the SQL uses the other engine's names
-  - the **rows** the statement at the cursor returns on each (reads only):
-    matched by the first column when it identifies them, the result shows
-    rows only here (`−`), only there (`+`) and changed pairs (`≠`)
-  - the schema with a **snapshot** saved earlier ("what changed in prod
-    since the release?")
 - **Watch a query:** run it again every few seconds, the rows that changed
   marked; **chart a column** (`b`) as bars and a sparkline; **related
   tables** (`f` in the navigator) through foreign keys both ways

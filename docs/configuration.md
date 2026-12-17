@@ -66,9 +66,8 @@ actions (defaults in brackets): `run` (F5),
 `ai_explain` (Ctrl+K y y), `memory` (Ctrl+K y k), `tab_list` (Ctrl+K g), `connection_list` (Ctrl+K j),
 `settings` (Ctrl+K ,), `save_statement` (Ctrl+K S), `agents` (Ctrl+K y a),
 `project_list` (Ctrl+K P), `tab_connection` (Ctrl+K O), `watch` (Ctrl+K W),
-`compare_schema` (Ctrl+K C c), `compare_rows` (Ctrl+K C r), `snapshot_schema`
-(Ctrl+K C s), `compare_snapshot` (Ctrl+K C o). After Ctrl+K a capital is a
-letter of its own (`C` opens the comparing group, `c` commits). A key
+`compare_rows` (Ctrl+K C). After Ctrl+K a capital is a letter of its own
+(`C` compares rows, `c` commits). A key
 of your own goes beside the default or instead of it: `format = ["Ctrl+K f",
 "F9"]`, `ai_explain = "F8"`; one written `~F9` works but isn't shown in
 hints (for a key not every terminal sends). Keys are written like `F5`, `Ctrl+R`,

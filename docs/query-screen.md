@@ -53,7 +53,7 @@ before groups: `Ctrl+K s s`, `Ctrl+K y y`.
 
 | `Ctrl+K`, then | Action |
 |---|---|
-| `x`, then `a` / `m` / `r` / `s` | Transaction mode: *auto-commit* (each statement is committed as it runs), *manual commit* (changes wait for `Ctrl+K c` COMMIT / `Ctrl+K r` ROLLBACK), *rollback-only* (statements run, then are always rolled back) or *sandbox* (see *The sandbox* below). The editor's footer shows only the current mode (plain when it's auto-commit, orange otherwise); a click on it, or on `^K x` after it, opens this list with what each mode does, to pick one. With a sandbox open, `Ctrl+K x` shows it |
+| `x`, then `a` / `m` / `r` / `s` | Transaction mode: *auto-commit* (each statement is committed as it runs), *manual commit* (changes wait for `Ctrl+K c` COMMIT / `Ctrl+K r` ROLLBACK), *rollback-only* (statements run, then are always rolled back) or *sandbox* (see *The sandbox* below). The status bar shows the current mode after the connection, whatever pane is shown (plain when it's auto-commit, orange otherwise; under 80 columns, or beside a message it would cut, it gives way; an open or failed transaction is always shown there, with its keys); a click on it opens this list (its key, `^K x  transaction`, is with the key hints on the right, before `F1`, where there's room) with what each mode does, to pick one. With a sandbox open, `Ctrl+K x` shows it |
 | `c` / `r` | Commit / roll back the open transaction |
 | `a` | Explain analyze (explain is `F7`) |
 | `f` / `-` | Format the selection, or everything / comment or uncomment lines |
@@ -70,7 +70,7 @@ before groups: `Ctrl+K s s`, `Ctrl+K y y`.
 | `P` / `O` | The top bar's lists, as a click on them opens them: the projects to switch to / the project's connections, for this tab |
 | `W` | Watch: run the query again every few seconds (the intervals to pick); while watching, stops |
 | `E` | Export the rows: the export form (to a file or the clipboard), from any pane, as `e` in the results |
-| `C`, then `c` / `r` / `s` / `o` | Compare: the schema / the query's rows with another connection; save a schema snapshot / compare with one saved |
+| `C` | Compare the query's rows with another connection open in a tab (the schema: Ctrl+K `/`, type "compare") |
 | `y`, then `a` | What AI agents ran through `podelis mcp` (also a click on the agents note in the status bar) |
 | `s`, then `s` / `i` / `h` | The server: its sessions / connection info / connection heartbeat on or off |
 | `q` | Ask in plain language: a model writes the SQL for your question (see *Asking in plain language* below) |
@@ -126,7 +126,7 @@ From any pane:
 | `Ctrl+K ,` | Settings: language, theme, editor keys (vim), key hints, mouse, the checks, row limit, timeouts and the rest of `config.toml`'s general ones. `←`/`→` change one, `Enter` changes it or types a number; each change applies at once and is saved (see [Configuration](configuration.md)) |
 | `Ctrl+K g` | Every open tab in a list, with its connection and how that is: the query running there and for how long (`running 3:12`, `cancelling…`), a transaction left open, a lost connection, or no connection. Type to find one by its name, its connection or the SQL in it; `↑`/`↓` and `Enter` go there, `Ctrl+W` (the key that closes a tab; while a search is typed it deletes a word) or `Ctrl+D` closes the one selected (asking first if it isn't saved), as a middle click on a tab does; the list's last line says so |
 | `Ctrl+K j` | The open connections: each with where it goes, its tabs, and a query running there, an open transaction or a lost connection. Type to find one by its name, address or a tab's name; `Enter` goes to a tab on it, `Ctrl+D` closes it (asking first, and saying when an open transaction would be rolled back): every tab on it is disconnected and stays, and isn't reconnected by its next run. While a query runs on it, it says to stop that first |
-| `Ctrl+K Space` | Every message whole, the newest first (`y` copies them). A message in a pane's footer is cut off with `…` to fit, beside the transaction modes in the editor's; clicking it opens this too |
+| `Ctrl+K Space` | Every message whole, the newest first (`y` copies them). A message in a pane's footer is cut off with `…` to fit; clicking it opens this too |
 
 A tab shows its name alone (dim on the tabs not shown). A tab not saved to
 the library still keeps its text as a draft, and a saved query's name
@@ -280,7 +280,7 @@ other: the first starts one transaction, kept open between runs, and each
 write runs after a savepoint of its own, so the next step (and every read)
 sees what the steps before it did. A step that fails is rolled back alone
 and the sandbox goes on (on PostgreSQL a failed statement would otherwise
-spoil the whole transaction). The editor's footer says `SANDBOX · N steps`
+spoil the whole transaction). The status bar says `SANDBOX · N steps`
 in orange. `Ctrl+K x` then shows its steps, the rows each changed and,
 per table, what changed, how long it's been open and the locks its session
 holds (its row locks are held until it ends: others wait on them), and its
@@ -430,12 +430,6 @@ rows apart), and the status bar counts them. Only reads can be watched;
 `Esc` (once it has nothing else to do: a results filter goes first, and
 in vim mode it's vim's), "Stop watching" in Ctrl+K, running something
 else, another tab or an error stops it.
-
-**Schema snapshots.** Ctrl+K, then "Save a schema snapshot", keeps
-the connection's tables, columns, indexes and foreign keys in a file
-(`snapshots/<project>/` in the config folder). "Compare the schema with
-the snapshot: …" (the 20 newest are listed) later shows what changed since, as the comparison of two
-connections does, with the SQL that changes it back.
 
 **Production: whole big tables ask first.** On a production connection, a
 read whose plan reads a whole table of `guard_rows` rows or more (a

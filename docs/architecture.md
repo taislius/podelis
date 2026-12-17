@@ -42,7 +42,7 @@ src/
                          memory, migrations (see "The gateway")
   transfer/              data in and out: CSV import, exports (CSV, TSV,
                          JSON, INSERTs, a text table, an ASCII table: for exports, pipes and -e
-                         alike), comparing connections, result snapshots
+                         alike), comparing connections
   config/                on disk: projects and connections (store),
                          settings (with `[[models]]`, as `podelis-ai` reads
                          them), keys, themes, history, the query library; a
