@@ -15,6 +15,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- The status bar's key hints are clicked to run what they say; on a narrow bar the ones that don't fit are `⋯ +N`, whose menu, above the bar, lists them with their keys.
 - Stepping through the queries run (Alt+↑ / Alt+↓) says which one of how many, when it ran and on which connection; F3 then opens the library's History on it.
 - The library copies: `Ctrl+C` copies the selected query's SQL, or the part of its preview (under the list) picked with a mouse drag.
 - History keeps which connection ran each query: the library's History tab has Connection and When columns (`—` for runs from before), its title names the project, the search finds by it, and `Enter` opens the query in a tab on that connection while it's open (an empty tab it was opened from gives way). One that isn't open: the query opens on the current connection, and the status says so. In a narrow window the columns narrow, then go, so the query keeps its room. Older history files read as before; older versions read the new ones.
@@ -45,7 +46,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
-- The transaction is in the status bar, after the connection it belongs to, instead of the editor's footer: the mode (`Transaction: auto-commit ▾`, a click picks another; its key, `^K x  transaction`, is with the key hints), and an open or failed transaction with its keys, seen whatever pane is shown or zoomed. The idle mode gives way under 80 columns and beside a message it would cut.
+- The transaction is in the status bar, after the connection it belongs to, instead of the editor's footer: the mode (`Transaction: auto-commit`, a click picks another; its key, `^K x  transaction`, is with the key hints), and an open or failed transaction with its keys, seen whatever pane is shown or zoomed. The idle mode gives way under 80 columns and beside a message it would cut.
 - Comparing is one key: `Ctrl+K C` compares the query's rows with another connection (it was `Ctrl+K C r`). The schema is compared from the search (Ctrl+K `/`, "compare"), no longer with a key of its own (`Ctrl+K C c`).
 - Comparing rows with another connection: the `diff` column and its tags (`≠ here`, `+ there`…) are in the interface's language (`skirtumas`, `≠ čia`, `+ ten` in Lithuanian).
 - The navigator's related tables (`f`) say each foreign key as the join it makes, `Invoice.CustomerId → Customer.CustomerId`, the arrows lined up, only the table's own (no longer a second step through its neighbours), with headings in the interface's language; the table's name isn't repeated under the title. Agents still get the plain list.
