@@ -84,7 +84,7 @@ pub enum Command {
     Quit,
     /// An open tab, by index.
     SwitchTab(usize),
-    /// An open connection (`Ctrl+K j`), by its id: goes to a tab on it.
+    /// An open connection (`Ctrl+K c l`), by its id: goes to a tab on it.
     GoToConnection(ConnId),
     /// The server's databases, to open this tab's connection on another.
     PickDatabase,
@@ -353,7 +353,6 @@ pub const ACTION_GROUPS: &[(Group, &[Action])] = &[
             Action::OpenConnection,
             Action::Disconnect,
             Action::ConnectionList,
-            Action::TabConnection,
             Action::Projects,
             Action::ProjectList,
             Action::Activity,
@@ -361,7 +360,6 @@ pub const ACTION_GROUPS: &[(Group, &[Action])] = &[
             Action::Heartbeat,
             Action::ServerLoad,
             Action::CheckConnection,
-            Action::CompareRows,
         ],
     ),
     (
@@ -369,6 +367,7 @@ pub const ACTION_GROUPS: &[(Group, &[Action])] = &[
         &[
             Action::TabList,
             Action::RenameTab,
+            Action::TabConnection,
             Action::Library,
             Action::NewTab,
             Action::CloseTab,
@@ -379,7 +378,28 @@ pub const ACTION_GROUPS: &[(Group, &[Action])] = &[
     ),
     (
         Group::View,
-        &[Action::ToggleSchema, Action::Zoom, Action::Messages, Action::Watch, Action::Export, Action::Redraw],
+        &[
+            Action::ToggleSchema,
+            Action::Zoom,
+            Action::Messages,
+            Action::Watch,
+            Action::CompareRows,
+            Action::Export,
+            Action::Redraw,
+            Action::Window,
+            Action::PaneNext,
+            Action::PanePrev,
+            Action::PaneLeft,
+            Action::PaneDown,
+            Action::PaneUp,
+            Action::PaneRight,
+            Action::PaneLast,
+            Action::PaneTaller,
+            Action::PaneShorter,
+            Action::PaneWider,
+            Action::PaneNarrower,
+            Action::PaneReset,
+        ],
     ),
     (Group::App, &[Action::Menu, Action::Settings, Action::Palette]),
 ];
@@ -388,7 +408,8 @@ impl Command {
     /// What the palette searches, after the actions: everything without a
     /// list to pick from. The editor's clipboard has its usual keys.
     pub(super) fn all() -> Vec<Command> {
-        let mut out: Vec<Command> = Action::all().filter(|a| *a != Action::Palette).map(Command::Action).collect();
+        let mut out: Vec<Command> =
+            Action::all().filter(|a| !matches!(a, Action::Palette | Action::Window)).map(Command::Action).collect();
         out.extend([
             Command::RecordView,
             Command::FullValue,

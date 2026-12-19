@@ -1,5 +1,6 @@
 ---
 source: src/ui/tests/layout.rs
+assertion_line: 212
 expression: screen
 ---
 "   PODĖLIS v0.0.0     │  project:  shop  · connection:  prod                              "
@@ -15,6 +16,6 @@ expression: screen
 "│                                                                                        │"
 "│                                                                                        │"
 "│                                                                                        │"
-"│ Zoomed: Tab moves between panes; Ctrl+K z or Esc returns                               │"
+"│ Zoomed: Ctrl+W w moves between panes; Ctrl+W z or Esc returns                          │"
 "└────────────────────────────────────────────────────────────────────────────────────────┘"
 " ● prod  db.internal:3306 · MySQL  auto-commit   AI off         z  unzoom   F1  all keys  "

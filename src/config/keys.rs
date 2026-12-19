@@ -4,11 +4,12 @@
 //! [keys]
 //! run = "Ctrl+Enter"   # a key of your own instead of F5
 //! new_tab = ["Ctrl+T", "Ctrl+N"]
-//! zoom = ["Ctrl+K z", "F12"]   # or several
+//! zoom = ["Ctrl+W z", "F12"]   # or several
 //! ```
 //!
 //! A configured action replaces all of its default keys. `Ctrl+K x` is a
 //! leader key: Ctrl+K opens a menu of them, then `x` runs the action.
+//! `Ctrl+W x` is a pane key: Ctrl+W, then `x`.
 //! `Ctrl+K s i` is one in a group: `s` opens the group, `i` runs it.
 
 use std::collections::HashMap;
@@ -82,6 +83,28 @@ pub enum Action {
     /// The whole screen drawn again: after the terminal cleared it (Cmd+K
     /// on a Mac) or something else wrote over it.
     Redraw,
+    /// Ctrl+W: a pane key follows (as Neovim's windows).
+    Window,
+    /// The next / previous pane, round.
+    PaneNext,
+    PanePrev,
+    /// The pane in a direction: the navigator is left, the editor above
+    /// the results.
+    PaneLeft,
+    PaneDown,
+    PaneUp,
+    PaneRight,
+    /// The pane focused before this one.
+    PaneLast,
+    /// The focused pane taller / shorter (the editor's border with the
+    /// results).
+    PaneTaller,
+    PaneShorter,
+    /// The focused pane wider / narrower (the navigator's border).
+    PaneWider,
+    PaneNarrower,
+    /// The panes' sizes as they start.
+    PaneReset,
 }
 
 /// Where a bound action is allowed to act on the query screen.
@@ -157,6 +180,19 @@ impl Action {
             Action::CompareRows => t!("action.compare_rows"),
             Action::Export => t!("action.export"),
             Action::Redraw => t!("action.redraw"),
+            Action::Window => t!("action.window"),
+            Action::PaneNext => t!("action.pane_next"),
+            Action::PanePrev => t!("action.pane_prev"),
+            Action::PaneLeft => t!("action.pane_left"),
+            Action::PaneDown => t!("action.pane_down"),
+            Action::PaneUp => t!("action.pane_up"),
+            Action::PaneRight => t!("action.pane_right"),
+            Action::PaneLast => t!("action.pane_last"),
+            Action::PaneTaller => t!("action.pane_taller"),
+            Action::PaneShorter => t!("action.pane_shorter"),
+            Action::PaneWider => t!("action.pane_wider"),
+            Action::PaneNarrower => t!("action.pane_narrower"),
+            Action::PaneReset => t!("action.pane_reset"),
         }
     }
 
@@ -203,6 +239,18 @@ impl Action {
             Action::CompareRows => t!("action_brief.compare_rows"),
             Action::Export => t!("action_brief.export"),
             Action::Redraw => t!("action_brief.redraw"),
+            Action::PaneNext => t!("action_brief.pane_next"),
+            Action::PanePrev => t!("action_brief.pane_prev"),
+            Action::PaneLeft => t!("action_brief.pane_left"),
+            Action::PaneDown => t!("action_brief.pane_down"),
+            Action::PaneUp => t!("action_brief.pane_up"),
+            Action::PaneRight => t!("action_brief.pane_right"),
+            Action::PaneLast => t!("action_brief.pane_last"),
+            Action::PaneTaller => t!("action_brief.pane_taller"),
+            Action::PaneShorter => t!("action_brief.pane_shorter"),
+            Action::PaneWider => t!("action_brief.pane_wider"),
+            Action::PaneNarrower => t!("action_brief.pane_narrower"),
+            Action::PaneReset => t!("action_brief.pane_reset"),
             _ => self.describe(),
         }
     }
@@ -256,9 +304,11 @@ impl Action {
 
 /// Every action: its name in config.toml and default keys.
 const ACTIONS: &[(Action, &str, &[&str])] = &[
-    // One key each: the running ones on F5, F6, F7, most of the rest Ctrl+K
-    // letters, which reach every terminal; the few on Alt (history, Alt+R)
-    // need a Mac terminal's Option sent as Meta. A key of one's own goes in
+    // One key each: the running ones on F5, F6, F7; the panes' on Ctrl+W
+    // then a key, as Neovim's windows; the rest Ctrl+K letters, those used
+    // less in a group named by its letter (`x c`: transaction, commit).
+    // Those reach every terminal; the few on Alt (history, Alt+R) need a
+    // Mac terminal's Option sent as Meta. A key of one's own goes in
     // config.toml's [keys].
     (Action::Run, "run", &["F5"]),
     (Action::RunStatement, "run_statement", &["F6"]),
@@ -268,60 +318,69 @@ const ACTIONS: &[(Action, &str, &[&str])] = &[
     (Action::HistoryNext, "history_next", &["Alt+Down"]),
     (Action::Undo, "undo", &["Ctrl+Z"]),
     (Action::Redo, "redo", &["Ctrl+Y"]),
-    (Action::ToggleSchema, "toggle_schema", &["Ctrl+K n"]),
-    (Action::OpenConnection, "open_connection", &["Ctrl+K o"]),
-    (Action::Disconnect, "disconnect", &["Ctrl+K d"]),
+    (Action::ToggleSchema, "toggle_schema", &["Ctrl+W n"]),
+    (Action::OpenConnection, "open_connection", &["Ctrl+K c o"]),
+    (Action::Disconnect, "disconnect", &["Ctrl+K c d"]),
     (Action::NewTab, "new_tab", &["Ctrl+T"]),
-    (Action::CloseTab, "close_tab", &["Ctrl+W"]),
+    (Action::CloseTab, "close_tab", &["Ctrl+K t c"]),
     (Action::NextTab, "next_tab", &["Ctrl+K ]"]),
     (Action::PrevTab, "prev_tab", &["Ctrl+K ["]),
     (Action::SaveTab, "save_tab", &["Ctrl+S"]),
-    (Action::RenameTab, "rename_tab", &["Ctrl+K t"]),
+    (Action::RenameTab, "rename_tab", &["Ctrl+K t r"]),
     (Action::Library, "library", &["Ctrl+K l"]),
-    (Action::Commit, "commit", &["Ctrl+K c"]),
-    (Action::Rollback, "rollback", &["Ctrl+K r"]),
+    (Action::Commit, "commit", &["Ctrl+K x c"]),
+    (Action::Rollback, "rollback", &["Ctrl+K x r"]),
     (Action::Find, "find", &["Ctrl+F"]),
-    (Action::Comment, "comment", &["Ctrl+K -"]),
-    (Action::Format, "format", &["Ctrl+K f"]),
+    (Action::Comment, "comment", &["Ctrl+K e -"]),
+    (Action::Format, "format", &["Ctrl+K e f"]),
     (Action::Palette, "palette", &["Ctrl+K"]),
     (Action::ConnectionInfo, "connection_info", &["Ctrl+K s i"]),
     (Action::Activity, "activity", &["Ctrl+K s s"]),
     (Action::ExplainAnalyze, "explain_analyze", &["Ctrl+K a"]),
-    (Action::InsertSnippet, "insert_snippet", &["Ctrl+K i"]),
+    (Action::InsertSnippet, "insert_snippet", &["Ctrl+K e i"]),
     (Action::Menu, "menu", &["Ctrl+K m"]),
-    (Action::Zoom, "zoom", &["Ctrl+K z"]),
-    (Action::ZoomStatement, "zoom_statement", &["Ctrl+K b"]),
+    (Action::Zoom, "zoom", &["Ctrl+W z"]),
+    (Action::ZoomStatement, "zoom_statement", &["Ctrl+K e b"]),
     (Action::TabList, "tab_list", &["Ctrl+K g"]),
-    (Action::ConnectionList, "connection_list", &["Ctrl+K j"]),
+    (Action::ConnectionList, "connection_list", &["Ctrl+K c l"]),
     (Action::Settings, "settings", &["Ctrl+K ,"]),
-    (Action::SelectStatement, "select_statement", &["Ctrl+K v"]),
+    (Action::SelectStatement, "select_statement", &["Ctrl+K e v"]),
     (Action::SelectWord, "select_word", &["Alt+W"]),
     (Action::Heartbeat, "heartbeat", &["Ctrl+K s h"]),
     (Action::ServerLoad, "server_load", &["Ctrl+K s l"]),
     (Action::CheckConnection, "check_connection", &["Alt+R"]),
-    (Action::Projects, "projects", &["Ctrl+K p"]),
-    (Action::TxMode, "transaction_mode", &["Ctrl+K x"]),
+    (Action::Projects, "projects", &["Ctrl+K p p"]),
+    (Action::TxMode, "transaction_mode", &["Ctrl+K x x"]),
     (Action::Messages, "messages", &["Ctrl+K Space"]),
-    (Action::NextWarning, "next_warning", &["Ctrl+K w"]),
+    (Action::NextWarning, "next_warning", &["Ctrl+K e w"]),
     (Action::Ask, "ask", &["Ctrl+K q"]),
     (Action::AiExplain, "ai_explain", &["Ctrl+K y y"]),
-    // Beside Ctrl+S (the tab's): the statement's.
-    (Action::SaveStatement, "save_statement", &["Ctrl+K S"]),
+    (Action::SaveStatement, "save_statement", &["Ctrl+K e s"]),
     (Action::Memory, "memory", &["Ctrl+K y k"]),
     (Action::Agents, "agents", &["Ctrl+K y a"]),
-    // The top bar's lists, as a click on them opens them: Ctrl+K p and
-    // Ctrl+K o stay the whole projects and connections screens.
-    (Action::ProjectList, "project_list", &["Ctrl+K P"]),
-    (Action::TabConnection, "tab_connection", &["Ctrl+K O"]),
-    // Capitals: `u`, `h` and `k` stay free, for typing to search.
-    (Action::Watch, "watch", &["Ctrl+K W"]),
-    // Capital: `c` is commit. (A schema is compared from the search:
-    // "compare the schema with …".)
-    (Action::CompareRows, "compare_rows", &["Ctrl+K C"]),
-    // Capital: `e` is explain.
-    (Action::Export, "export", &["Ctrl+K E"]),
+    // The top bar's lists, as a click on them opens them: Ctrl+K p p and
+    // Ctrl+K c o stay the whole projects and connections screens.
+    (Action::ProjectList, "project_list", &["Ctrl+K p l"]),
+    (Action::TabConnection, "tab_connection", &["Ctrl+K t o"]),
+    (Action::Watch, "watch", &["Ctrl+K r w"]),
+    // (A schema is compared from the search: "compare the schema with …".)
+    (Action::CompareRows, "compare_rows", &["Ctrl+K r c"]),
+    (Action::Export, "export", &["Ctrl+K r e"]),
     // As vim, less and the shells.
     (Action::Redraw, "redraw", &["Ctrl+L"]),
+    (Action::Window, "window", &["Ctrl+W"]),
+    (Action::PaneNext, "pane_next", &["Ctrl+W w"]),
+    (Action::PanePrev, "pane_prev", &["Ctrl+W W"]),
+    (Action::PaneLeft, "pane_left", &["Ctrl+W h"]),
+    (Action::PaneDown, "pane_down", &["Ctrl+W j"]),
+    (Action::PaneUp, "pane_up", &["Ctrl+W k"]),
+    (Action::PaneRight, "pane_right", &["Ctrl+W l"]),
+    (Action::PaneLast, "pane_last", &["Ctrl+W p"]),
+    (Action::PaneTaller, "pane_taller", &["Ctrl+W +"]),
+    (Action::PaneShorter, "pane_shorter", &["Ctrl+W -"]),
+    (Action::PaneWider, "pane_wider", &["Ctrl+W >"]),
+    (Action::PaneNarrower, "pane_narrower", &["Ctrl+W <"]),
+    (Action::PaneReset, "pane_reset", &["Ctrl+W ="]),
 ];
 
 /// One key or several, as written in config.toml.
@@ -348,6 +407,8 @@ pub struct KeyMap {
     bindings: Vec<(Binding, Action)>,
     /// Letters after Ctrl+K: one, or a group's and one.
     leader: Vec<(Vec<char>, Action)>,
+    /// The key after Ctrl+W (case counts: `w` next, `W` previous).
+    window: Vec<(char, Action)>,
     labels: HashMap<Action, String>,
 }
 
@@ -370,7 +431,7 @@ impl KeyMap {
                 warnings.push(format!("[keys]: unknown action '{name}' (known: {})", known.join(", ")));
             }
         }
-        let mut map = KeyMap { bindings: Vec::new(), leader: Vec::new(), labels: HashMap::new() };
+        let mut map = KeyMap { bindings: Vec::new(), leader: Vec::new(), window: Vec::new(), labels: HashMap::new() };
         let specs_of = |name: &str, defaults: &[&str]| -> Vec<String> {
             match overrides.get(name) {
                 Some(KeySpec::One(s)) => vec![s.clone()],
@@ -384,6 +445,12 @@ impl KeyMap {
             .find(|(a, _, _)| *a == Action::Palette)
             .and_then(|(_, name, defaults)| specs_of(name, defaults).into_iter().find(|s| leader_spec(s).is_none()))
             .map_or_else(|| "Ctrl+K".to_string(), |s| shown_name(&s));
+        // Pane keys are shown after the window key.
+        let window_key = ACTIONS
+            .iter()
+            .find(|(a, _, _)| *a == Action::Window)
+            .and_then(|(_, name, defaults)| specs_of(name, defaults).into_iter().find(|s| window_spec(s).is_none()))
+            .map_or_else(|| "Ctrl+W".to_string(), |s| shown_name(&s));
         for &(action, name, defaults) in ACTIONS {
             let specs = specs_of(name, defaults);
             let mut labels = Vec::new();
@@ -400,6 +467,16 @@ impl KeyMap {
                             let said: Vec<String> = letters.iter().map(char::to_string).collect();
                             labels.push(format!("{leader_key} {}", said.join(" ")));
                             map.leader.push((letters, action));
+                        }
+                        Err(e) => warnings.push(format!("[keys] {name}: {e}")),
+                    }
+                    continue;
+                }
+                if let Some(key) = window_spec(&spec) {
+                    match key {
+                        Ok(c) => {
+                            labels.push(format!("{window_key} {c}"));
+                            map.window.push((c, action));
                         }
                         Err(e) => warnings.push(format!("[keys] {name}: {e}")),
                     }
@@ -424,6 +501,7 @@ impl KeyMap {
         };
         map.bindings.sort_by_key(|(_, action)| configured(action));
         map.leader.sort_by_key(|(_, action)| configured(action));
+        map.window.sort_by_key(|(_, action)| configured(action));
         // A letter that runs something can't open a group as well: it runs.
         for (letters, action) in &map.leader {
             let shadowed = letters.len() == 1 && map.leader.iter().any(|(l, _)| l.len() > 1 && l[0] == letters[0]);
@@ -431,6 +509,20 @@ impl KeyMap {
                 let name = ACTIONS.iter().find(|(a, _, _)| a == action).map_or("", |(_, n, _)| *n);
                 warnings
                     .push(format!("[keys] {name}: '{}' opens a group too; the group's keys won't work", letters[0]));
+            }
+        }
+        // A key of Ctrl+K's or Ctrl+W's given to something else takes every
+        // key after it away (as an old `close_tab = "Ctrl+W"` would).
+        for (binding, prefix) in &map.bindings {
+            if !matches!(prefix, Action::Palette | Action::Window) {
+                continue;
+            }
+            if let Some((_, other)) = map.bindings.iter().find(|(b, _)| b == binding)
+                && other != prefix
+            {
+                let name = ACTIONS.iter().find(|(a, _, _)| a == other).map_or("", |(_, n, _)| *n);
+                let after = if *prefix == Action::Window { &window_key } else { &leader_key };
+                warnings.push(format!("[keys] {name}: '{after}' is taken from the keys after it; they won't work"));
             }
         }
         (map, warnings)
@@ -446,6 +538,24 @@ impl KeyMap {
             return LeaderStep::Group;
         }
         LeaderStep::Nothing
+    }
+
+    /// The action of `c` after Ctrl+W.
+    pub fn window_action(&self, c: char) -> Option<Action> {
+        self.window.iter().find(|(k, _)| *k == c).map(|(_, a)| *a)
+    }
+
+    /// The keys after Ctrl+W, in the order of the actions, each once.
+    pub fn window_keys(&self) -> Vec<(char, Action)> {
+        let mut keys: Vec<(char, Action)> = Vec::new();
+        for action in Action::all() {
+            for (c, a) in &self.window {
+                if *a == action && !keys.iter().any(|(k, _)| k == c) {
+                    keys.push((*c, *a));
+                }
+            }
+        }
+        keys
     }
 
     /// The action of `c` after Ctrl+K.
@@ -538,6 +648,19 @@ fn leader_spec(spec: &str) -> Option<Result<Vec<char>, String>> {
         _ => Err(format!(
             "'{spec}': after Ctrl+K use one character, or a group's and one (not a digit, ? or /; m in no group)"
         )),
+    })
+}
+
+/// For `Ctrl+W x` (or `Window x`): the key, or why it can't be one.
+fn window_spec(spec: &str) -> Option<Result<char, String>> {
+    let (prefix, rest) = spec.trim().split_once(' ')?;
+    if !prefix.eq_ignore_ascii_case("ctrl+w") && !prefix.eq_ignore_ascii_case("window") {
+        return None;
+    }
+    let mut chars = rest.trim().chars();
+    Some(match (chars.next(), chars.next()) {
+        (Some(c), None) if c != '?' && !c.is_whitespace() => Ok(c),
+        _ => Err(format!("'{spec}': after Ctrl+W use one character (not ?)")),
     })
 }
 
@@ -671,14 +794,14 @@ mod tests {
     #[test]
     fn leader_keys_and_their_overrides() {
         let map = KeyMap::default();
-        assert_eq!(map.leader('x'), Some(Action::TxMode));
+        assert_eq!(map.leader_step(&['x', 'x']), LeaderStep::Run(Action::TxMode));
         assert_eq!(map.leader(' '), Some(Action::Messages));
         for spec in ["Ctrl+K Space", "ctrl+k space", "Leader SPACE"] {
             assert_eq!(leader_spec(spec), Some(Ok(vec![' '])), "{spec}");
         }
         assert_eq!(leader_spec("Ctrl+K y space"), Some(Ok(vec!['y', ' '])));
-        assert_eq!(map.label(Action::Zoom), "Ctrl+K z");
-        assert_eq!(map.short_label(Action::Zoom), "^K z");
+        assert_eq!(map.label(Action::Library), "Ctrl+K l");
+        assert_eq!(map.short_label(Action::Library), "^K l");
         assert_eq!(map.short_label(Action::Explain), "F7");
 
         let overrides = HashMap::from([
@@ -693,7 +816,50 @@ mod tests {
         // Rebinding the palette renames the leader in every label.
         let overrides = HashMap::from([("palette".to_string(), KeySpec::One("Ctrl+B".into()))]);
         let map = KeyMap::new(&overrides).0;
-        assert_eq!(map.label(Action::Zoom), "Ctrl+B z");
+        assert_eq!(map.label(Action::Library), "Ctrl+B l");
+    }
+
+    #[test]
+    fn pane_keys_come_after_ctrl_w() {
+        let map = KeyMap::default();
+        assert_eq!(map.action(event(KeyCode::Char('w'), KeyModifiers::CONTROL)), Some(Action::Window));
+        assert_eq!(map.window_action('w'), Some(Action::PaneNext));
+        assert_eq!(map.window_action('W'), Some(Action::PanePrev), "case counts");
+        assert_eq!(map.window_action('z'), Some(Action::Zoom));
+        assert_eq!(map.window_action('+'), Some(Action::PaneTaller));
+        assert_eq!(map.window_action('x'), None);
+        assert_eq!(map.label(Action::Zoom), "Ctrl+W z");
+        assert_eq!(map.short_label(Action::Zoom), "^W z");
+        // Not the tab's any more.
+        assert_eq!(map.label(Action::CloseTab), "Ctrl+K t c");
+
+        // Rebinding: a pane key of one's own, and the prefix renamed in
+        // every label.
+        let overrides = HashMap::from([
+            ("zoom".to_string(), KeySpec::One("Window o".into())),
+            ("window".to_string(), KeySpec::One("Ctrl+G".into())),
+            ("pane_reset".to_string(), KeySpec::One("Ctrl+W ab".into())),
+        ]);
+        let (map, warnings) = KeyMap::new(&overrides);
+        assert_eq!(map.window_action('o'), Some(Action::Zoom));
+        assert_eq!(map.label(Action::Zoom), "Ctrl+G o");
+        assert_eq!(map.action(event(KeyCode::Char('g'), KeyModifiers::CONTROL)), Some(Action::Window));
+        assert!(warnings.len() == 1 && warnings[0].contains("after Ctrl+W"), "{warnings:?}");
+
+        // An old `close_tab = "Ctrl+W"` takes the pane keys' prefix: it
+        // closes the tab, and says the pane keys are gone.
+        let overrides = HashMap::from([("close_tab".to_string(), KeySpec::One("Ctrl+W".into()))]);
+        let (map, warnings) = KeyMap::new(&overrides);
+        assert_eq!(map.action(event(KeyCode::Char('w'), KeyModifiers::CONTROL)), Some(Action::CloseTab));
+        assert!(
+            warnings.len() == 1 && warnings[0].contains("close_tab") && warnings[0].contains("'Ctrl+W'"),
+            "{warnings:?}"
+        );
+        // So does Ctrl+K given away; the defaults warn of nothing.
+        let overrides = HashMap::from([("format".to_string(), KeySpec::One("Ctrl+K".into()))]);
+        let (_, warnings) = KeyMap::new(&overrides);
+        assert!(warnings.len() == 1 && warnings[0].contains("'Ctrl+K'"), "{warnings:?}");
+        assert!(KeyMap::new(&HashMap::new()).1.is_empty());
     }
 
     #[test]
@@ -711,9 +877,17 @@ mod tests {
             assert_eq!(map.leader_step(&[c]), LeaderStep::Nothing);
         }
         assert_eq!(map.label(Action::ConnectionInfo), "Ctrl+K s i");
-        // Capitals are letters of their own: `C` compares rows, `c` commits.
-        assert_eq!(map.leader_step(&['C']), LeaderStep::Run(Action::CompareRows));
-        assert_eq!(map.leader_step(&['c']), LeaderStep::Run(Action::Commit));
+        // Groups named by their first letter; no capitals.
+        assert_eq!(map.leader_step(&['x', 'c']), LeaderStep::Run(Action::Commit));
+        assert_eq!(map.leader_step(&['r', 'c']), LeaderStep::Run(Action::CompareRows));
+        assert_eq!(map.leader_step(&['t', 'c']), LeaderStep::Run(Action::CloseTab));
+        assert_eq!(map.leader_step(&['c', 'o']), LeaderStep::Run(Action::OpenConnection));
+        assert_eq!(map.leader_step(&['e', 'f']), LeaderStep::Run(Action::Format));
+        assert_eq!(map.leader_step(&['p', 'p']), LeaderStep::Run(Action::Projects));
+        for c in ['t', 'x', 'c', 'p', 'e', 'r'] {
+            assert_eq!(map.leader_step(&[c]), LeaderStep::Group, "{c}");
+        }
+        assert!(map.leader_keys().iter().all(|(k, _)| k.iter().all(|c| !c.is_ascii_uppercase())));
 
         // A user's own: into a group of their own, or the old flat letter.
         let overrides = HashMap::from([

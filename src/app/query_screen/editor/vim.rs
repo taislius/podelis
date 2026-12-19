@@ -355,7 +355,7 @@ impl App {
         // in the editor's footer, which MESSAGES keeps).
         if local == Some(ch) && self.tab.vim.pending.is_empty() {
             self.tab.vim.pending.push(ch);
-            self.notes.status = format!("{ch}…");
+            self.notes.status = ch.to_string();
             self.notes.status_is_error = false;
             return true;
         }
@@ -737,7 +737,7 @@ mod tests {
         // The local leader's prompt goes with what it waited for.
         let leader = app.settings.local_leader.clone();
         keys(&mut app, &leader);
-        assert_eq!(app.notes.status, format!("{leader}…"));
+        assert_eq!(app.notes.status, leader.clone());
         app.switch_tab(0);
         assert!(app.notes.status.is_empty(), "{:?}", app.notes.status);
     }
@@ -759,7 +759,7 @@ mod tests {
     fn the_local_leader_runs_the_editors_commands() {
         let (mut app, _dir) = vim_app("select  1");
         keys(&mut app, "\\");
-        assert_eq!(app.notes.status, "\\…");
+        assert_eq!(app.notes.status, "\\");
         // Whatever the engine (a build may have only MongoDB's, which
         // formats nothing and comments with //).
         keys(&mut app, "v");

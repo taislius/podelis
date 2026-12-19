@@ -42,4 +42,5 @@ pub(super) fn draw_popups(f: &mut Frame, app: &mut App, cursor: Option<(u16, u16
             Overlay::Confirm => crate::ui::popups::draw_confirm(f, app, area),
         }
     }
+    menus::draw_window_keys(f, app, area);
 }

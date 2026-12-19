@@ -195,10 +195,9 @@ pub(super) fn ctrl(c: char) -> KeyEvent {
     KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL)
 }
 
-/// Ctrl+K p: the projects and connections.
+/// Ctrl+K p p: the projects and connections.
 pub(super) fn show_projects(app: &mut App) {
-    app.handle_key(ctrl('k'));
-    app.handle_key(key(KeyCode::Char('p')));
+    app.press_leader("pp");
 }
 
 /// Connects the active tab to a saved SQLite connection, as picking it does.
@@ -213,7 +212,7 @@ pub(super) async fn connect_profile(app: &mut App, profile: &ConnectionProfile) 
 /// Ctrl+O, then what `t` on a connection does first: a new tab for it
 /// (`connect_profile` then opens it there).
 pub(super) fn open_in_new_tab(app: &mut App) {
-    app.press_leader("o");
+    app.press_leader("co");
     app.free_tab_for_form();
 }
 

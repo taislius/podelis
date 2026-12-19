@@ -62,9 +62,11 @@ fn hidden_schema_pane_cannot_keep_focus() {
     let _ = render(&mut app, 60, 20); // too narrow for the navigator
     assert!(!app.panes.schema_shown);
     assert_eq!(app.focus, Focus::Editor);
-    app.handle_key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE));
-    app.handle_key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE));
-    assert_eq!(app.focus, Focus::Editor, "Tab skips the hidden pane");
+    app.press_window('h');
+    assert_eq!(app.focus, Focus::Editor, "Ctrl+W h finds no navigator to go to");
+    app.press_window('w');
+    app.press_window('w');
+    assert_ne!(app.focus, Focus::Schema, "Ctrl+W w skips the hidden pane");
 }
 
 #[test]

@@ -328,7 +328,7 @@ pub(super) fn draw_status_bar(f: &mut Frame, app: &mut App, area: Rect) {
 }
 
 /// The transaction after the connection: the mode while none is open (in
-/// orange when not the usual auto-commit; the picker's key, `Ctrl+K x`, is
+/// orange when not the usual auto-commit; the picker's key, `Ctrl+K x x`, is
 /// with the key hints); an open or failed one in full, with what to do.
 /// Nothing on a read-only connection: its badge says so. And whether it's
 /// the mode, to click. `labelled`:
@@ -461,7 +461,7 @@ fn key_hints(app: &App, width: u16) -> KeyHints {
     let on_editor =
         |a: Action| query && app.focus == Focus::Editor && app.hits.run_buttons.iter().any(|(_, _, b)| *b == a);
     let action = |a: Action, label: &'static str| (keys.short_label(a), label, Some(Command::Action(a)));
-    // Tab to the next pane, as Ctrl+K, is the key to learn: never said.
+    // Ctrl+W for the panes, as Ctrl+K, is a key to learn: never said.
     let editor_hints: Vec<(Option<Action>, Said)> = vec![
         (Some(Action::RunStatement), action(Action::RunStatement, t!("hint.statement"))),
         (None, action(Action::NewTab, t!("hint.new_tab"))),

@@ -193,6 +193,12 @@ fn tab_in_the_navigators_filter_hands_the_keys_to_the_one_picked() {
     app.connection.schema = Some(SchemaPanel { tables, selected: 1, ..SchemaPanel::default() });
     app.focus = Focus::Schema;
     app.handle_key(key(KeyCode::Char('/')));
+    // Ctrl+W while typing the filter takes a word back: not the panes' key.
+    type_text(&mut app, "ord");
+    app.handle_key(ctrl('w'));
+    let panel = app.connection.schema.as_ref().unwrap();
+    assert!(panel.filter_editing && panel.filter.is_empty(), "{:?}", panel.filter.text());
+    assert!(!app.panes.window_prefix && app.focus == Focus::Schema);
     for c in "use".chars() {
         app.handle_key(key(KeyCode::Char(c)));
     }

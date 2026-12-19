@@ -61,7 +61,7 @@ impl App {
     }
 
     /// Closes tab `tab` (a middle click on it, Ctrl+D in the tab list),
-    /// asking first as Ctrl+W does; the tab shown stays shown.
+    /// asking first as Ctrl+K t c does; the tab shown stays shown.
     pub(in crate::app) fn close_tab_at(&mut self, tab: usize) {
         let (was, count) = (self.active_tab, self.tabs.len());
         self.switch_tab(tab);

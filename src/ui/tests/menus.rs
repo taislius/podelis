@@ -309,8 +309,8 @@ fn a_dimmed_item_says_why_and_a_menu_item_does_what_its_key_does() {
     app.focus = Focus::Results;
     app.open_pane_menu_for_tests();
     let menu = app.popups.menu.as_ref().unwrap();
-    assert!(menu.items.iter().any(|i| i.label == "Other results…" && i.dimmed));
-    let at = menu.items.iter().position(|i| i.label == "Other results…").unwrap();
+    assert!(menu.items.iter().any(|i| i.label == "Other results" && i.dimmed));
+    let at = menu.items.iter().position(|i| i.label == "Other results").unwrap();
     app.popups.menu.as_mut().unwrap().selected = at;
     app.handle_key(key(KeyCode::Enter));
     assert!(app.popups.menu.is_none());
@@ -478,7 +478,7 @@ fn a_group_opens_with_its_letter_and_runs_with_the_next() {
     let palette = app.popups.palette.as_ref().expect("waiting in the group");
     assert_eq!(palette.group(), Some('s'));
     assert!(!palette.menu_shown());
-    assert_eq!(app.notes.status, "^K s…");
+    assert_eq!(app.notes.status, "^K s");
     app.handle_key(key(KeyCode::Char('i')));
     assert!(app.popups.palette.is_none());
     assert_eq!(app.notes.editor_note.as_deref(), Some(t!("info.not_connected")));
@@ -575,7 +575,7 @@ fn all_commands_opens_the_list_at_once() {
     app.focus = Focus::Editor;
     app.open_pane_menu_for_tests();
     let menu = app.popups.menu.as_mut().unwrap();
-    let at = menu.items.iter().position(|i| i.label == "All commands…").unwrap();
+    let at = menu.items.iter().position(|i| i.label == "All commands").unwrap();
     assert_eq!(menu.items[at].keys, "Ctrl+K /");
     menu.selected = at;
     app.handle_key(key(KeyCode::Enter));
@@ -635,10 +635,10 @@ fn what_cant_change_data_is_dimmed_on_a_read_only_connection() {
     app.connection.mode = ConnectionMode::ReadOnly;
     app.open_pane_menu_for_tests();
     let menu = app.popups.menu.as_ref().unwrap();
-    for label in ["Edit this cell", "Add a row", "Delete the marked rows…"] {
+    for label in ["Edit this cell", "Add a row", "Delete the marked rows"] {
         assert!(menu.items.iter().any(|i| i.label == label && i.dimmed), "{label}");
     }
-    let delete = menu.items.iter().position(|i| i.label == "Delete the marked rows…").unwrap();
+    let delete = menu.items.iter().position(|i| i.label == "Delete the marked rows").unwrap();
     app.popups.menu.as_mut().unwrap().selected = delete;
     app.handle_key(key(KeyCode::Enter));
     assert!(app.popups.confirm.is_none());
@@ -807,7 +807,7 @@ fn the_palette_finds_a_panes_command_by_the_words_people_use() {
         ("grep", "Pipe rows through a command (grep, sort, jq…)"),
         ("refresh navigator", "Refresh the navigator"),
         ("export all", "Export every row as CSV (all rows, not just those loaded)"),
-        ("other results", "Other results…"),
+        ("other results", "Other results"),
     ] {
         app.handle_key(ctrl_k());
         app.handle_key(key(KeyCode::Char('/')));

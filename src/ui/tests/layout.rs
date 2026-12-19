@@ -112,32 +112,214 @@ fn mouse_clicks_follow_the_layout() {
 }
 
 #[test]
-fn ctrl_arrows_resize_the_panes() {
+fn ctrl_w_moves_between_the_panes_and_sizes_them() {
     let (mut app, _dir) = query_app();
     let _ = render(&mut app, 120, 30);
     let (editor, schema) = (app.hits.editor.height, app.hits.schema.unwrap().width);
-    let ctrl = |app: &mut App, code| app.handle_key(KeyEvent::new(code, KeyModifiers::CONTROL));
-    ctrl(&mut app, KeyCode::Down);
-    ctrl(&mut app, KeyCode::Down);
+    // Round, and back.
+    app.press_window('w');
+    assert_eq!(app.focus, Focus::Results);
+    app.press_window('w');
+    assert_eq!(app.focus, Focus::Schema);
+    app.press_window('W');
+    assert_eq!(app.focus, Focus::Results);
+    // By direction: the navigator left, the editor above the results; right
+    // from the navigator goes back to the pane left.
+    app.press_window('k');
+    assert_eq!(app.focus, Focus::Editor);
+    app.press_window('k');
+    assert_eq!(app.focus, Focus::Editor, "nothing above the editor");
+    app.press_window('j');
+    app.press_window('h');
+    assert_eq!(app.focus, Focus::Schema);
+    app.press_window('l');
+    assert_eq!(app.focus, Focus::Results);
+    app.press_window('p');
+    assert_eq!(app.focus, Focus::Schema, "the pane before");
+    // While the editor is typed in, Ctrl+W is still the panes'.
+    app.focus = Focus::Editor;
+    for c in "select".chars() {
+        app.handle_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
+    }
+    app.press_window('j');
+    assert_eq!(app.focus, Focus::Results);
+    assert!(app.tab.editor.text().ends_with(";select"), "{}", app.tab.editor.text());
+    // Taller is the focused pane's: the results' taller is the editor shorter.
+    app.focus = Focus::Editor;
+    app.press_window('+');
+    app.press_window('+');
     let _ = render(&mut app, 120, 30);
     assert!(app.hits.editor.height > editor, "the editor grows");
-    // In the editor Ctrl+→ moves by word; from the navigator it resizes.
-    ctrl(&mut app, KeyCode::Right);
-    let _ = render(&mut app, 120, 30);
-    assert_eq!(app.hits.schema.unwrap().width, schema);
+    app.focus = Focus::Results;
+    for _ in 0..40 {
+        app.press_window('+');
+    }
+    assert_eq!(app.panes.editor_percent, 10);
+    // Wider: the navigator's own wider, the others' narrows it.
     app.focus = Focus::Schema;
-    ctrl(&mut app, KeyCode::Right);
+    app.press_window('>');
     let _ = render(&mut app, 120, 30);
     assert_eq!(app.hits.schema.unwrap().width, schema + 2);
+    app.focus = Focus::Editor;
     for _ in 0..40 {
-        ctrl(&mut app, KeyCode::Left);
+        app.press_window('>');
         let _ = render(&mut app, 120, 30);
     }
     assert_eq!(app.hits.schema.unwrap().width, 15, "down to a minimum");
-    for _ in 0..40 {
-        ctrl(&mut app, KeyCode::Up);
-    }
-    assert_eq!(app.panes.editor_percent, 10);
+    // As they started.
+    app.press_window('=');
+    let _ = render(&mut app, 120, 30);
+    assert_eq!((app.hits.editor.height, app.hits.schema.unwrap().width), (editor, schema));
+    // A key that isn't one says so; Esc says nothing.
+    app.press_window('x');
+    let note = app.notes.editor_note.clone().unwrap_or_default();
+    assert!(note.contains("Ctrl+W x: no pane key"), "{note}");
+    // Waiting, a small menu says the keys, by what they do; the status bar
+    // keeps its own. Esc closes it and says nothing.
+    app.handle_key(KeyEvent::new(KeyCode::Char('w'), KeyModifiers::CONTROL));
+    let screen = render(&mut app, 120, 30);
+    assert!(screen.contains("CTRL+W") && screen.contains(" w  next") && screen.contains(" = "), "{screen}");
+    assert!(screen.contains("move") && screen.contains("size") && !screen.contains("Ctrl+W …"), "{screen}");
+    // At 80 columns every key is there whole.
+    let screen = render(&mut app, 80, 24);
+    assert!(screen.contains("same sizes") && !screen.contains("same siz…"), "{screen}");
+    assert_snapshot!("ctrl_w_keys_at_80", screen);
+    app.handle_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+    let screen = render(&mut app, 120, 30);
+    assert!(!screen.contains("CTRL+W") && app.notes.status.is_empty(), "{screen}");
+}
+
+/// A key after Ctrl+W runs as a Ctrl+K letter does: an editor's action
+/// set there is refused from another pane, with why, and runs in the
+/// editor.
+#[test]
+fn an_editor_action_after_ctrl_w_runs_only_in_the_editor() {
+    let (mut app, _dir) = query_app();
+    let overrides = std::collections::HashMap::from([(
+        "comment".to_string(),
+        crate::config::keys::KeySpec::One("Ctrl+W c".into()),
+    )]);
+    app.keymap = crate::config::keys::KeyMap::new(&overrides).0;
+    app.tab.editor.set_text("select 1");
+    app.focus = Focus::Results;
+    app.press_window('c');
+    assert_eq!(app.tab.editor.text(), "select 1", "not commented out of sight");
+    assert_eq!(app.focus, Focus::Results);
+    let why = app.notes.results_note.clone().map(|(note, _)| note).unwrap_or_default();
+    assert_eq!(why, "Focus the query editor first");
+    app.focus = Focus::Editor;
+    app.press_window('c');
+    assert!(app.tab.editor.text().starts_with("--"), "{}", app.tab.editor.text());
+}
+
+/// Ctrl+W waits for one key: a key taken by something else first (help,
+/// a popup) or a click ends the wait, so a later letter is typed; and
+/// a running query's progress stays said.
+#[test]
+fn ctrl_w_waits_for_the_next_key_only() {
+    use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+    let (mut app, _dir) = query_app();
+    let _ = render(&mut app, 120, 30);
+    app.focus = Focus::Editor;
+    let typed = |app: &mut App| {
+        app.handle_key(KeyEvent::new(KeyCode::Char('j'), KeyModifiers::NONE));
+        assert_eq!(app.focus, Focus::Editor);
+        assert!(app.tab.editor.text().ends_with('j'), "{}", app.tab.editor.text());
+        app.handle_key(KeyEvent::new(KeyCode::Backspace, KeyModifiers::NONE));
+    };
+    // F1 after it: the key is the pane keys' (none), help doesn't open.
+    app.handle_key(KeyEvent::new(KeyCode::Char('w'), KeyModifiers::CONTROL));
+    app.handle_key(KeyEvent::new(KeyCode::F(1), KeyModifiers::NONE));
+    assert!(!app.help.visible);
+    typed(&mut app);
+    // A popup opened between (help, by its own key): the wait is over.
+    app.handle_key(KeyEvent::new(KeyCode::Char('w'), KeyModifiers::CONTROL));
+    app.help.visible = true;
+    app.handle_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+    assert!(!app.help.visible);
+    typed(&mut app);
+    // A click: no pane key is coming.
+    app.handle_key(KeyEvent::new(KeyCode::Char('w'), KeyModifiers::CONTROL));
+    let r = app.hits.editor;
+    app.handle_mouse(MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Left),
+        column: r.x + 3,
+        row: r.y + 2,
+        modifiers: KeyModifiers::NONE,
+    });
+    assert!(!app.panes.window_prefix);
+    app.handle_key(KeyEvent::new(KeyCode::End, KeyModifiers::CONTROL));
+    typed(&mut app);
+    // With the completion list open: it closes, and the key is a pane's.
+    app.tab.editor.set_text("sel");
+    app.handle_key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE));
+    assert!(app.popups.completion.is_some());
+    app.press_window('j');
+    assert!(app.popups.completion.is_none());
+    assert_eq!((app.focus, app.tab.editor.text()), (Focus::Results, "sel".to_string()));
+    app.focus = Focus::Editor;
+    // While a query runs, its progress stays in the status bar.
+    app.tab.run.executing = true;
+    app.notes.status = "running 3 s".into();
+    app.handle_key(KeyEvent::new(KeyCode::Char('w'), KeyModifiers::CONTROL));
+    assert_eq!(app.notes.status, "running 3 s");
+    app.handle_key(KeyEvent::new(KeyCode::Char('j'), KeyModifiers::NONE));
+    assert_eq!(app.focus, Focus::Results);
+    assert_eq!(app.notes.status, "running 3 s");
+    app.tab.run.executing = false;
+}
+
+/// Ctrl+W with a pane zoomed, or the navigator not on screen, and the
+/// keys that have nothing to do from where they're pressed.
+#[test]
+fn ctrl_w_with_a_pane_zoomed_or_the_navigator_hidden() {
+    let (mut app, _dir) = query_app();
+    let _ = render(&mut app, 120, 30);
+    app.focus = Focus::Editor;
+    // A key that isn't a character says so too, and moves nothing.
+    let cursor = app.tab.editor.cursor();
+    app.handle_key(KeyEvent::new(KeyCode::Char('w'), KeyModifiers::CONTROL));
+    app.handle_key(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE));
+    assert_eq!(app.focus, Focus::Editor);
+    let note = app.notes.editor_note.clone().unwrap_or_default();
+    assert!(note.contains("Ctrl+W: no pane key"), "{note}");
+    assert_eq!(app.tab.editor.cursor(), cursor, "Up wasn't the editor's either");
+
+    // Zoomed: Ctrl+W w still moves (the zoom follows), nothing resizes,
+    // Ctrl+W z returns.
+    app.press_window('z');
+    assert!(app.panes.zoomed);
+    app.press_window('w');
+    assert!(app.panes.zoomed && app.focus == Focus::Results);
+    app.press_window('+');
+    app.press_window('>');
+    assert_eq!((app.panes.editor_percent, app.panes.schema_width), (40, None));
+    app.press_window('z');
+    assert!(!app.panes.zoomed);
+
+    // The navigator has no height of its own; right from it goes back to
+    // the editor when that's where it came from.
+    app.focus = Focus::Editor;
+    app.press_window('h');
+    assert_eq!(app.focus, Focus::Schema);
+    app.press_window('+');
+    assert_eq!(app.panes.editor_percent, 40);
+    app.press_window('l');
+    assert_eq!(app.focus, Focus::Editor);
+    app.press_window('l');
+    assert_eq!(app.focus, Focus::Editor, "nothing right of the editor");
+
+    // Too narrow for the navigator: p (it was the pane before), h and the
+    // widths find no pane.
+    let _ = render(&mut app, 60, 20);
+    assert!(!app.panes.schema_shown);
+    app.press_window('p');
+    assert_eq!(app.focus, Focus::Editor, "the hidden pane isn't gone back to");
+    app.press_window('j');
+    app.press_window('h');
+    assert_eq!(app.focus, Focus::Results);
+    app.press_window('>');
+    assert_eq!(app.panes.schema_width, None);
 }
 
 #[test]
@@ -189,11 +371,11 @@ fn zoom_a_pane_and_click_result_tabs() {
     app.handle_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
     assert!(!app.panes.zoomed);
     app.focus = Focus::Editor;
-    app.press_leader("z");
+    app.press_window('z');
     assert!(app.panes.zoomed);
     assert!(!render(&mut app, 90, 16).contains("QUERY RESULT"));
     // Double-clicking a pane title toggles the zoom.
-    app.press_leader("z");
+    app.press_window('z');
     let _ = render(&mut app, 90, 16);
     let title = app.hits.results;
     let press = click(title.x + 3, title.y);
@@ -221,13 +403,12 @@ fn clicking_the_project_in_the_top_bar_switches_project() {
         row: r.y,
         modifiers: KeyModifiers::NONE,
     });
-    // The projects hang under it, only they; the whole window is Ctrl+K p.
+    // The projects hang under it, only they; the whole window is Ctrl+K p p.
     let items = app.palette_items();
     assert!(app.popups.palette.as_ref().is_some_and(|p| p.anchor.is_some()), "a drop-down");
     assert!(items.iter().all(|c| matches!(c, crate::app::commands::Command::SwitchProject(_))), "{items:?}");
     app.handle_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
-    app.handle_key(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::CONTROL));
-    app.handle_key(KeyEvent::new(KeyCode::Char('p'), KeyModifiers::NONE));
+    app.press_leader("pp");
     // The projects pane, beside the project's connections and settings.
     assert!(matches!(app.screen, Screen::Projects));
     assert_snapshot!(render(&mut app, 120, 20));

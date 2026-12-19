@@ -10,6 +10,19 @@ impl App {
         if self.double_space(key) {
             return self.open_palette(false);
         }
+        // Tab indents (a word with something to complete took it first),
+        // Shift+Tab outdents, wherever the text is typed.
+        if matches!(key.code, KeyCode::Tab | KeyCode::BackTab) {
+            if self.editor_inserting() {
+                if key.code == KeyCode::Tab {
+                    self.tab.editor.indent();
+                } else {
+                    self.tab.editor.outdent();
+                }
+                self.popups.completion = None;
+            }
+            return;
+        }
         if self.vim_enabled() {
             self.handle_vim_key(key);
         } else {
@@ -107,12 +120,12 @@ impl App {
             if keep_open || key.code == KeyCode::Char('.') { self.compute_completion() } else { None };
     }
 
-    /// Whether Tab in the editor would complete a word rather than move
-    /// to the next pane.
+    /// Whether Tab in the editor would complete a word rather than indent
+    /// (with a selection it indents).
     pub fn tab_completes(&self) -> bool {
         self.focus == Focus::Editor
-            && !self.editing.esc_then_tab
             && self.editor_inserting()
+            && self.tab.editor.selection().is_none()
             && self.word_before_cursor()
     }
 
@@ -160,7 +173,7 @@ impl App {
 
     /// Tab after a word: opens its completions, and says whether it did.
     /// After a word nothing would complete, or one that's whole already
-    /// (`desc`), it doesn't, so Tab moves on: there's nothing to wait for.
+    /// (`desc`), it doesn't, so Tab indents: there's nothing to wait for.
     /// While the schema still loads, it waits (and says so).
     pub(in crate::app) fn complete_on_tab(&mut self) -> bool {
         if let Some(completion) = self.compute_completion().filter(|c| !self.completion_is_typed(c)) {

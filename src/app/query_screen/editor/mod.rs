@@ -20,9 +20,6 @@ pub struct Editing {
     /// When and where the editor last got a typed Space, for
     /// `leader_double_space`.
     pub(in crate::app) last_space: Option<(Instant, Pos)>,
-    /// Esc was the last key in the editor: Tab then moves to the next pane
-    /// even right after a word.
-    pub(in crate::app) esc_then_tab: bool,
     /// When the checks run, once typing pauses.
     pub(in crate::app) lint_due: Option<Instant>,
     /// The text's version after it was brought back from the history: that

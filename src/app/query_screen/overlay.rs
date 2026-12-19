@@ -28,7 +28,7 @@ pub struct Popups {
     pub export_form: Option<export_form::ExportForm>,
     /// Picking the write mode: the highlighted one.
     pub tx_picker: Option<TxMode>,
-    /// The sandbox's window (`Ctrl+K x` while one is open).
+    /// The sandbox's window (`Ctrl+K x x` while one is open).
     pub sandbox_view: Option<windows::sandbox::SandboxView>,
     /// Asking to commit or roll back writes run in a transaction.
     pub review: Option<super::review::Review>,

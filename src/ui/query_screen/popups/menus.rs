@@ -83,6 +83,12 @@ fn two_columns(items: &[(String, String)], width: usize, key_style: Style) -> Ve
 /// What a letter that opens a group says in Ctrl+K's menu.
 fn leader_group_name(letter: char) -> &'static str {
     match letter {
+        't' => t!("menu.group_tab"),
+        'x' => t!("menu.group_transaction"),
+        'c' => t!("menu.group_connection"),
+        'p' => t!("menu.group_project"),
+        'e' => t!("menu.group_editor"),
+        'r' => t!("menu.group_results"),
         's' => t!("menu.group_server"),
         'y' => t!("menu.group_ai"),
         _ => t!("menu.group_other"),
@@ -120,7 +126,7 @@ fn which_key_lines(app: &App, inner: usize) -> Vec<Line<'static>> {
                             && app.keymap.leader_step(&[*c]) == crate::config::keys::LeaderStep::Group =>
                     {
                         groups_shown.push(*c);
-                        items.push((c.to_string(), leader_group_name(*c).to_string(), false));
+                        items.push((c.to_string(), format!("{} ►", leader_group_name(*c)), false));
                     }
                     (Some(open), [c, second]) if open == *c => {
                         items.push((second.to_string(), a.brief().to_string(), dimmed(*a)));
@@ -636,6 +642,74 @@ fn as_columns(texts: &[String]) -> Vec<String> {
             cells.collect::<Vec<_>>().join("   ")
         })
         .collect()
+}
+
+/// Ctrl+W's keys while the next one is awaited: by what they do (moving,
+/// sizing, the rest), each as a key cap with its few words, in a box at
+/// the bottom, over the panes.
+pub(super) fn draw_window_keys(f: &mut Frame, app: &App, area: Rect) {
+    use crate::config::keys::Action;
+    if !app.panes.window_prefix {
+        return;
+    }
+    let t = theme();
+    let keys = app.keymap.window_keys();
+    let moves = |a: &Action| {
+        matches!(
+            a,
+            Action::PaneNext
+                | Action::PanePrev
+                | Action::PaneLeft
+                | Action::PaneDown
+                | Action::PaneUp
+                | Action::PaneRight
+                | Action::PaneLast
+        )
+    };
+    let sizes = |a: &Action| {
+        matches!(
+            a,
+            Action::PaneTaller | Action::PaneShorter | Action::PaneWider | Action::PaneNarrower | Action::PaneReset
+        )
+    };
+    let groups: Vec<(&str, Vec<(char, Action)>)> = vec![
+        (t!("window_keys.move"), keys.iter().filter(|(_, a)| moves(a)).copied().collect()),
+        (t!("window_keys.size"), keys.iter().filter(|(_, a)| sizes(a)).copied().collect()),
+        (t!("window_keys.other"), keys.iter().filter(|(_, a)| !moves(a) && !sizes(a)).copied().collect()),
+    ];
+    let inner = usize::from(area.width.saturating_sub(2)).min(72);
+    let title_w = groups.iter().map(|(title, _)| title.chars().count()).max().unwrap_or(0);
+    let mut lines = Vec::new();
+    for (title, keys) in groups.iter().filter(|(_, keys)| !keys.is_empty()) {
+        let mut spans = vec![Span::styled(format!(" {title:<title_w$}  "), dim())];
+        let mut used = title_w + 3;
+        for (c, action) in keys {
+            let brief = action.brief();
+            let wide = brief.chars().count() + 6;
+            if used + wide > inner && used > title_w + 3 {
+                lines.push(Line::from(std::mem::take(&mut spans)));
+                spans.push(Span::raw(" ".repeat(title_w + 3)));
+                used = title_w + 3;
+            }
+            spans.push(Span::styled(format!(" {c} "), bold(t.on_accent).bg(t.accent)));
+            spans.push(Span::styled(format!(" {brief}  "), fg(t.text)));
+            used += wide;
+        }
+        lines.push(Line::from(spans));
+    }
+    lines.push(Line::from(Span::styled(format!(" {}", t!("window_keys.help")), dim())));
+    let width = lines.iter().map(Line::width).max().unwrap_or(0).saturating_add(3).min(usize::from(area.width)) as u16;
+    let height = (lines.len() as u16 + 2).min(area.height);
+    // Above the status bar, in the middle.
+    let rect = Rect {
+        x: area.x + area.width.saturating_sub(width) / 2,
+        y: area.bottom().saturating_sub(height + 1).max(area.y),
+        width,
+        height,
+    };
+    f.render_widget(Clear, rect);
+    let title = app.keymap.first_label(Action::Window).to_uppercase();
+    f.render_widget(Paragraph::new(lines).block(popup(&title, t.accent)), rect);
 }
 
 #[cfg(test)]

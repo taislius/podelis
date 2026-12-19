@@ -1,0 +1,28 @@
+---
+source: src/ui/tests/layout.rs
+expression: screen
+---
+"   PODĖLIS v0.0.0     │  project:  shop  · connection:  prod                    "
+"┎ QUERY ──┰────────────────────────────────────────────────────────────────────┐"
+"┃ Query 1 ┃ +                               F5 Run   F6 Statement   F7 Explain │"
+"│  3  where id < 4;select                                                      │"
+"│                                                                              │"
+"│                                                                              │"
+"│                                                                              │"
+"│                                                                              │"
+"│                                                                   stmt 2/2   │"
+"└──────────────────────────────────────────────────────────────────────────────┘"
+"┌ QUERY RESULT ────────────────────────────────────────────────────────────────┐"
+"│ RESULT 3 rows │ MESSAGES 1 │ QUERY PLAN │                         e export ▾ │"
+"│ #     id email            note                                               │"
+"│ ─── ──── ──────────────── ─────────────────                                  │"
+"│ 01     1 ana@example.com  ∅                                                  │"
+"│ 0┌ CTRL+W ───────────────────────────────────────────────────────────────┐   │"
+"│ 0│ move   w  next   W  previous   h  left   j  down   k  up   l  right   │   │"
+"│  │        p  last                                                        │   │"
+"│  │ size   +  taller   -  shorter   >  wider   <  narrower                │   │"
+"│  │        =  same sizes                                                  │   │"
+"│  │ more   n  navigator   z  zoom                                         │   │"
+"│ C│ Esc closes                                                            │ms │"
+"└──└───────────────────────────────────────────────────────────────────────┘───┘"
+" ● prod  db.internal:3306 · MySQL  auto-commit   AI off           F1  all keys  "

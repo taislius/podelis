@@ -47,7 +47,7 @@ pub enum ConfirmAction {
     /// An export that grew to a size to ask about: go on (else it stops).
     KeepExporting,
     Disconnect,
-    /// Close an open connection (`Ctrl+K j`, then `Ctrl+D`): every tab on it
+    /// Close an open connection (`Ctrl+K c l`, then `Ctrl+D`): every tab on it
     /// is disconnected.
     CloseConnection(ConnId),
     /// Every open connection (Ctrl+X in the connections list).

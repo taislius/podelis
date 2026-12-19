@@ -612,7 +612,7 @@ fn draw_controls(f: &mut Frame, app: &mut App, area: Rect) {
     // A hint at `offset` is said in the footer only if it's in the cursor's
     // statement (one with no place is about the whole text): it mustn't
     // seem to be about what just ran. The others keep their marks in the
-    // text, and `Ctrl+K w` goes to each.
+    // text, and `Ctrl+K e w` goes to each.
     let hint_is_here =
         |offset: Option<usize>| offset.is_none_or(|o| here.as_ref().is_none_or(|r| r.contains(&o) || o == r.end));
     // What the left says, decided once: the editor's own message first
@@ -641,7 +641,7 @@ fn draw_controls(f: &mut Frame, app: &mut App, area: Rect) {
             HintSource::Parser => (t!("hint.parser"), t.warn, ""),
             HintSource::Lint(rule) => (t!("hint.lint"), t.warn, rule),
         };
-        // "LINT 2/3" when there are several; Ctrl+K w goes to the next.
+        // "LINT 2/3" when there are several; Ctrl+K e w goes to the next.
         let label = match hint.nth {
             Some((nth, total)) if total > 1 => format!("{label} {nth}/{total}"),
             _ => label.to_string(),

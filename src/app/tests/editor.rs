@@ -179,10 +179,11 @@ async fn autocomplete_from_catalog() {
     app.handle_key(key(KeyCode::Enter));
     assert_eq!(app.tab.editor.text(), "select email from users u where u.id");
 
-    // Tab with no word before the cursor still switches focus.
+    // Tab with no word before the cursor indents; it never leaves the editor.
     type_text(&mut app, " ");
     app.handle_key(key(KeyCode::Tab));
-    assert_eq!(app.focus, Focus::Results);
+    assert_eq!(app.focus, Focus::Editor);
+    assert!(app.tab.editor.text().ends_with("u.id    "), "{:?}", app.tab.editor.text());
 }
 
 #[cfg(feature = "sqlite")]
@@ -207,6 +208,14 @@ fn find_replace_comment_and_format() {
     app.screen = Screen::Query;
     app.tab.editor.set_text("select a from t where a = 1;\nselect A from u");
     app.handle_key(ctrl('f'));
+    // Ctrl+W in the find bar takes a word back: not the panes' key.
+    type_text(&mut app, "from wh");
+    app.handle_key(ctrl('w'));
+    assert_eq!(app.editing.find.as_ref().unwrap().query.text(), "from ");
+    assert!(!app.panes.window_prefix && app.focus == Focus::Editor);
+    app.handle_key(ctrl('w'));
+    app.handle_key(ctrl('w'));
+    assert!(app.editing.find.as_ref().unwrap().query.is_empty());
     type_text(&mut app, "a");
     let (matches, current) = app.find_matches();
     assert_eq!((matches.len(), current), (3, Some(0)));
@@ -226,16 +235,16 @@ fn find_replace_comment_and_format() {
     assert!(app.editing.find.is_none());
 
     app.tab.editor.set_text("select 1");
-    app.press_leader("-");
+    app.press_leader("e-");
     assert_eq!(app.tab.editor.text(), "-- select 1");
-    app.press_leader("-");
+    app.press_leader("e-");
     app.tab.editor.set_text("select a, b from t join u on t.id = u.id where a > 1 order by b");
-    app.press_leader("f");
+    app.press_leader("ef");
     assert_eq!(app.tab.editor.text(), "select a, b\nfrom t join u on t.id = u.id\nwhere a > 1\norder by b");
     // In a script, only the statement at the cursor.
     app.tab.editor.set_text("select a,b from t where x=1;\nselect c,d from u where y=2;\nselect e from v;");
     app.tab.editor.set_cursor((1, 3));
-    app.press_leader("f");
+    app.press_leader("ef");
     let text = app.tab.editor.text();
     assert!(text.starts_with("select a,b from t where x=1;\n"), "{text}");
     assert!(text.contains("select c, d\nfrom u\nwhere y = 2;") && text.ends_with("select e from v;"), "{text}");
@@ -249,7 +258,7 @@ fn command_palette_finds_and_runs_commands() {
     app.tab.editor.set_text("select a,b from t");
     // Ctrl+K waits for a letter; its menu shows only after a pause.
     app.handle_key(ctrl('k'));
-    assert!(app.popups.palette.as_ref().is_some_and(|p| !p.menu_shown()) && app.notes.status == "^K…");
+    assert!(app.popups.palette.as_ref().is_some_and(|p| !p.menu_shown()) && app.notes.status == "^K");
     assert!(app.palette_menu_due().is_some_and(|due| due > Instant::now()));
     app.show_palette_menu();
     assert!(
@@ -398,7 +407,7 @@ async fn menus_offer_what_each_pane_can_do() {
     app.open_pane_menu_for_tests();
     let menu = app.popups.menu.as_ref().expect("results menu");
     assert_eq!(menu.title, "RESULTS");
-    assert!(menu.items.iter().any(|i| i.label == "Copy the rows as…" && i.keys == "C"));
+    assert!(menu.items.iter().any(|i| i.label == "Copy the rows as" && i.keys == "C"));
     // An item's key works inside the menu, doing what the key does.
     app.handle_key(key(KeyCode::Char('Y')));
     assert!(app.popups.menu.is_none());
@@ -538,7 +547,7 @@ fn space_twice_opens_the_command_menu_when_enabled() {
 
 #[cfg(sql_engine)] // SQL's own: not with MongoDB alone
 #[test]
-fn esc_then_tab_leaves_the_editor_after_a_word() {
+fn tab_completes_a_word_or_indents_and_never_leaves_the_editor() {
     let (mut app, _dir) = test_app();
     app.screen = Screen::Query;
     type_text(&mut app, "sel");
@@ -548,37 +557,49 @@ fn esc_then_tab_leaves_the_editor_after_a_word() {
     assert!(app.popups.completion.is_some());
     app.popups.completion = None;
 
+    // Esc first changes nothing: the editor keeps the keys.
+    app.tab.editor.set_text("select 1 limit");
     app.handle_key(key(KeyCode::Esc));
-    assert!(!app.tab_completes(), "after Esc Tab moves on");
-    app.handle_key(key(KeyCode::Tab));
-    assert_eq!(app.focus, Focus::Results);
-
-    // Any other key in between: Tab completes again.
-    app.focus = Focus::Editor;
-    app.handle_key(key(KeyCode::Esc));
-    type_text(&mut app, " fro");
+    // A keyword typed in full: completing it would only give it back, so
+    // Tab indents to the next stop of four. (Not `desc`: MySQL's
+    // `describe` starts so.)
     app.handle_key(key(KeyCode::Tab));
     assert_eq!(app.focus, Focus::Editor);
+    assert!(app.popups.completion.is_none());
+    assert_eq!(app.tab.editor.text(), "select 1 limit  ");
+
+    // After a number nothing completes: Tab indents.
+    app.tab.editor.set_text("limit 100");
+    app.handle_key(key(KeyCode::Tab));
+    assert_eq!(app.focus, Focus::Editor);
+    assert_eq!(app.tab.editor.text(), "limit 100   ");
 }
 
-#[cfg(sql_engine)] // SQL's own: not with MongoDB alone
 #[test]
-fn tab_after_a_word_with_nothing_to_complete_moves_on() {
+fn tab_and_shift_tab_indent_and_outdent_lines() {
     let (mut app, _dir) = test_app();
     app.screen = Screen::Query;
-    // A keyword typed in full: completing it would only give it back.
-    // (Not `desc`: MySQL's `describe` starts so.)
-    type_text(&mut app, "select 1 limit");
+    app.tab.editor.set_text("select a,\nb\nfrom t");
+    // Several lines selected: each goes four in, and back out.
+    app.tab.editor.set_anchor(Some((0, 0)));
+    app.tab.editor.set_cursor((1, 1));
     app.handle_key(key(KeyCode::Tab));
-    assert_eq!(app.focus, Focus::Results, "nothing to complete: Tab moves on");
-    assert!(app.popups.completion.is_none());
-    assert_eq!(app.tab.editor.text(), "select 1 limit");
-
-    // A word nothing completes.
-    app.focus = Focus::Editor;
-    type_text(&mut app, " zzqx");
+    assert_eq!(app.tab.editor.text(), "    select a,\n    b\nfrom t");
+    assert_eq!(app.tab.editor.selected_text().as_deref(), Some("    select a,\n    b"));
+    app.handle_key(key(KeyCode::BackTab));
+    assert_eq!(app.tab.editor.text(), "select a,\nb\nfrom t");
+    // No selection: Shift+Tab takes the cursor's line out, what's there of
+    // the four spaces.
+    app.tab.editor.set_text("  x");
+    app.handle_key(key(KeyCode::BackTab));
+    assert_eq!(app.tab.editor.text(), "x");
+    assert_eq!(app.focus, Focus::Editor);
+    // One undo takes an indent back.
+    app.tab.editor.set_text("a\nb");
+    app.tab.editor.select_all();
     app.handle_key(key(KeyCode::Tab));
-    assert_eq!(app.focus, Focus::Results);
+    assert!(app.tab.editor.undo());
+    assert_eq!(app.tab.editor.text(), "a\nb");
 }
 
 #[test]
@@ -655,7 +676,7 @@ fn ctrl_k_can_wait_quietly_and_ctrl_shift_k_shows_the_menu_at_once() {
     app.settings.leader_menu = false;
     app.handle_key(ctrl('k'));
     assert!(app.palette_menu_due().is_none(), "no menu by itself");
-    assert_eq!(app.notes.status, "^K… (? shows the menu)");
+    assert_eq!(app.notes.status, "^K (? shows the menu)");
     // `?` shows it; again, it stays.
     app.handle_key(key(KeyCode::Char('?')));
     assert!(app.popups.palette.as_ref().is_some_and(crate::app::query_screen::palette::Palette::menu_shown));

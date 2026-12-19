@@ -120,6 +120,7 @@ fn tx_mode_picker() {
     let (mut app, _dir) = query_app();
     app.handle_key(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::CONTROL));
     app.handle_key(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE));
+    app.handle_key(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE));
     assert_eq!(app.popups.tx_picker, Some(crate::app::TxMode::AutoCommit));
     app.handle_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
     let screen = render(&mut app, 90, 20);
@@ -183,8 +184,7 @@ fn status_bar_says_whether_ai_is_on() {
 fn the_open_connections_list_says_its_keys() {
     let (mut app, _dir) = query_app();
     app.tabs[0].name = "orders".into();
-    app.handle_key(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::CONTROL));
-    app.handle_key(KeyEvent::new(KeyCode::Char('j'), KeyModifiers::NONE));
+    app.press_leader("cl");
     let screen = render(&mut app, 110, 20);
     assert!(screen.contains("OPEN CONNECTIONS") && screen.contains("Ctrl+D close it"), "{screen}");
     assert!(screen.contains("orders") && screen.contains("(this one)"), "{screen}");
@@ -294,7 +294,7 @@ fn the_connection_drop_down_of_a_project_without_connections_says_where_to_add_o
     let conn = app.hits.conn_menu;
     app.open_connection_menu((conn.x, conn.y + 1));
     let screen = render(&mut app, 120, 24);
-    assert!(screen.contains("No saved connections · Ctrl+K o adds one"), "{screen}");
+    assert!(screen.contains("No saved connections · Ctrl+K c o adds one"), "{screen}");
     // No key to open the connections: no key named.
     let overrides =
         std::collections::HashMap::from([("open_connection".to_string(), crate::config::keys::KeySpec::Many(vec![]))]);

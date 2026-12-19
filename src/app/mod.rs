@@ -433,7 +433,7 @@ impl App {
             generation: ConnectionGeneration::default(),
             notes: query_screen::results::messages::Notes::default(),
             panes: query_screen::panes::Panes {
-                editor_percent: 40,
+                editor_percent: query_screen::panes::EDITOR_PERCENT,
                 editor_height: 1,
                 ..query_screen::panes::Panes::default()
             },
@@ -462,7 +462,6 @@ impl App {
         self.db_rx.recv().await
     }
 
-    /// Text the UI layer should copy to the system clipboard.
     /// Ctrl+K, then `keys` one by one: a command's Ctrl+K letters.
     #[cfg(test)]
     pub fn press_leader(&mut self, keys: &str) {
@@ -473,6 +472,15 @@ impl App {
         }
     }
 
+    /// Ctrl+W, then `c`: a pane key, as typed.
+    #[cfg(test)]
+    pub fn press_window(&mut self, c: char) {
+        use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+        self.handle_key(KeyEvent::new(KeyCode::Char('w'), KeyModifiers::CONTROL));
+        self.handle_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
+    }
+
+    /// Text the UI layer should copy to the system clipboard.
     pub fn take_clipboard(&mut self) -> Option<String> {
         self.for_terminal.clipboard.take()
     }
@@ -808,8 +816,13 @@ impl App {
         // A paste can be handled inside a key (Ctrl+V).
         let outer = std::mem::replace(&mut self.handling_input, true);
         let before = (self.tabs[self.active_tab].id, self.tab.editor.version());
+        let focus = self.focus;
         handle(self);
         self.handling_input = outer;
+        // The pane left, for Ctrl+W p: whatever moved the focus.
+        if self.focus != focus {
+            self.panes.previous_focus = Some(focus);
+        }
         // Whatever changed the text, what goes with a change follows: no
         // edit by a key, the mouse or a paste can forget it.
         let same_tab = self.tabs[self.active_tab].id == before.0;
@@ -879,6 +892,16 @@ impl App {
         self.notes.editor_note = None;
         self.notes.editor_note_is_error = false;
         self.notes.results_note = None;
+        // The key after Ctrl+W is a pane's, whatever it is. Anything that
+        // came between (a popup, help, another screen) ends the wait.
+        if std::mem::take(&mut self.panes.window_prefix)
+            && self.screen == Screen::Query
+            && !self.help.visible
+            && self.splash.is_none()
+            && self.overlays().is_empty()
+        {
+            return self.handle_window_prefix_key(key);
+        }
         // A key hides the reopening card; a key typed before it showed counts.
         if let Some(splash) = self.splash.take()
             && splash.shown

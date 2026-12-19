@@ -17,14 +17,14 @@ Follow the foreign key  [f]
 ---
 Copy the cell  [y]
 Copy the row (or the marked rows)  [Y]
-Copy the rows as…  [C]
+Copy the rows as  [C]
 ---
-Export…  [e]
-Open in an app…  [o]
-Pipe through a command…  [|]
+Export  [e]
+Open in an app  [o]
+Pipe through a command  [|]
 ---
 Load more rows  [M]
-Other results…  [r]  (dimmed)
+Other results  [r]  (dimmed)
 Go to its statement  [w]  (dimmed)
 ---
 Edit this cell  [c]  (dimmed)
@@ -34,4 +34,4 @@ Mark / unmark this row  [Space]
 Zoom this pane (and back)  [z]
 Check or reconnect the connection  [Alt+R]  (dimmed)
 ---
-Delete the marked rows…  [d]  (dimmed)
+Delete the marked rows  [d]  (dimmed)

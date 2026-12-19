@@ -28,14 +28,13 @@ fn query_help(app: &App) -> Vec<(&'static str, Vec<(String, String)>)> {
             let by_hand: Vec<(&str, &str)> = match group {
                 Group::Run => vec![("Esc", t!("help.cancel"))],
                 Group::Editor => vec![
-                    ("Tab", t!("help.complete")),
+                    ("Tab / Shift+Tab", t!("help.complete")),
                     (t!("help.key_select"), t!("help.select")),
                     ("Ctrl+C / Ctrl+X / Ctrl+V", t!("help.copy")),
                     (t!("help.key_vim"), t!("help.vim")),
                     (t!("help.key_rebind"), t!("help.rebind")),
                 ],
                 Group::Tabs => vec![("Ctrl+K 1…9 · 0", t!("help.switch_tab"))],
-                Group::View => vec![("Tab / Shift+Tab", t!("help.next_pane"))],
                 Group::App => vec![("F1", t!("palette.help")), ("Ctrl+Q", t!("palette.quit"))],
                 _ => Vec::new(),
             };

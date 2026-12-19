@@ -4,6 +4,8 @@ use unicode_width::UnicodeWidthStr;
 pub type Pos = (usize, usize);
 
 const UNDO_LIMIT: usize = 200;
+/// Spaces in one indent (Tab, Shift+Tab).
+const INDENT: usize = 4;
 /// Undo keeps whole copies of the text: with a long script pasted, 200 of
 /// them would take gigabytes. The oldest go once they add up to this (the
 /// newest is always kept, so the last change can be undone).
@@ -490,6 +492,74 @@ impl TextEditor {
         }
     }
 
+    /// Tab: spaces up to the next stop of four, or, over a selection of
+    /// several lines, those lines four spaces in.
+    pub fn indent(&mut self) {
+        if self.selection().is_some_and(|(a, b)| a.0 != b.0) {
+            return self.shift_lines(true);
+        }
+        // What's selected goes first: the stop is counted from where the
+        // spaces land. One step to undo.
+        self.checkpoint(EditKind::Other);
+        self.raw_delete_selection();
+        let col = self.cursor_display_col();
+        self.raw_insert_str(&" ".repeat(INDENT - col % INDENT));
+    }
+
+    /// Shift+Tab: the cursor's line (or the selected lines) up to four
+    /// spaces out.
+    pub fn outdent(&mut self) {
+        self.shift_lines(false);
+    }
+
+    /// The selected lines (or the cursor's) four spaces in or out; the
+    /// cursor and the selection's other end stay on their text.
+    fn shift_lines(&mut self, inward: bool) {
+        let (first, last) = match self.selection() {
+            // A selection ending at column 0 doesn't include that line.
+            Some((a, b)) if b.1 == 0 && b.0 > a.0 => (a.0, b.0 - 1),
+            Some((a, b)) => (a.0, b.0),
+            None => (self.cursor_row, self.cursor_row),
+        };
+        let deltas: Vec<isize> = self.lines[first..=last]
+            .iter()
+            .map(|l| {
+                if inward {
+                    if l.trim().is_empty() { 0 } else { INDENT as isize }
+                } else {
+                    -(l.chars().take(INDENT).take_while(|c| *c == ' ').count() as isize)
+                }
+            })
+            .collect();
+        if deltas.iter().all(|d| *d == 0) {
+            return;
+        }
+        self.checkpoint(EditKind::Other);
+        let anchor_row = self.anchor.map(|a| a.0);
+        let (mut cursor_shift, mut anchor_shift) = (0, 0);
+        for (row, delta) in (first..=last).zip(deltas) {
+            let line = &mut self.lines_mut()[row];
+            if delta > 0 {
+                line.insert_str(0, &" ".repeat(INDENT));
+            } else {
+                line.replace_range(..delta.unsigned_abs(), "");
+            }
+            if row == self.cursor_row {
+                cursor_shift = delta;
+            }
+            if Some(row) == anchor_row {
+                anchor_shift = delta;
+            }
+        }
+        self.last_edit = None;
+        // A selection from a line's start keeps the whole line.
+        let shift = |col: usize, d: isize| if d > 0 && col == 0 { 0 } else { col.saturating_add_signed(d) };
+        self.cursor_col = shift(self.cursor_col, cursor_shift).min(self.lines[self.cursor_row].chars().count());
+        if let Some((r, c)) = self.anchor {
+            self.anchor = Some((r, shift(c, anchor_shift).min(self.lines[r].chars().count())));
+        }
+    }
+
     /// The bracket matching the one at or just before the cursor, as
     /// (that bracket, its match). Quotes aren't considered.
     pub fn matching_bracket(&self) -> Option<(Pos, Pos)> {
@@ -859,7 +929,7 @@ mod tests {
 
         /// Random editing keeps the cursor inside the text and never panics.
         #[test]
-        fn editor_survives_random_edits(ops in prop::collection::vec((0u8..18, any::<char>(), "[a-zž\n ]{0,4}"), 0..60)) {
+        fn editor_survives_random_edits(ops in prop::collection::vec((0u8..21, any::<char>(), "[a-zž\n ]{0,4}"), 0..60)) {
             let mut ed = TextEditor::new();
             for (op, ch, s) in ops {
                 match op {
@@ -880,10 +950,16 @@ mod tests {
                     14 => { ed.cut(); }
                     15 => ed.replace_before_cursor(s.chars().count() % 3, &s),
                     16 => ed.set_text(&s),
+                    17 => ed.indent(),
+                    18 => ed.outdent(),
+                    19 => { let row = ch as usize % ed.lines.len(); ed.set_anchor(Some((row, 0))); }
                     _ => ed.scroll_to_cursor(5, 10),
                 }
                 prop_assert!(ed.cursor_row < ed.lines.len());
                 prop_assert!(ed.cursor_col <= ed.lines[ed.cursor_row].chars().count());
+                if let Some((r, c)) = ed.anchor {
+                    prop_assert!(r < ed.lines.len() && c <= ed.lines[r].chars().count());
+                }
                 let offset = ed.cursor_offset();
                 prop_assert!(offset <= ed.text().len());
                 prop_assert_eq!(ed.pos_of_offset(offset), (ed.cursor_row, ed.cursor_col));
@@ -1228,5 +1304,56 @@ mod tests {
         assert_eq!(ed.matching_bracket(), Some(((0, 7), (0, 5))));
         ed.set_cursor((0, 3));
         assert_eq!(ed.matching_bracket(), None);
+    }
+
+    #[test]
+    fn indent_goes_to_the_next_stop_and_outdent_takes_what_is_there() {
+        let mut ed = TextEditor::new();
+        // No selection: spaces to the next stop of four, by the columns
+        // shown (a wide character takes two).
+        ed.set_text("ab");
+        ed.set_cursor((0, 2));
+        ed.indent();
+        assert_eq!((ed.text(), ed.cursor()), ("ab  ".to_string(), (0, 4)));
+        ed.indent();
+        assert_eq!(ed.text(), "ab      ");
+        ed.set_text("日");
+        ed.set_cursor((0, 1));
+        ed.indent();
+        assert_eq!(ed.text(), "日  ");
+
+        // Shift+Tab takes up to four spaces from the line's start, wherever
+        // the cursor is; none there changes nothing, not even the undo.
+        ed.set_text("      x");
+        ed.set_cursor((0, 7));
+        ed.outdent();
+        assert_eq!((ed.text(), ed.cursor()), ("  x".to_string(), (0, 3)));
+        ed.outdent();
+        assert_eq!(ed.text(), "x");
+        let mut plain = TextEditor::new();
+        plain.insert_char('x');
+        let before = plain.undo.steps.len();
+        plain.outdent();
+        assert_eq!((plain.text(), plain.undo.steps.len()), ("x".to_string(), before));
+
+        // Lines selected: blank ones stay blank, and a selection ending at
+        // a line's start leaves that line.
+        ed.set_text("a\n\nb\nc");
+        ed.set_anchor(Some((0, 0)));
+        ed.set_cursor((3, 0));
+        ed.indent();
+        assert_eq!(ed.text(), "    a\n\n    b\nc");
+        assert_eq!(ed.selected_text().as_deref(), Some("    a\n\n    b\n"));
+        ed.outdent();
+        assert_eq!(ed.text(), "a\n\nb\nc");
+
+        // A selection inside one line is replaced by the indent, as typing.
+        ed.set_text("abcd");
+        ed.set_anchor(Some((0, 1)));
+        ed.set_cursor((0, 3));
+        ed.indent();
+        assert_eq!(ed.text(), "a   d");
+        assert!(ed.undo());
+        assert_eq!(ed.text(), "abcd");
     }
 }

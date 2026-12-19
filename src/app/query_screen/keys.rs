@@ -9,8 +9,6 @@ use crate::config::keys::Action;
 
 impl App {
     pub(in crate::app) fn handle_query_key(&mut self, key: KeyEvent) {
-        let after_esc = std::mem::take(&mut self.editing.esc_then_tab);
-        self.editing.esc_then_tab = key.code == KeyCode::Esc && self.focus == Focus::Editor;
         // Ctrl+V in a prompt (renaming a tab, the palette, the pipe…) or a
         // form: the system clipboard, as the terminal's own paste goes.
         if key.modifiers == KeyModifiers::CONTROL && key.code == KeyCode::Char('v') && self.takes_paste() {
@@ -23,7 +21,7 @@ impl App {
             return;
         }
         // Ctrl+U and Ctrl+W edit the input being typed in, before any key
-        // binding (Ctrl+W also closes the tab).
+        // binding (Ctrl+W is also the panes' key).
         let edit_key = key.modifiers == KeyModifiers::CONTROL && matches!(key.code, KeyCode::Char('u' | 'w'));
         if edit_key && self.popups.cell_view.is_none() {
             let schema_filter = self.connection.schema.as_ref().is_some_and(|s| s.filter_editing);
@@ -57,9 +55,9 @@ impl App {
         if self.focus == Focus::Editor && self.popups.completion.is_some() && self.handle_completion_key(key) {
             return;
         }
-        // Tab after a partial word completes it; otherwise (or after Esc)
-        // it moves focus.
-        if key.code == KeyCode::Tab && !after_esc && self.tab_completes() && self.complete_on_tab() {
+        // Tab after a partial word completes it; otherwise the editor
+        // indents. It never leaves the editor: Ctrl+W w does.
+        if key.code == KeyCode::Tab && self.tab_completes() && self.complete_on_tab() {
             return;
         }
         // A pane-scoped binding is considered only in its owner pane. When
@@ -115,16 +113,9 @@ impl App {
             KeyCode::Esc if self.busy_conn_tab().is_some() && !self.esc_has_a_job() => {
                 return self.set_status(self.running_elsewhere(t!("run.esc_there")), false);
             }
-            // (Typing the navigator's filter, Tab stops the typing there.)
-            KeyCode::Tab | KeyCode::BackTab if self.focus == Focus::Schema && self.schema_filter_typed() => {}
-            KeyCode::Tab => return self.cycle_focus(true),
-            KeyCode::BackTab => return self.cycle_focus(false),
             _ => {}
         }
 
-        if key.modifiers == KeyModifiers::CONTROL && self.resize_panes(key.code) {
-            return;
-        }
         match self.focus {
             Focus::Editor => self.handle_editor_key(key),
             Focus::Results => self.handle_results_key(key),
@@ -142,31 +133,6 @@ impl App {
                 self.vim_mode().is_some_and(|m| m != VimMode::Normal) || self.tab.editor.selection().is_some()
             }
         }
-    }
-
-    /// Ctrl+↑/↓ move the border between the editor and the results;
-    /// Ctrl+←/→ move the navigator's (not from the editor, where they move
-    /// by word). True if handled.
-    pub(in crate::app) fn resize_panes(&mut self, code: KeyCode) -> bool {
-        const STEP: u16 = 5;
-        if self.panes.zoomed {
-            return false;
-        }
-        match code {
-            KeyCode::Up => self.panes.editor_percent = self.panes.editor_percent.saturating_sub(STEP).max(10),
-            KeyCode::Down => self.panes.editor_percent = (self.panes.editor_percent + STEP).min(90),
-            KeyCode::Left | KeyCode::Right if self.focus != Focus::Editor && self.panes.schema_shown => {
-                // From the width drawn, border included (the limits it's
-                // drawn within depend on the screen).
-                let Some(area) = self.hits.schema else { return false };
-                self.panes.schema_width = Some(match code {
-                    KeyCode::Left => area.width.saturating_sub(2),
-                    _ => area.width + 2,
-                });
-            }
-            _ => return false,
-        }
-        true
     }
 
     /// Pastes into what has the typing: the popup in front, else the cell
@@ -336,11 +302,6 @@ impl App {
         })
     }
 
-    /// The navigator's filter is being typed.
-    fn schema_filter_typed(&self) -> bool {
-        self.connection.schema.as_ref().is_some_and(|s| s.filter_editing)
-    }
-
     /// Pastes the system clipboard (Ctrl+V, or the editor's menu).
     pub(in crate::app) fn paste_clipboard(&mut self) {
         match crate::system::clipboard::read() {
@@ -465,6 +426,14 @@ impl App {
             Action::InsertSnippet => self.open_snippets(),
             Action::Menu => self.open_window(),
             Action::Zoom => self.toggle_zoom(),
+            Action::Window => self.start_window_prefix(),
+            Action::PaneNext => self.cycle_focus(true),
+            Action::PanePrev => self.cycle_focus(false),
+            Action::PaneLeft | Action::PaneDown | Action::PaneUp | Action::PaneRight => self.focus_toward(action),
+            Action::PaneLast => self.focus_previous(),
+            Action::PaneTaller | Action::PaneShorter | Action::PaneWider | Action::PaneNarrower | Action::PaneReset => {
+                self.resize_pane(action);
+            }
             Action::ZoomStatement => self.toggle_statement_zoom(),
             Action::TabList => self.open_tab_list(),
             Action::ConnectionList => self.open_connection_list(),
@@ -551,15 +520,5 @@ impl App {
         let which = crate::language::Statements::of(&text, self.engine()).position(range.start);
         let said = which.map_or_else(String::new, |(n, of)| format!(" ({})", t!("editor.n_of", n = n, of = of)));
         self.set_status(t!("editor.selected_statement", said = said), false);
-    }
-
-    pub(in crate::app) fn cycle_focus(&mut self, forward: bool) {
-        let mut order = vec![Focus::Editor, Focus::Results];
-        if self.panes.schema_shown {
-            order.push(Focus::Schema);
-        }
-        let idx = order.iter().position(|f| *f == self.focus).unwrap_or(0);
-        let n = order.len();
-        self.focus = order[if forward { (idx + 1) % n } else { (idx + n - 1) % n }];
     }
 }

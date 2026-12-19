@@ -137,7 +137,7 @@ impl App {
         if !menu_now {
             let key = self.keymap.short_label(Action::Palette);
             // With no menu coming by itself, how to get it.
-            let status = if self.settings.leader_menu { format!("{key}…") } else { t!("palette.waiting", key = key) };
+            let status = if self.settings.leader_menu { key } else { t!("palette.waiting", key = key) };
             self.set_status(status, false);
         }
     }
@@ -572,7 +572,7 @@ impl App {
                 palette.opened = Instant::now();
                 if !palette.menu_shown() {
                     let key = self.keymap.short_label(Action::Palette);
-                    self.set_status(format!("{key} {c}…"), false);
+                    self.set_status(format!("{key} {c}"), false);
                 }
                 self.show_group_tab(c);
             }

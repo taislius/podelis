@@ -1,6 +1,6 @@
 //! The library (Ctrl+K l): saved queries and, a `]` away, the history,
 //! searched as you type; `Enter` opens one in a tab (inserts it at the
-//! cursor, from Ctrl+K i).
+//! cursor, from Ctrl+K e i).
 
 use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 
@@ -30,7 +30,7 @@ pub struct LibraryView {
     pub selected: usize,
     /// Asking "delete this saved query?".
     pub confirm_delete: bool,
-    /// Enter inserts the SQL at the cursor instead of opening it (Ctrl+K i).
+    /// Enter inserts the SQL at the cursor instead of opening it (Ctrl+K e i).
     pub insert: bool,
     /// The first row in sight (kept from frame to frame).
     pub offset: usize,

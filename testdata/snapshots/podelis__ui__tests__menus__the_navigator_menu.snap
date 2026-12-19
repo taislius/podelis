@@ -10,7 +10,7 @@ Related tables (foreign keys, both ways)  [f]
 SELECT * from it: add to the editor and run  [s]
 Update its statistics (ANALYZE)  [a]
 Copy the name  [y]
-Databases…  [D]  (dimmed)
+Databases  [D]  (dimmed)
 ---
 Filter by name  [/]
 Order by name, rows or size  [o]

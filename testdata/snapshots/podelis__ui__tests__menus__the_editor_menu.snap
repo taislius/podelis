@@ -11,30 +11,30 @@ Run (the selection, or everything)  [F5]
 Run the statement at the cursor  [F6]
 Explain (plan only)  [F7]
 Explain analyze (runs it)  [Ctrl+K a]
-Compare the query's rows with another connection  [Ctrl+K C]  (dimmed)
-Ask AI to write the SQL…  [Ctrl+K q]  (dimmed)
+Compare the query's rows with another connection  [Ctrl+K r c]  (dimmed)
+Ask AI to write the SQL  [Ctrl+K q]  (dimmed)
 Explain in plain words (AI)  [Ctrl+K y y]  (dimmed)
-What AI is told about the data…  [Ctrl+K y k]
-What AI agents ran…  [Ctrl+K y a]
+What AI is told about the data  [Ctrl+K y k]
+What AI agents ran  [Ctrl+K y a]
 ---
-Commit the open transaction  [Ctrl+K c]  (dimmed)
-Roll back the open transaction  [Ctrl+K r]  (dimmed)
-Transaction mode…  [Ctrl+K x]
+Commit the open transaction  [Ctrl+K x c]  (dimmed)
+Roll back the open transaction  [Ctrl+K x r]  (dimmed)
+Transaction mode  [Ctrl+K x x]
 ---
-Format SQL  [Ctrl+K f]
-Comment / uncomment lines  [Ctrl+K -]
-Select the statement  [Ctrl+K v]
-Zoom the statement (alone)  [Ctrl+K b]
-Go to the next lint warning  [Ctrl+K w]
-Insert a snippet or saved query  [Ctrl+K i]
-Save the statement to the library  [Ctrl+K S]
+Format SQL  [Ctrl+K e f]
+Comment / uncomment lines  [Ctrl+K e -]
+Select the statement  [Ctrl+K e v]
+Zoom the statement (alone)  [Ctrl+K e b]
+Go to the next lint warning  [Ctrl+K e w]
+Insert a snippet or saved query  [Ctrl+K e i]
+Save the statement to the library  [Ctrl+K e s]
 Search saved queries and history  [Ctrl+K l]
 ---
 Find and replace  [Ctrl+F]
 Select the word  [Alt+W]
 ---
 Save the tab to the library  [Ctrl+S]
-Zoom this pane (and back)  [Ctrl+K z]
-All commands…  [Ctrl+K /]
+Zoom this pane (and back)  [Ctrl+W z]
+All commands  [Ctrl+K /]
 ---
-Close the tab  [Ctrl+W]
+Close the tab  [Ctrl+K t c]

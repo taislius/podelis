@@ -276,7 +276,7 @@ async fn tabs_keep_their_own_sql_and_results() {
     assert_eq!(app.tab.grid.results.as_ref().unwrap().columns, ["two"]);
 
     // Closing a tab with unsaved text asks first.
-    app.handle_key(ctrl('w'));
+    app.press_leader("tc");
     assert!(matches!(app.popups.confirm.as_ref().unwrap().action, ConfirmAction::CloseTab));
     app.handle_key(key(KeyCode::Char('y')));
     assert_eq!((app.tabs.len(), app.active_tab), (1, 0));
@@ -304,7 +304,7 @@ async fn save_rename_group_and_search_queries() {
     assert!(app.popups.tab_prompt.is_none() && !app.tab_dirty(0));
 
     // F4 renames and moves it to another group.
-    app.press_leader("t");
+    app.press_leader("tr");
     assert_eq!(app.popups.tab_prompt.as_ref().unwrap().text.text(), "reports/churn");
     for _ in 0.."reports/churn".len() {
         app.handle_key(key(KeyCode::Backspace));
@@ -768,7 +768,7 @@ fn w_in_the_results_goes_to_its_statement() {
 }
 
 /// Keyboard first: the top bar's lists open from the keyboard, as a click
-/// on them does (Ctrl+K P projects, Ctrl+K O the tab's connection).
+/// on them does (Ctrl+K p l projects, Ctrl+K t o the tab's connection).
 #[test]
 fn the_top_bars_lists_open_from_the_keyboard() {
     use crate::app::query_screen::palette::PaletteMode;

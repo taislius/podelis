@@ -107,6 +107,7 @@ pub enum Heading {
     Tabs,
     Connection,
     View,
+    Panes,
     App,
 }
 
@@ -129,6 +130,7 @@ impl Heading {
             Heading::Tabs => t!("group.tabs"),
             Heading::Connection => t!("group.connection"),
             Heading::View => t!("group.view"),
+            Heading::Panes => t!("window.panes"),
             Heading::App => t!("group.app"),
         }
     }
@@ -255,6 +257,23 @@ const VIEW: &[(Heading, &[Entry])] = &[
             I(C::Action(A::Messages)),
             I(C::Action(A::Watch)),
             I(C::Action(A::Redraw)),
+        ],
+    ),
+    (
+        Heading::Panes,
+        &[
+            I(C::Action(A::PaneNext)),
+            I(C::Action(A::PanePrev)),
+            I(C::Action(A::PaneLast)),
+            I(C::Action(A::PaneLeft)),
+            I(C::Action(A::PaneRight)),
+            I(C::Action(A::PaneUp)),
+            I(C::Action(A::PaneDown)),
+            I(C::Action(A::PaneTaller)),
+            I(C::Action(A::PaneShorter)),
+            I(C::Action(A::PaneWider)),
+            I(C::Action(A::PaneNarrower)),
+            I(C::Action(A::PaneReset)),
         ],
     ),
     (Heading::App, &[I(C::Action(A::Settings)), I(C::Help), I(C::AllCommands), I(C::CopyDiagnostics), I(C::Quit)]),
@@ -640,6 +659,12 @@ fn short_label(label: &str) -> String {
 /// A Ctrl+K group's name, by its letter.
 pub fn group_name(letter: char) -> &'static str {
     match letter {
+        't' => t!("window.group_tab"),
+        'x' => t!("window.group_transaction"),
+        'c' => t!("window.group_connection"),
+        'p' => t!("window.group_project"),
+        'e' => t!("window.group_editor"),
+        'r' => t!("window.group_results"),
         's' => t!("window.group_server"),
         'y' => t!("window.group_ai"),
         _ => t!("menu.group_other"),

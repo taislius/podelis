@@ -138,7 +138,7 @@ impl App {
         false
     }
 
-    /// Ctrl+K x: pick auto-commit, manual commit, rollback-only or the
+    /// Ctrl+K x x: pick auto-commit, manual commit, rollback-only or the
     /// sandbox; with a sandbox open, its window.
     pub(super) fn open_tx_picker(&mut self) {
         if self.connection.sandbox.is_some() && self.connection.txn != TxnState::Idle {

@@ -752,10 +752,10 @@ async fn each_tab_keeps_its_own_connection() {
     run_sql(&mut app, "select count(*) from in_alpha").await;
     assert!(!app.notes.status_is_error, "{}", app.notes.status);
 
-    // Ctrl+K d disconnects only this tab; the others keep theirs.
+    // Ctrl+K c d disconnects only this tab; the others keep theirs.
     app.press_leader("3");
-    app.press_leader("d");
-    // Asked first (Ctrl+K d is easily pressed for the navigator's `d`).
+    app.press_leader("cd");
+    // Asked first (Ctrl+K c d is easily pressed for the navigator's `d`).
     assert!(matches!(app.popups.confirm.as_ref().unwrap().action, ConfirmAction::Disconnect));
     app.handle_key(key(KeyCode::Char('y')));
     assert!(matches!(app.screen, Screen::Connections));
@@ -823,16 +823,16 @@ async fn comparing_from_the_menu_with_several_picks_from_the_list() {
     for name in ["one", "two"] {
         assert!(texts.iter().any(|t| *t == format!("Compare the schema with {name}")), "{texts:?}");
     }
-    // Comparing rows is one key, Ctrl+K C: the same pick, of rows.
+    // Comparing rows is Ctrl+K r c: the same pick, of rows.
     app.popups.palette = None;
-    app.press_leader("C");
+    app.press_leader("rc");
     let texts: Vec<String> = app.palette_items().iter().map(|c| c.text(&app)).collect();
     assert!(!texts.is_empty() && texts.iter().all(|t| t.starts_with("Compare the query's rows with ")), "{texts:?}");
     // The schema has no key of its own (found by searching): comparing
     // rows is the one with a key.
     let comparing: Vec<_> =
         app.keymap.leader_keys().into_iter().filter(|(_, a)| format!("{a:?}").starts_with("Compare")).collect();
-    assert_eq!(comparing, [(vec!['C'], crate::config::keys::Action::CompareRows)]);
+    assert_eq!(comparing, [(vec!['r', 'c'], crate::config::keys::Action::CompareRows)]);
 }
 
 #[cfg(feature = "sqlite")]
@@ -1096,7 +1096,7 @@ async fn the_projects_pane_switches_adds_renames_and_deletes_over_the_work() {
     connect_profile(&mut app, &a).await;
     app.tab.editor.set_text("select 'kept'");
 
-    // Ctrl+K p shows the projects, the current one selected.
+    // Ctrl+K p p shows the projects, the current one selected.
     show_projects(&mut app);
     assert!(matches!(app.screen, Screen::Projects));
     assert_eq!(app.store.projects[app.manager.project_selected].id, first);
@@ -1166,7 +1166,7 @@ async fn the_connections_pane_connects_edits_and_goes_back() {
     connect_profile(&mut app, &a).await;
     app.tab.editor.set_text("select 'alpha'");
 
-    // Ctrl+K p, then Tab into the open project's connections; Shift+Tab
+    // Ctrl+K p p, then Tab into the open project's connections; Shift+Tab
     // back to the projects (← → don't move between the panes).
     show_projects(&mut app);
     app.handle_key(key(KeyCode::Right));
@@ -1269,7 +1269,7 @@ fn looking_at_the_projects_keeps_an_empty_tab() {
     assert!(matches!(app.screen, Screen::Query));
     assert_eq!(app.tabs.len(), 2);
     // So does picking a connection and not taking one: the tab was there.
-    app.press_leader("o");
+    app.press_leader("co");
     app.handle_key(key(KeyCode::Esc));
     assert_eq!(app.tabs.len(), 2);
 }
@@ -1332,9 +1332,8 @@ async fn open_connections_are_listed_gone_to_and_closed() {
         .await;
     assert!(app.tab.run.stream.is_some(), "a result with more to fetch");
 
-    // Ctrl+K j: each connection with its tabs, the shown one's first.
-    app.handle_key(ctrl('k'));
-    app.handle_key(key(KeyCode::Char('j')));
+    // Ctrl+K c l: each connection with its tabs, the shown one's first.
+    app.press_leader("cl");
     let items = app.palette_items();
     assert!(app.popups.palette.as_ref().is_some_and(crate::app::query_screen::palette::Palette::conns_only));
     assert_eq!(items.len(), 2);
@@ -1356,8 +1355,7 @@ async fn open_connections_are_listed_gone_to_and_closed() {
     assert_eq!((app.active_tab, app.connection.form.name.as_str()), (0, "alpha"));
 
     // Ctrl+D closes the other one, asking first; its tab is disconnected.
-    app.handle_key(ctrl('k'));
-    app.handle_key(key(KeyCode::Char('j')));
+    app.press_leader("cl");
     app.handle_key(key(KeyCode::Down));
     app.handle_key(ctrl('d'));
     let confirm = app.popups.confirm.as_ref().expect("asked first");
@@ -1371,15 +1369,13 @@ async fn open_connections_are_listed_gone_to_and_closed() {
 
     // The shown one too: its tabs stay, unconnected, on the query screen.
     run_sql(&mut app, "create table t (x int)").await;
-    app.handle_key(ctrl('k'));
-    app.handle_key(key(KeyCode::Char('j')));
+    app.press_leader("cl");
     app.handle_key(ctrl('d'));
     app.handle_key(key(KeyCode::Char('y')));
     assert!(matches!(app.screen, Screen::Query) && app.tabs.iter().all(|t| t.conn.is_none()));
     assert!(app.connection.database.is_none());
     // Nothing open: the list says so instead of opening empty.
-    app.handle_key(ctrl('k'));
-    app.handle_key(key(KeyCode::Char('j')));
+    app.press_leader("cl");
     assert!(app.popups.palette.is_none());
 }
 
@@ -1395,8 +1391,7 @@ async fn every_open_connection_is_closed_at_once() {
     connect_profile(&mut app, &a).await;
     open_in_new_tab(&mut app);
     connect_profile(&mut app, &b).await;
-    app.handle_key(ctrl('k'));
-    app.handle_key(key(KeyCode::Char('j')));
+    app.press_leader("cl");
     app.handle_key(ctrl('x'));
     let confirm = app.popups.confirm.as_ref().expect("asked first");
     assert!(confirm.message.contains("all 2"), "{}", confirm.message);
@@ -1411,8 +1406,7 @@ async fn closing_a_connection_says_its_transaction_goes() {
     let (mut app, _dir) = connected_app(ConnectionMode::Normal).await;
     run_sql(&mut app, "create table t (x int)").await;
     run_sql(&mut app, "begin; insert into t values (1)").await;
-    app.handle_key(ctrl('k'));
-    app.handle_key(key(KeyCode::Char('j')));
+    app.press_leader("cl");
     let entry = app.palette_command_text(app.palette_items()[0]);
     assert!(entry.contains("transaction open"), "{entry}");
     app.handle_key(ctrl('d'));
@@ -1773,7 +1767,7 @@ async fn enter_on_a_connection_makes_it_this_tabs() {
     app.handle_key(ctrl('t'));
     let alpha = app.tabs[0].conn;
     // The second tab moves to beta (once it's open); the first keeps alpha.
-    app.press_leader("o");
+    app.press_leader("co");
     app.manager.connection_selected = 1;
     app.handle_key(key(KeyCode::Enter));
     until_event(&mut app, |k| matches!(k, DbEventKind::DatabaseOpened(..))).await;
@@ -1783,14 +1777,14 @@ async fn enter_on_a_connection_makes_it_this_tabs() {
     let beta = app.tabs[1].conn;
     assert_ne!(beta, alpha);
     // Back to alpha in this tab: the open one is joined.
-    app.press_leader("o");
+    app.press_leader("co");
     app.manager.connection_selected = 0;
     app.handle_key(key(KeyCode::Enter));
     assert!(matches!(app.screen, Screen::Query));
     assert_eq!(app.tabs[1].conn, alpha, "joined, not opened again");
     // With a transaction open here, Enter doesn't take the tab away from it.
     app.connection.txn = TxnState::Open;
-    app.press_leader("o");
+    app.press_leader("co");
     app.manager.connection_selected = 1;
     app.handle_key(key(KeyCode::Enter));
     assert_eq!(app.tabs[1].conn, alpha);
@@ -1814,7 +1808,7 @@ async fn enter_doesnt_join_an_open_transaction_or_an_old_target() {
     connect_profile(&mut app, &a).await;
     let alpha = app.tabs[0].conn;
     app.handle_key(ctrl('t'));
-    app.press_leader("o");
+    app.press_leader("co");
     app.manager.connection_selected = 1;
     app.handle_key(key(KeyCode::Enter));
     until_event(&mut app, |k| matches!(k, DbEventKind::DatabaseOpened(..))).await;
@@ -1822,7 +1816,7 @@ async fn enter_doesnt_join_an_open_transaction_or_an_old_target() {
     assert_ne!(beta, alpha);
     // The first tab's transaction is open on alpha: not joined.
     app.connection.slot_mut(alpha.unwrap()).unwrap().txn = TxnState::Open;
-    app.press_leader("o");
+    app.press_leader("co");
     app.manager.connection_selected = 0;
     app.handle_key(key(KeyCode::Enter));
     assert_eq!(app.tabs[1].conn, beta, "still beta");
@@ -1834,7 +1828,9 @@ async fn enter_doesnt_join_an_open_transaction_or_an_old_target() {
     let moved = file_profile("alpha", &dir.path().join("a2.db"));
     std::fs::write(dir.path().join("a2.db"), "").unwrap();
     app.store.upsert(&project, Some("alpha"), moved).unwrap();
-    app.press_leader("o");
+    // Still on the connections (nothing was joined): back, then again.
+    app.handle_key(key(KeyCode::Esc));
+    app.press_leader("co");
     app.manager.connection_selected = 0;
     app.handle_key(key(KeyCode::Enter));
     until_event(&mut app, |k| matches!(k, DbEventKind::DatabaseOpened(..))).await;
@@ -1862,7 +1858,7 @@ async fn a_tab_keeps_its_connection_until_the_one_picked_opens() {
     connect_profile(&mut app, &a).await;
     let alpha = app.tabs[0].conn;
     let pick = |app: &mut App, name: &str| {
-        app.press_leader("o");
+        app.press_leader("co");
         app.manager.connection_selected = app.profiles().iter().position(|p| p.name == name).unwrap();
         app.handle_key(key(KeyCode::Enter));
     };
@@ -1946,7 +1942,7 @@ async fn a_hidden_tabs_late_catalog_answers_are_kept() {
     connect_profile(&mut app, &a).await;
     let alpha = app.tabs[0].conn.unwrap();
     app.handle_key(ctrl('t'));
-    app.press_leader("o");
+    app.press_leader("co");
     app.manager.connection_selected = 1;
     app.handle_key(key(KeyCode::Enter));
     until_event(&mut app, |k| matches!(k, DbEventKind::DatabaseOpened(..))).await;

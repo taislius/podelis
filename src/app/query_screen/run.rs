@@ -518,7 +518,7 @@ impl App {
         if !self.connected() {
             return self.disconnect();
         }
-        // Always asked: Ctrl+K d is easily pressed for the navigator's own
+        // Always asked: Ctrl+K c d could be meant as the navigator's own
         // `d` (a table's definition), and it drops the session.
         let idle = self.connection.txn == TxnState::Idle;
         let running = self.running_here();

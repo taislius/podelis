@@ -1,4 +1,4 @@
-//! The sandbox's window (`Ctrl+K x` while one is open): its steps, what
+//! The sandbox's window (`Ctrl+K x x` while one is open): its steps, what
 //! they changed per table, and how to end it. The sandbox itself is
 //! `app::sandbox`.
 
@@ -23,7 +23,7 @@ pub const SANDBOX_KEYS: Table<SandboxKey> = &[
     (KeyCode::Esc, SandboxKey::Close),
 ];
 
-/// The sandbox window (`Ctrl+K x` while one is open).
+/// The sandbox window (`Ctrl+K x x` while one is open).
 #[derive(Debug, Default)]
 pub struct SandboxView {
     pub scroll: u16,

@@ -540,8 +540,8 @@ impl App {
         self.popups.cell_view = None;
         self.cell_edit = None;
         // A command half typed is the keys just before: not for another tab.
-        // The local leader's `\…` in the status bar goes with it.
-        if !self.tab.vim.pending.is_empty() && self.notes.status == format!("{}…", self.tab.vim.pending) {
+        // The local leader's `\` in the status bar goes with it.
+        if !self.tab.vim.pending.is_empty() && self.notes.status == self.tab.vim.pending {
             self.notes.status.clear();
         }
         self.tab.vim.pending.clear();
@@ -696,7 +696,7 @@ impl App {
             Some(TabPrompt { kind: TabPromptKind::SaveStatement(sql), text: LineInput::default() });
     }
 
-    /// Ctrl+K t: rename the tab (and its saved query, as "group/name").
+    /// Ctrl+K t r: rename the tab (and its saved query, as "group/name").
     pub(in crate::app) fn rename_tab(&mut self) {
         let meta = &self.tabs[self.active_tab];
         let text = meta
@@ -749,7 +749,7 @@ impl App {
 
     // ------------------------------------------------------------- library
 
-    /// Ctrl+K i: the library, with Enter inserting a saved query's SQL (or a
+    /// Ctrl+K e i: the library, with Enter inserting a saved query's SQL (or a
     /// history entry) at the cursor. Starts with the snippets group, if
     /// there is one: else with everything (a search for a group that isn't
     /// there showed nothing to pick until it was cleared).

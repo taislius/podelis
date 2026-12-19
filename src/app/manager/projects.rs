@@ -231,7 +231,7 @@ impl App {
     }
 
     /// Shows the projects and connections panes with `screen`'s focused:
-    /// Ctrl+K p and the project's name in the top bar (projects), Ctrl+K o
+    /// Ctrl+K p p and the project's name in the top bar (projects), Ctrl+K c o
     /// (connections).
     pub(in crate::app) fn open_manager(&mut self, screen: Screen) {
         // Only looking at the projects from the work: leaving the project

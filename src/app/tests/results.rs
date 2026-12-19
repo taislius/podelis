@@ -1746,7 +1746,7 @@ fn snippets_complete_by_name_and_insert() {
 
     // Ctrl+E inserts any saved query at the cursor.
     app.tab.editor.set_text("-- here: ");
-    app.press_leader("i");
+    app.press_leader("ei");
     let view = app.popups.library_view.as_ref().unwrap();
     assert!(view.insert);
     for _ in 0.."snippets".len() {

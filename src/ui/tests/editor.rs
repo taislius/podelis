@@ -98,7 +98,7 @@ fn command_palette_and_find_bar() {
         app.handle_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
     }
     app.handle_key(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::CONTROL));
-    for c in "tab".chars() {
+    for c in "trab".chars() {
         app.handle_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
     }
     assert_snapshot!(render(&mut app, 100, 28));
@@ -207,15 +207,17 @@ fn ctrl_k_menu_shows_its_letters_by_group() {
     app.show_palette_menu();
     keys_tab(&mut app);
     let screen = render(&mut app, 90, 30);
-    assert!(screen.contains("TRANSACTION") && screen.contains("z  zoom"), "{screen}");
+    assert!(screen.contains("TRANSACTION") && screen.contains("x  transaction ►"), "{screen}");
     // The pane's own keys are in its menu, not here.
     assert!(!screen.contains("REFRESH") && screen.contains("m  the menu now"), "{screen}");
-    // The editor's own keys are there from everywhere, dimmed, in their place.
-    assert!(screen.contains("format SQL") && screen.contains("rename tab"), "{screen}");
+    // The groups are there from everywhere, by their letters.
+    assert!(screen.contains("e  editor ►") && screen.contains("t  tab ►"), "{screen}");
     assert_snapshot!(screen);
-    // A letter runs its action.
-    app.handle_key(KeyEvent::new(KeyCode::Char('z'), KeyModifiers::NONE));
-    assert!(app.panes.zoomed && app.popups.palette.is_none());
+    // A group's letter, then its own, runs the action.
+    app.handle_key(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE));
+    app.handle_key(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE));
+    assert!(app.popups.tx_picker.is_some() && app.popups.palette.is_none());
+    app.handle_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
     // Anything else (or `/`) searches every command.
     app.handle_key(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::CONTROL));
     for c in "/export".chars() {
@@ -232,14 +234,17 @@ fn ctrl_k_menu_shows_its_letters_by_group() {
     keys_tab(&mut app);
     let screen = render(&mut app, 90, 30);
     assert!(
-        screen.contains("format SQL")
+        screen.contains("e  editor ►")
             && screen.contains("explain analyze")
-            && screen.contains("rename tab")
-            && screen.contains("x  mode"),
+            && screen.contains("t  tab ►")
+            && screen.contains("x  transaction ►"),
         "{screen}"
     );
-    // Commit and roll back keep their places, dimmed with no transaction.
-    assert!(screen.contains("c  commit") && screen.contains("r  roll back"), "{screen}");
+    // In the transaction's group commit and roll back keep their places,
+    // dimmed with no transaction.
+    app.handle_key(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE));
+    let screen = render(&mut app, 90, 30);
+    assert!(screen.contains("c  commit") && screen.contains("r  roll back") && screen.contains("x  mode"), "{screen}");
     app.connection.txn = TxnState::Open;
     let screen = render(&mut app, 90, 30);
     assert!(screen.contains("c  commit") && screen.contains("r  roll back"), "{screen}");
@@ -305,7 +310,7 @@ fn the_write_mode_is_one_word_and_a_click_picks_another() {
     // (Hints are said while no message is.)
     app.notes.status.clear();
     let bar = render(&mut app, 120, 30).lines().last().unwrap().to_string();
-    assert!(bar.contains("manual  ") && bar.contains("^K x  transaction"), "{bar}");
+    assert!(bar.contains("manual  ") && bar.contains("^K x x  transaction"), "{bar}");
     let modes = app.hits.tx_mode;
     let screen = click(&mut app, modes.x + 1, modes.y);
     assert_eq!(app.popups.tx_picker, Some(TxMode::Manual));
@@ -425,6 +430,7 @@ fn picking_a_mode_by_key_is_quiet_too_and_what_stops_a_change_still_says_why() {
     for key in [
         KeyEvent::new(KeyCode::Char('k'), KeyModifiers::CONTROL),
         KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE),
+        KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE),
         KeyEvent::new(KeyCode::Char('r'), KeyModifiers::NONE),
     ] {
         app.handle_key(key);
@@ -438,6 +444,7 @@ fn picking_a_mode_by_key_is_quiet_too_and_what_stops_a_change_still_says_why() {
     render(&mut app, 120, 30);
     assert_eq!(app.hits.tx_mode.width, 0);
     app.handle_key(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::CONTROL));
+    app.handle_key(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE));
     app.handle_key(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE));
     assert_eq!(app.connection.tx_mode, TxMode::RollbackOnly);
     assert_eq!(app.notes.editor_note.as_deref(), Some(t!("review.read_only")));
@@ -583,7 +590,7 @@ fn the_transaction_is_in_the_status_bar_whatever_pane_shows() {
     let bar = |app: &mut App, width| render(app, width, 24).lines().last().unwrap().to_string();
     // The picker's key with the key hints, before F1.
     let wide = bar(&mut app, 120);
-    assert!(wide.contains("Transaction: auto-commit  ") && wide.contains("^K x  transaction   F1"), "{wide}");
+    assert!(wide.contains("Transaction: auto-commit  ") && wide.contains("^K x x  transaction   F1"), "{wide}");
     let narrow = bar(&mut app, 90);
     assert!(narrow.contains("auto-commit") && !narrow.contains("Transaction:"), "{narrow}");
     let tiny = bar(&mut app, 70);
@@ -606,7 +613,7 @@ fn the_transaction_is_in_the_status_bar_whatever_pane_shows() {
     app.notes.status = "Saved".into();
     app.connection.txn = TxnState::Open;
     let open = bar(&mut app, 90);
-    assert!(open.contains("● uncommitted · ^K c commit · ^K r undo") && open.contains("Saved"), "{open}");
+    assert!(open.contains("● uncommitted · ^K x c commit · ^K x r undo") && open.contains("Saved"), "{open}");
 }
 
 /// In Lithuanian the modes agree with *transakcija*: the status bar says
@@ -643,7 +650,7 @@ fn an_open_sandbox_is_said_in_the_status_bar() {
     app.focus = Focus::Results;
     app.panes.zoomed = true;
     let bar = render(&mut app, 140, 24).lines().last().unwrap().to_string();
-    assert!(bar.contains("● SANDBOX · 2 steps · ^K x to see, undo or end it"), "{bar}");
+    assert!(bar.contains("● SANDBOX · 2 steps · ^K x x to see, undo or end it"), "{bar}");
 }
 
 /// The idle transaction mode never pushes F1 off the bar: with a long host

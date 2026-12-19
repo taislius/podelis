@@ -35,6 +35,10 @@ impl App {
         if !matches!(ev.kind, MouseEventKind::Drag(_)) {
             self.panes.drag_out = None;
         }
+        // A click or the wheel after Ctrl+W: no pane key is coming.
+        if !matches!(ev.kind, MouseEventKind::Moved | MouseEventKind::Drag(_) | MouseEventKind::Up(_)) {
+            self.panes.window_prefix = false;
+        }
         let click = matches!(ev.kind, MouseEventKind::Down(MouseButton::Left));
         // The project's name in the top bar: on the tabs, the projects to
         // switch to, hanging under it; elsewhere, the projects pane.

@@ -86,11 +86,9 @@ fn a_letter_in_the_window_is_its_ctrl_k_letter() {
     app.notes.status.clear();
     app.press_leader("m");
     assert_eq!(tab(&app), WinTab::Results);
-    // `n`: the navigator, as Ctrl+K n, not a results' key.
-    let shown = app.panes.schema_visible;
-    app.handle_key(key(KeyCode::Char('n')));
-    assert!(app.popups.palette.is_none());
-    assert_ne!(app.panes.schema_visible, shown);
+    // `l`: the library, as Ctrl+K l, not a results' key.
+    app.handle_key(key(KeyCode::Char('l')));
+    assert!(app.popups.palette.is_none() && app.popups.library_view.is_some());
 }
 
 #[test]
@@ -144,7 +142,7 @@ fn every_command_with_a_key_is_in_a_tab() {
             }
         }
     }
-    for action in Action::all().filter(|a| !matches!(a, Action::Palette | Action::Menu)) {
+    for action in Action::all().filter(|a| !matches!(a, Action::Palette | Action::Menu | Action::Window)) {
         assert!(shown.contains(&Command::Action(action)), "{action:?} in no tab");
     }
     // Each in one place (a group's are only in their group).
@@ -220,22 +218,26 @@ fn ctrl_l_redraws_and_changes_nothing() {
     assert!(app.take_redraw() && app.popups.palette.is_some());
 }
 
-/// Export has a Ctrl+K letter: from the editor too, and on the Keys tab.
+/// Export has Ctrl+K letters: from the editor too, and on the Keys tab
+/// (in the results' group).
 #[test]
-fn ctrl_k_capital_e_exports_from_anywhere() {
+fn ctrl_k_r_e_exports_from_anywhere() {
     let (mut app, _dir) = query_app();
     app.focus = Focus::Editor;
     app.handle_key(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::CONTROL));
     app.show_palette_menu();
     keys_tab(&mut app);
     let screen = render(&mut app, 100, 40);
-    assert!(screen.contains("E  export"), "{screen}");
-    app.handle_key(KeyEvent::new(KeyCode::Char('E'), KeyModifiers::SHIFT));
+    assert!(screen.contains("r  results ►"), "{screen}");
+    app.handle_key(key(KeyCode::Char('r')));
+    let screen = render(&mut app, 100, 40);
+    assert!(screen.contains("e  export"), "{screen}");
+    app.handle_key(key(KeyCode::Char('e')));
     assert!(app.popups.export_form.is_some());
     assert_eq!(app.focus, Focus::Results);
     let export = app.win_items(WinTab::Results);
     let export = export.iter().find(|i| i.entry == Entry::Item(Command::Action(Action::Export))).unwrap();
-    assert_eq!((export.letter.as_str(), export.keys.as_str()), ("E", "e"));
+    assert_eq!((export.letter.as_str(), export.keys.as_str()), ("r e", "e"));
 }
 
 fn left_click(app: &mut App, x: u16, y: u16) {
@@ -334,7 +336,6 @@ fn the_footer_leaves_the_run_keys_to_the_editor() {
     let screen = render(&mut app, 140, 30);
     assert!(screen.contains("F5 Run"), "the editor's bar: {screen}");
     let footer = screen.lines().last().unwrap();
-    // Nor Tab to the next pane: the key to learn.
     assert!(
         footer.contains("new tab") && !footer.contains("TAB") && !footer.contains("F5") && !footer.contains("F6"),
         "{footer}"
@@ -488,21 +489,6 @@ fn ctrl_l_redraws_on_the_projects_screen_too() {
     app.handle_key(KeyEvent::new(KeyCode::Char('l'), KeyModifiers::CONTROL));
     assert!(app.take_redraw());
     assert!(matches!(app.screen, Screen::Projects));
-}
-
-/// Tab isn't in the footer, not even after a word, where it completes.
-#[test]
-fn the_footer_never_says_tab() {
-    let (mut app, _dir) = query_app();
-    app.settings.hints = crate::config::settings::Hints::Full;
-    app.focus = Focus::Editor;
-    app.tab.editor.set_text("sel");
-    app.handle_key(key(KeyCode::End));
-    app.notes.status.clear();
-    assert!(app.tab_completes(), "after a word");
-    let screen = render(&mut app, 140, 30);
-    let footer = screen.lines().last().unwrap();
-    assert!(!footer.contains("ESC TAB") && !footer.contains(" Tab "), "{footer}");
 }
 
 /// The results have no `menu ▾` any more: only `export ▾`, with rows.
