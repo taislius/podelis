@@ -51,28 +51,36 @@ reporting no models set up: `podelis gateway models` and asking show the
 error.
 
 Every action has one key by default: the running ones `F5`, `F6`, `F7`,
-the rest mostly Ctrl+K letters, which every terminal sends. Rebindable
+the panes' `Ctrl+W` then a key (as Neovim's windows), the rest mostly
+Ctrl+K letters, those used less in a group named by its first letter
+(`t` tab, `x` transaction, `c` connection, `p` project, `e` editor, `r`
+results, `s` server, `y` AI). Every terminal sends these. Rebindable
 actions (defaults in brackets): `run` (F5),
 `run_statement` (F6), `explain` (F7), `complete` (Ctrl+Space),
 `history_prev` / `history_next` (Alt+Up / Alt+Down), `undo` / `redo`
-(Ctrl+Z / Ctrl+Y), `toggle_schema` (Ctrl+K n), `open_connection`
-(Ctrl+K o), `disconnect` (Ctrl+K d), `new_tab` (Ctrl+T),
-`close_tab` (Ctrl+W), `next_tab` / `prev_tab` (Ctrl+K ] / Ctrl+K [), `save_tab` (Ctrl+S), `rename_tab` (Ctrl+K t), `library`
-(Ctrl+K l), `commit` / `rollback` (Ctrl+K c / Ctrl+K r),
-`find` (Ctrl+F), `comment` (Ctrl+K -), `format` (Ctrl+K f), `palette` (Ctrl+K), `explain_analyze` (Ctrl+K a),
+(Ctrl+Z / Ctrl+Y), `toggle_schema` (Ctrl+W n), `open_connection`
+(Ctrl+K c o), `disconnect` (Ctrl+K c d), `new_tab` (Ctrl+T),
+`close_tab` (Ctrl+K t c), `next_tab` / `prev_tab` (Ctrl+K ] / Ctrl+K [), `save_tab` (Ctrl+S), `rename_tab` (Ctrl+K t r), `library`
+(Ctrl+K l), `commit` / `rollback` (Ctrl+K x c / Ctrl+K x r),
+`find` (Ctrl+F), `comment` (Ctrl+K e -), `format` (Ctrl+K e f), `palette` (Ctrl+K), `explain_analyze` (Ctrl+K a),
 `connection_info` (Ctrl+K s i), `activity` (Ctrl+K s s), `heartbeat`
-(Ctrl+K s h), `server_load` (Ctrl+K s l), `check_connection` (Alt+R), `insert_snippet` (Ctrl+K i), `menu` (Ctrl+K m), `zoom` (Ctrl+K z), `zoom_statement` (Ctrl+K b), `select_statement` (Ctrl+K v), `select_word` (Alt+W; a double click too), `projects` (Ctrl+K p),
-`transaction_mode` (Ctrl+K x), `messages` (Ctrl+K Space), `next_warning` (Ctrl+K w), `ask` (Ctrl+K q),
-`ai_explain` (Ctrl+K y y), `memory` (Ctrl+K y k), `tab_list` (Ctrl+K g), `connection_list` (Ctrl+K j),
-`settings` (Ctrl+K ,), `save_statement` (Ctrl+K S), `agents` (Ctrl+K y a),
-`project_list` (Ctrl+K P), `tab_connection` (Ctrl+K O), `watch` (Ctrl+K W),
-`compare_rows` (Ctrl+K C). After Ctrl+K a capital is a letter of its own
-(`C` compares rows, `c` commits). A key
-of your own goes beside the default or instead of it: `format = ["Ctrl+K f",
+(Ctrl+K s h), `server_load` (Ctrl+K s l), `check_connection` (Alt+R), `insert_snippet` (Ctrl+K e i), `menu` (Ctrl+K m), `zoom` (Ctrl+W z), `zoom_statement` (Ctrl+K e b), `select_statement` (Ctrl+K e v), `select_word` (Alt+W; a double click too), `projects` (Ctrl+K p p),
+`transaction_mode` (Ctrl+K x x), `messages` (Ctrl+K Space), `next_warning` (Ctrl+K e w), `ask` (Ctrl+K q),
+`ai_explain` (Ctrl+K y y), `memory` (Ctrl+K y k), `tab_list` (Ctrl+K g), `connection_list` (Ctrl+K c l),
+`settings` (Ctrl+K ,), `save_statement` (Ctrl+K e s), `agents` (Ctrl+K y a),
+`project_list` (Ctrl+K p l), `tab_connection` (Ctrl+K t o), `watch` (Ctrl+K r w),
+`compare_rows` (Ctrl+K r c), `export` (Ctrl+K r e), `redraw` (Ctrl+L),
+`window` (Ctrl+W), `pane_next` / `pane_prev` (Ctrl+W w / Ctrl+W W),
+`pane_left` / `pane_down` / `pane_up` / `pane_right` (Ctrl+W h / j / k / l),
+`pane_last` (Ctrl+W p), `pane_taller` / `pane_shorter` (Ctrl+W + / Ctrl+W -),
+`pane_wider` / `pane_narrower` (Ctrl+W > / Ctrl+W <), `pane_reset` (Ctrl+W =).
+After Ctrl+K or Ctrl+W a capital is a key of its own (`Ctrl+W W` goes back,
+`Ctrl+W w` on). A key
+of your own goes beside the default or instead of it: `format = ["Ctrl+K e f",
 "F9"]`, `ai_explain = "F8"`; one written `~F9` works but isn't shown in
 hints (for a key not every terminal sends). Keys are written like `F5`, `Ctrl+R`,
-`Ctrl+Shift+PageUp`, `Ctrl+Space`; `Ctrl+K x` is a letter in the Ctrl+K
-menu, `Ctrl+K s i` a letter in its group `s` (a group goes no deeper, and has no `m` or `?`). Unknown actions or keys are reported at startup, and the help screen
+`Ctrl+Shift+PageUp`, `Ctrl+Space`; `Ctrl+K q` is a letter in the Ctrl+K
+menu, `Ctrl+K s i` a letter in its group `s`, `Ctrl+W z` a key after Ctrl+W (a group goes no deeper, and has no `m` or `?`). Unknown actions or keys are reported at startup, as is a key that takes Ctrl+K or Ctrl+W from the keys after it (an old `close_tab = "Ctrl+W"` would), and the help screen
 (`F1`) shows the keys in use.
 
 Colours follow the terminal: 24-bit where supported (iTerm2, kitty, WezTerm,

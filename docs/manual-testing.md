@@ -94,7 +94,7 @@ OS and the server version when something is off.
 
 - [ ] Connect with a URL from the command line, with a saved connection
   (`podelis -p <project> <name>`) and to a SQLite file.
-- [ ] `Ctrl+K p` (or a click on the project's name): projects, connections
+- [ ] `Ctrl+K p p` (or a click on the project's name): projects, connections
   and settings side by side. `→`/`←`
   move between the panes, the settings follow the selected connection,
   `Enter` on a connection makes it this tab's (`t`: in a new tab),
@@ -144,7 +144,7 @@ OS and the server version when something is off.
 - [ ] A wide table (many columns): sideways scrolling, and the record view
   (`x`).
 - [ ] Over a slow link (a public server): the UI stays responsive while a
-  query runs, and `Esc` cancels it. Zoomed (`Ctrl+K z` on
+  query runs, and `Esc` cancels it. Zoomed (`Ctrl+W z` on
   the statement), the first `Esc` leaves the zoom and the status bar says
   the query still runs; the second cancels it.
 - [ ] A dropped link (turn the VPN off, or `docker pause` the server's
@@ -199,7 +199,7 @@ OS and the server version when something is off.
   `… = (select id from t limit 1)`: each gets a `LINT` warning that points
   at the right words. `lint = false` turns them off.
 - [ ] Several of them in one script: the label reads `LINT 1/3`, and
-  `Ctrl+K w` moves the cursor to each in turn, back to the first after
+  `Ctrl+K e w` moves the cursor to each in turn, back to the first after
   the last.
 - [ ] MySQL: `select 'a' || 'b'` gets a `pipes-or` warning and returns `0`,
   as in the `mysql` client. After `set sql_mode = 'ANSI'` and a pause, no
@@ -236,12 +236,12 @@ OS and the server version when something is off.
 ### Writes and safety
 
 - [ ] On a production connection, an `update` asks first; `t` runs it in a
-  transaction to review, then Ctrl+K c commits or Ctrl+K r rolls back.
+  transaction to review, then Ctrl+K x c commits or Ctrl+K x r rolls back.
 - [ ] A read-only connection refuses writes, and the server enforces it too.
-- [ ] Transaction modes (`Ctrl+K x`): manual commit holds writes until Ctrl+K c;
+- [ ] Transaction modes (`Ctrl+K x x`): manual commit holds writes until Ctrl+K x c;
   rollback-only shows how many rows changed and rolls them back.
 - [ ] Quitting or disconnecting with a transaction open asks first.
-  Disconnecting (`Ctrl+K d`) always asks, in orange when it would roll back
+  Disconnecting (`Ctrl+K c d`) always asks, in orange when it would roll back
   a transaction or cancel the query running in that tab (and says so).
 - [ ] Edit a cell (`c`), add a row (`a`), delete marked rows (`d`) on a
   table with a primary key.
@@ -251,12 +251,12 @@ OS and the server version when something is off.
   meanwhile `sqlite3 file 'insert …'` from a shell works (not locked) and
   the original doesn't have the sandbox's rows; *run it for real* writes
   them there; `sandbox/` in the config folder is empty afterwards.
-  `Ctrl+K x` on PostgreSQL shows the locks it holds; left open 15 minutes,
+  `Ctrl+K x x` on PostgreSQL shows the locks it holds; left open 15 minutes,
   it says so once.
-- [ ] Sandbox (`Ctrl+K x s`) on PostgreSQL: three inserts, one failing
+- [ ] Sandbox (`Ctrl+K x x s`) on PostgreSQL: three inserts, one failing
   (a duplicate key) in between: the footer counts the steps, the failed
   one is said and the others stay. From `psql` meanwhile the rows aren't
-  there and an UPDATE of one waits (a row lock). `Ctrl+K x`: `u` undoes the
+  there and an UPDATE of one waits (a row lock). `Ctrl+K x x`: `u` undoes the
   last, `s` puts the script in a tab, `r` runs it again in manual commit
   and asks to commit. Quitting with a sandbox open asks first. MySQL: an
   `ALTER TABLE` in a sandbox is refused with the reason.
@@ -266,7 +266,7 @@ OS and the server version when something is off.
 Use two databases with the same tables, e.g. `pgbench -i -s 10 a` and
 `pgbench -i -s 20 b`, then change one: add a column, an index and a table.
 
-- [ ] Open both in tabs (`Ctrl+K o`), then Ctrl+K, `/` and type "compare":
+- [ ] Open both in tabs (`Ctrl+K c o`), then Ctrl+K, `/` and type "compare":
   "Compare the schema with …" lists what's only on one side and what
   differs, with the SQL to align the other side. `y` copies it; `e` opens
   it in a tab on the other connection, where running it makes the schemas
@@ -313,9 +313,9 @@ Use two databases with the same tables, e.g. `pgbench -i -s 10 a` and
 - [ ] Follow a foreign key (`f`) on the employees database: the row shows
   in a pop-over (also from a join of two tables), `e` opens it in a tab;
   on a column that isn't one, the message lists those that are.
-- [ ] A script of several statements: `Ctrl+K v` (and right-click →
+- [ ] A script of several statements: `Ctrl+K e v` (and right-click →
   *Select the statement*) selects the one under the cursor or pointer;
-  `Ctrl+K b` shows it alone, `F5` there runs only it, moving out of it
+  `Ctrl+K e b` shows it alone, `F5` there runs only it, moving out of it
   shows the next, `Esc` returns. Run the script: the line above each result
   set shows the statement that made it, and a click there selects only
   that statement. Drag a selection up past the editor's top edge: it
@@ -416,14 +416,14 @@ With a real key (a few cents) and, if you have it, Ollama:
   running, `Esc` in one stops only it. A third tab on the first one's
   connection: `F5` there says which tab holds the connection.
 
-- [ ] `Ctrl+K j` with three tabs on two connections (two on one): both
+- [ ] `Ctrl+K c l` with three tabs on two connections (two on one): both
   listed with their tabs, the shown one marked `(this one)`; typing a
   tab's name finds its connection, `Enter` goes there. `Ctrl+D` on the
   other one asks (naming its tabs), `y` closes it: its tab stays,
   unconnected, and `F5` there doesn't reconnect by itself. With a
   transaction open the question says it's rolled back; with a query
   running it says to stop it first.
-- [ ] Renaming a tab (`Ctrl+K t`): `Ctrl+C` copies the name,
+- [ ] Renaming a tab (`Ctrl+K t r`): `Ctrl+C` copies the name,
   `Ctrl+U` then `Ctrl+V` (and the terminal's own paste) puts text in.
 
 - [ ] A dozen tabs with long names: the active one shows its whole name (up
@@ -436,7 +436,7 @@ With a real key (a few cents) and, if you have it, Ollama:
   another and a third has no connection: each says so (`running 0:12`,
   `transaction open`, `no connection`), the time counting up; typing
   "open" finds tabs by name or SQL, not by that status.
-- [ ] Closing: `Ctrl+W`, a middle click on a background tab (you stay on
+- [ ] Closing: `Ctrl+K t c`, a middle click on a background tab (you stay on
   yours), *Close the tab* in the editor's menu. The last tab empties, and
   stays empty after a restart. While a query runs, a middle click leaves
   you where you were.
@@ -450,7 +450,7 @@ With a real key (a few cents) and, if you have it, Ollama:
   `^C` copies it (nothing picked: the whole query); rows show their time,
   the selected one's first five lines show under
   the list; `@today`, `@7d`, `@2026-10`, `@2026-10-01..` narrow it;
-  click selects, double click opens, the wheel moves; `Ctrl+K i` with no
+  click selects, double click opens, the wheel moves; `Ctrl+K e i` with no
   `snippets` group lists everything.
 - [ ] ⌥↑ after two runs goes to the first (not the one just run); the
   note says `1/2 · ran … · <connection>`; Ctrl+K l opens History on it;
@@ -492,7 +492,7 @@ Run the basics (connect, run, scroll, a popup, the mouse, copying with
   selects one, a double click opens it.
 - [ ] macOS Terminal: Cmd+K clears the screen; `Ctrl+L` draws it all again
   (on the query screen, the projects and connections screens, over a
-  window). `Ctrl+K E` from the editor opens the export form.
+  window). `Ctrl+K r e` from the editor opens the export form.
 - [ ] Ctrl+K's window: `Ctrl+K m` in the editor opens it on Query, in the
   results on Results, in the navigator on Schema, always in the same place.
   `←` `→` / `Tab` change tabs; `↑` `↓` move, `Enter` runs (the footer says
@@ -526,6 +526,14 @@ Run the basics (connect, run, scroll, a popup, the mouse, copying with
 - [ ] Editor: `Ctrl+←` / `Ctrl+→` move by word without selecting
   (`Ctrl+Shift` selects), in each terminal above. If one doesn't,
   `PODELIS_LOG=podelis=trace` logs each key as the terminal sent it.
+- [ ] Panes: `Ctrl+W` shows its keys in a small menu (the status bar keeps its text); `w` / `W` go round,
+  `h` `j` `k` `l` by direction (navigator left, editor above the results),
+  `p` back to the pane before, `+ - < > =` move the borders and reset them.
+  In each terminal above and inside tmux; while typing in the editor too.
+  In a results filter or the tab list's search `Ctrl+W` deletes a word.
+- [ ] Editor: `Tab` after `limit 100` indents (never leaves the editor);
+  after `sel` it completes; `Shift+Tab` takes the line back out; with
+  several lines selected both move them all.
 - [ ] A narrow window (80 columns or less): the navigator hides and nothing
   overlaps; resize while a query runs
 - [ ] `theme = "light"` on a light background; `editor_mode = "vim"`

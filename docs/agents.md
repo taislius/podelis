@@ -17,7 +17,7 @@ it ran.
 ## Share a connection
 
 Agents see only the connections you share with them. In the connection's
-settings (Ctrl+K p, or click the project's name in the top bar), set
+settings (Ctrl+K p p, or click the project's name in the top bar), set
 **AI agents**:
 
 | Setting | What agents may do |

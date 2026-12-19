@@ -4,10 +4,10 @@
 
 One screen with three panes, side by side: **projects**, the open
 project's **connections**, and the selected connection's **settings**.
-`Ctrl+K p` or clicking the project's name in the top bar shows it
-with the projects focused; `Ctrl+K o` with the connections focused.
+`Ctrl+K p p` or clicking the project's name in the top bar shows it
+with the projects focused; `Ctrl+K c o` with the connections focused.
 `Tab` / `Shift+Tab` move to the next / previous pane, round all three
-(out of the settings, unsaved changes are dropped), and `Esc` goes back to your tabs as you left them. A tab opened to pick a connection (`Ctrl+K o`
+(out of the settings, unsaved changes are dropped), and `Esc` goes back to your tabs as you left them. A tab opened to pick a connection (`Ctrl+K c o`
 on a connected tab), or one you disconnected, is dropped on the way back
 if it's still empty and unconnected. A `●` marks the open project and the
 connections open in tabs. On a narrow terminal the focused pane and the
@@ -108,7 +108,7 @@ While editing or adding a connection:
 - **Transaction:** the transaction mode the connection starts in:
   `auto-commit`, `manual commit`, `rollback-only` or `sandbox`. Unless you pick one,
   production connections start in manual commit and others in
-  auto-commit. `Ctrl+K x` switches it while connected.
+  auto-commit. `Ctrl+K x x` switches it while connected.
 - **Timeout:** optional, in seconds. A query running longer is cancelled:
   on the server for PostgreSQL and MySQL, and stopped in place for SQLite.
 - **SSH via:** optional. `user@host`, `user@host:port` or a host alias from

@@ -39,7 +39,7 @@ same way tools like `lazygit` do.
   enforces it too). In every mode, `UPDATE`/`DELETE` without `WHERE`, `DROP`,
   `TRUNCATE` and `ALTER … DROP` ask first — and can instead **run in a
   transaction for review**: see how many rows changed, check with SELECTs,
-  then commit or roll back. **Transaction modes** (Ctrl+K x then
+  then commit or roll back. **Transaction modes** (Ctrl+K x x then
   `a`/`m`/`r`, or click the mode in the status bar): *auto-commit*
   commits each statement as it runs, *manual commit* holds every write in
   a transaction for COMMIT or ROLLBACK, and *rollback-only* runs writes,
@@ -51,8 +51,8 @@ same way tools like `lazygit` do.
 - **Editor:** syntax highlighting, line numbers, undo/redo, selection, word
   movement, autocomplete for tables, columns and keywords — including CTE
   names, subquery aliases and the columns they produce — run the selection
-  or the statement under the cursor, select it (`Ctrl+K v`) or **zoom it**
-  alone into a taller pop-over (`Ctrl+K b`), find and replace, comment toggling,
+  or the statement under the cursor, select it (`Ctrl+K e v`) or **zoom it**
+  alone into a taller pop-over (`Ctrl+K e b`), find and replace, comment toggling,
   bracket matching, **SQL formatting**, **one menu for every action**
   (Ctrl+K, then a letter — or pause, and its tabs show every command by
   kind of work, `/` to search), a **menu in each pane** (right-click), `F1`
@@ -66,10 +66,10 @@ same way tools like `lazygit` do.
   statement under the cursor; rename or move it, and search everything —
   names, groups, SQL text and your history, by date too (`@today`, `@7d`,
   `@2026-10`) — from one window (`Ctrl+K l`) that previews the selected query.
-  `Ctrl+K j` lists the open connections, to go to or close one;
+  `Ctrl+K c l` lists the open connections, to go to or close one;
   `Ctrl+K g` lists every tab with its connection and what runs there
 - **Compare two connections** open in tabs:
-  - the **rows** the statement at the cursor returns on each (`Ctrl+K C`,
+  - the **rows** the statement at the cursor returns on each (`Ctrl+K r c`,
     reads only): matched by the first column when it identifies them, the
     result shows rows only here (`−`), only there (`+`) and changed pairs
     (`≠`)
@@ -102,7 +102,7 @@ same way tools like `lazygit` do.
   NULL), comma joins with no condition, `LIMIT` without `ORDER BY`
   inside a subquery or a write, and MySQL's `||` (a logical OR unless
   `sql_mode` has `PIPES_AS_CONCAT`). With several, the label reads
-  `LINT 1/3` and `Ctrl+K w` goes to the next. `lint = false` turns them off
+  `LINT 1/3` and `Ctrl+K e w` goes to the next. `lint = false` turns them off
 - **Queries** run on one dedicated session, so `SET`, `BEGIN`/`COMMIT`, `USE`
   and temp tables persist between runs. Run a whole `;`-separated script:
   each statement that returns rows gets its own **result set** (`<` / `>`
