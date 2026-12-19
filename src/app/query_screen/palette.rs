@@ -48,13 +48,17 @@ pub struct Palette {
     pub win: super::window::WinState,
     /// The search was opened from the shown window: Esc goes back to it.
     back_to_window: bool,
+    /// A group's letters came before the window showed: they're shown in
+    /// the prefix menu, not the window.
+    compact: bool,
 }
 
 impl Palette {
     /// The letters become the search of every command; Esc comes back to
     /// the window if it was shown.
     pub(super) fn search(&mut self) {
-        self.back_to_window = self.menu_shown();
+        self.back_to_window = self.menu_shown() && !self.compact;
+        self.compact = false;
         self.mode = PaletteMode::Commands;
     }
 
@@ -73,12 +77,18 @@ impl Palette {
             picks: None,
             win: super::window::WinState::default(),
             back_to_window: false,
+            compact: false,
         }
     }
 
     /// A list to search (false: the menu of letters).
     pub fn searching(&self) -> bool {
         !matches!(self.mode, PaletteMode::Leader { .. })
+    }
+
+    /// The group shown in the prefix menu (not the window), if one is.
+    pub fn prefix_menu(&self) -> Option<char> {
+        self.group().filter(|_| self.compact && self.menu_shown())
     }
 
     /// The menu of letters is shown.
@@ -512,7 +522,29 @@ impl App {
 
     /// A key in the menu of letters: run its action, or start searching.
     fn handle_leader_key(&mut self, key: KeyEvent, ctrl: bool) {
-        if !ctrl && self.handle_window_key(key) {
+        // In a prefix menu the window's own keys (moving, its tabs, Enter)
+        // open the window, on the group, and nothing more: Enter mustn't run
+        // an item not seen picked (a commit, say).
+        let window_keys = matches!(
+            key.code,
+            KeyCode::Up
+                | KeyCode::Down
+                | KeyCode::Left
+                | KeyCode::Right
+                | KeyCode::Enter
+                | KeyCode::Tab
+                | KeyCode::BackTab
+        );
+        if let Some(palette) = &mut self.popups.palette
+            && palette.compact
+            && window_keys
+            && !ctrl
+        {
+            palette.compact = false;
+            return;
+        }
+        let compact = self.popups.palette.as_ref().is_some_and(|p| p.compact);
+        if !ctrl && !compact && self.handle_window_key(key) {
             return;
         }
         let again = self.keymap.action(key) == Some(Action::Palette);
@@ -531,7 +563,8 @@ impl App {
             // Back on the item that opened it, picked (as ← does).
             KeyCode::Backspace if group.is_some() => {
                 palette.mode = PaletteMode::Leader { menu: true, group: None };
-                palette.win.picked = true;
+                palette.win.picked = !palette.compact;
+                palette.compact = false;
             }
             KeyCode::Char(c) if !ctrl => match group {
                 Some(group) => self.handle_group_letter(group, c),
@@ -567,12 +600,15 @@ impl App {
             }
             LeaderStep::Group => {
                 // Its menu after the same pause, or at once with the letters' up.
+                palette.compact = !palette.menu_shown();
                 palette.mode = PaletteMode::Leader { menu: palette.menu_shown(), group: Some(c) };
                 palette.win.sub_selected = 0;
                 palette.opened = Instant::now();
                 if !palette.menu_shown() {
-                    let key = self.keymap.short_label(Action::Palette);
-                    self.set_status(format!("{key} {c}"), false);
+                    // With no menu coming by itself, how to get it, as Ctrl+K says.
+                    let key = format!("{} {c}", self.keymap.short_label(Action::Palette));
+                    let status = if self.settings.leader_menu { key } else { t!("palette.waiting", key = key) };
+                    self.set_status(status, false);
                 }
                 self.show_group_tab(c);
             }

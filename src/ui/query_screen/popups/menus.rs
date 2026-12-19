@@ -468,7 +468,9 @@ pub(super) fn draw_palette(f: &mut Frame, app: &mut App, area: Rect) {
     let Some(palette) = &app.popups.palette else { return };
     if !palette.searching() {
         // Until the menu is due, only the status bar says Ctrl+K is waiting.
-        if palette.menu_shown() {
+        if let Some(group) = palette.prefix_menu() {
+            draw_group_keys(f, app, area, group);
+        } else if palette.menu_shown() {
             app.hits.window = draw_window(f, app, area);
             app.hits.window_box = app.hits.window.rect;
         }
@@ -644,17 +646,59 @@ fn as_columns(texts: &[String]) -> Vec<String> {
         .collect()
 }
 
-/// Ctrl+W's keys while the next one is awaited: by what they do (moving,
-/// sizing, the rest), each as a key cap with its few words, in a box at
-/// the bottom, over the panes.
+/// One line of a prefix menu: its heading, then each key with its few
+/// words and whether it can run here.
+type PrefixRow = (String, Vec<(char, String, bool)>);
+
+/// A prefix menu: the keys that can come after a prefix (Ctrl+W, a Ctrl+K
+/// group), each as a key cap with its few words, by row, in a small box
+/// above the status bar; the panes stay in sight.
+fn draw_prefix_menu(f: &mut Frame, area: Rect, title: &str, rows: &[PrefixRow], help: &str) {
+    let t = theme();
+    let inner = usize::from(area.width.saturating_sub(2)).min(72);
+    let title_w = rows.iter().map(|(heading, _)| heading.chars().count()).max().unwrap_or(0);
+    let mut lines = Vec::new();
+    for (heading, keys) in rows.iter().filter(|(_, keys)| !keys.is_empty()) {
+        let mut spans = vec![Span::styled(format!(" {heading:<title_w$}  "), dim())];
+        let mut used = title_w + 3;
+        for (c, brief, dimmed) in keys {
+            let wide = brief.chars().count() + 6;
+            if used + wide > inner && used > title_w + 3 {
+                lines.push(Line::from(std::mem::take(&mut spans)));
+                spans.push(Span::raw(" ".repeat(title_w + 3)));
+                used = title_w + 3;
+            }
+            let (key_style, what_style) =
+                if *dimmed { (dim(), dim()) } else { (bold(t.on_accent).bg(t.accent), fg(t.text)) };
+            spans.push(Span::styled(format!(" {c} "), key_style));
+            spans.push(Span::styled(format!(" {brief}  "), what_style));
+            used += wide;
+        }
+        lines.push(Line::from(spans));
+    }
+    lines.push(Line::from(Span::styled(format!(" {help}"), dim())));
+    let width = lines.iter().map(Line::width).max().unwrap_or(0).saturating_add(3).min(usize::from(area.width)) as u16;
+    let height = (lines.len() as u16 + 2).min(area.height);
+    // Above the status bar, in the middle.
+    let rect = Rect {
+        x: area.x + area.width.saturating_sub(width) / 2,
+        y: area.bottom().saturating_sub(height + 1).max(area.y),
+        width,
+        height,
+    };
+    f.render_widget(Clear, rect);
+    f.render_widget(Paragraph::new(lines).block(popup(title, t.accent)), rect);
+}
+
+/// Ctrl+W's prefix menu while its next key is awaited: by what the keys
+/// do (moving, sizing, the rest).
 pub(super) fn draw_window_keys(f: &mut Frame, app: &App, area: Rect) {
     use crate::config::keys::Action;
     if !app.panes.window_prefix {
         return;
     }
-    let t = theme();
     let keys = app.keymap.window_keys();
-    let moves = |a: &Action| {
+    let moves = |a: Action| {
         matches!(
             a,
             Action::PaneNext
@@ -666,50 +710,42 @@ pub(super) fn draw_window_keys(f: &mut Frame, app: &App, area: Rect) {
                 | Action::PaneLast
         )
     };
-    let sizes = |a: &Action| {
+    let sizes = |a: Action| {
         matches!(
             a,
             Action::PaneTaller | Action::PaneShorter | Action::PaneWider | Action::PaneNarrower | Action::PaneReset
         )
     };
-    let groups: Vec<(&str, Vec<(char, Action)>)> = vec![
-        (t!("window_keys.move"), keys.iter().filter(|(_, a)| moves(a)).copied().collect()),
-        (t!("window_keys.size"), keys.iter().filter(|(_, a)| sizes(a)).copied().collect()),
-        (t!("window_keys.other"), keys.iter().filter(|(_, a)| !moves(a) && !sizes(a)).copied().collect()),
-    ];
-    let inner = usize::from(area.width.saturating_sub(2)).min(72);
-    let title_w = groups.iter().map(|(title, _)| title.chars().count()).max().unwrap_or(0);
-    let mut lines = Vec::new();
-    for (title, keys) in groups.iter().filter(|(_, keys)| !keys.is_empty()) {
-        let mut spans = vec![Span::styled(format!(" {title:<title_w$}  "), dim())];
-        let mut used = title_w + 3;
-        for (c, action) in keys {
-            let brief = action.brief();
-            let wide = brief.chars().count() + 6;
-            if used + wide > inner && used > title_w + 3 {
-                lines.push(Line::from(std::mem::take(&mut spans)));
-                spans.push(Span::raw(" ".repeat(title_w + 3)));
-                used = title_w + 3;
-            }
-            spans.push(Span::styled(format!(" {c} "), bold(t.on_accent).bg(t.accent)));
-            spans.push(Span::styled(format!(" {brief}  "), fg(t.text)));
-            used += wide;
-        }
-        lines.push(Line::from(spans));
-    }
-    lines.push(Line::from(Span::styled(format!(" {}", t!("window_keys.help")), dim())));
-    let width = lines.iter().map(Line::width).max().unwrap_or(0).saturating_add(3).min(usize::from(area.width)) as u16;
-    let height = (lines.len() as u16 + 2).min(area.height);
-    // Above the status bar, in the middle.
-    let rect = Rect {
-        x: area.x + area.width.saturating_sub(width) / 2,
-        y: area.bottom().saturating_sub(height + 1).max(area.y),
-        width,
-        height,
+    let row = |heading: &str, keep: &dyn Fn(Action) -> bool| -> PrefixRow {
+        let keys = keys.iter().filter(|(_, a)| keep(*a)).map(|(c, a)| (*c, a.brief().to_string(), false)).collect();
+        (heading.to_string(), keys)
     };
-    f.render_widget(Clear, rect);
+    let rows = [
+        row(t!("window_keys.move"), &moves),
+        row(t!("window_keys.size"), &sizes),
+        row(t!("window_keys.other"), &|a| !moves(a) && !sizes(a)),
+    ];
     let title = app.keymap.first_label(Action::Window).to_uppercase();
-    f.render_widget(Paragraph::new(lines).block(popup(&title, t.accent)), rect);
+    draw_prefix_menu(f, area, &title, &rows, t!("window_keys.help"));
+}
+
+/// A Ctrl+K group's prefix menu: its letters (those that can't run here
+/// dimmed), under the group's name.
+fn draw_group_keys(f: &mut Frame, app: &App, area: Rect, group: char) {
+    use crate::config::keys::Action;
+    let keys: Vec<(char, String, bool)> = app
+        .keymap
+        .leader_keys()
+        .into_iter()
+        .filter(|(letters, _)| letters.len() == 2 && letters[0] == group)
+        .map(|(letters, a)| {
+            let no = matches!(app.can(Command::Action(a)), crate::app::commands::Can::No { .. });
+            (letters[1], a.brief().to_string(), no)
+        })
+        .collect();
+    let rows = [(leader_group_name(group).to_string(), keys)];
+    let title = format!("{} {}", app.keymap.first_label(Action::Palette), group).to_uppercase();
+    draw_prefix_menu(f, area, &title, &rows, t!("menu.prefix_help"));
 }
 
 #[cfg(test)]

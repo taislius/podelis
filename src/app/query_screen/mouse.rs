@@ -18,7 +18,15 @@ impl App {
         if self.help.visible {
             return self.help_mouse(ev.kind);
         }
-        if self.popups.palette.as_ref().is_some_and(|p| p.menu_shown() && !p.searching())
+        // A group's prefix menu, as Ctrl+W's: a click or the wheel closes
+        // it and goes on to what's under it.
+        if self.popups.palette.as_ref().is_some_and(|p| p.prefix_menu().is_some()) {
+            if matches!(ev.kind, MouseEventKind::Moved | MouseEventKind::Drag(_) | MouseEventKind::Up(_)) {
+                return;
+            }
+            self.popups.palette = None;
+            self.notes.status.clear();
+        } else if self.popups.palette.as_ref().is_some_and(|p| p.menu_shown() && !p.searching())
             && self.top_overlay() == Some(Overlay::Palette)
         {
             return self.window_mouse(ev.kind, x, y);

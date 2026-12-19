@@ -684,6 +684,15 @@ fn ctrl_k_can_wait_quietly_and_ctrl_shift_k_shows_the_menu_at_once() {
     assert!(app.popups.palette.as_ref().is_some_and(crate::app::query_screen::palette::Palette::menu_shown));
     assert!(!app.help.visible);
     app.popups.palette = None;
+    // In a group too: it says how, and `?` shows the group's letters.
+    app.handle_key(ctrl('k'));
+    app.handle_key(key(KeyCode::Char('e')));
+    assert!(app.palette_menu_due().is_none());
+    assert_eq!(app.notes.status, "^K e (? shows the menu)");
+    app.handle_key(key(KeyCode::Char('?')));
+    let palette = app.popups.palette.as_ref().unwrap();
+    assert!(palette.menu_shown() && palette.prefix_menu() == Some('e'), "in the prefix menu");
+    app.popups.palette = None;
     app.handle_key(KeyEvent::new(KeyCode::Char('K'), KeyModifiers::CONTROL | KeyModifiers::SHIFT));
     assert!(app.popups.palette.as_ref().is_some_and(|p| p.menu_shown() && !p.searching()));
 }
