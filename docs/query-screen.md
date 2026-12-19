@@ -50,9 +50,12 @@ In the list of every command (`/`), each line also says where the command
 is in the window (*Results*, *Query › AI*), when there's room.
 
 A letter can open a group: `Ctrl+K s` for the server, `Ctrl+K y` for AI, then
-another letter. The group's menu shows after the same pause, or with `?`;
-`Backspace` goes back to the letters, and any other letter shows what's in
-the group rather than doing something else. Twice the letter is what it did
+another letter. After the same pause, or with `?`, the group's letters show
+in a **prefix menu**, as `Ctrl+W`'s keys do: a small box above the status
+bar, the panes still in sight (a group opened from the window shows beside
+its item there instead). `Backspace` goes back to Ctrl+K's letters, `m`
+opens the whole window, and any other letter shows what's in the group
+rather than doing something else. Twice the letter is what it did
 before groups: `Ctrl+K s s`, `Ctrl+K y y`.
 
 | `Ctrl+K`, then | Action |
@@ -103,7 +106,7 @@ Keys that work directly:
 | One at a time | A connection's session runs one query at a time (its transaction, `SET` and temporary tables are that session's). Running another while one runs, in this tab or another on the same connection, says so, which tab runs it, and how to stop it |
 | `Esc` | Cancel the running query, in its own tab (on the connection it runs on). In another tab `Esc` doesn't stop it: it says which tab, on which connection, is running it (`Tab “Query 1” on prod is running a query: Ctrl+K 1 goes to it`). The results pane's title counts how long it has run (`running… 12 s`). When the server can't be reached to be told (a VPN or network that dropped), it says so in orange, the status bar shows *connection lost*, and `Esc` again stops waiting: the next run opens a new session (a read runs on it; anything else isn't run and says so, since a transaction that was open is gone — run it again). A cancel the server refuses (a missing privilege) is only said |
 | `Alt+↑` / `Alt+↓` (`⌥↑` / `⌥↓` on macOS) | Back / forward through the queries run (the first step back after a run skips the one just run). Beside the editor: which one of how many, when it ran and on which connection (`3/12 · ran 14:32 · prod`); the library (`Ctrl+K l`) opened then is on its History, the one shown selected |
-| `Ctrl+W`, then a key | The panes, as Neovim's windows, from any pane (also while typing in the editor; in a filter or a prompt `Ctrl+W` deletes a word instead). A small menu lists them, by what they do, until one comes; a click or a popup ends the wait |
+| `Ctrl+W`, then a key | The panes, as Neovim's windows, from any pane (also while typing in the editor; in a filter or a prompt `Ctrl+W` deletes a word instead). A prefix menu lists them, by what they do, until one comes; a click or a popup ends the wait |
 | `Ctrl+W w` / `Ctrl+W W` | Next / previous pane: editor → results → navigator, round |
 | `Ctrl+W h` `j` `k` `l` | The pane left (the navigator), below (the results), above (the editor), right (back to the editor or the results, whichever it was) |
 | `Ctrl+W p` | The pane focused before this one |
