@@ -53,9 +53,10 @@ A letter can open a group: `Ctrl+K s` for the server, `Ctrl+K y` for AI, then
 another letter. After the same pause, or with `?`, the group's letters show
 in a **prefix menu**, as `Ctrl+W`'s keys do: a small box above the status
 bar, the panes still in sight (a group opened from the window shows beside
-its item there instead). `Backspace` goes back to Ctrl+K's letters, `m`
-opens the whole window, and any other letter shows what's in the group
-rather than doing something else. Twice the letter is what it did
+its item there instead). `m` opens the whole window, and any other letter
+shows what's in the group rather than doing something else; `Enter`, the
+arrows and `Backspace` do nothing there, as nothing is picked and nothing
+came before it. Twice the letter is what it did
 before groups: `Ctrl+K s s`, `Ctrl+K y y`.
 
 | `Ctrl+K`, then | Action |

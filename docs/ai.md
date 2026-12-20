@@ -36,7 +36,9 @@ podelis gateway test claude     # one word back: the address and key work (a few
 
 A `key_command` (`"pass show anthropic"`; what it prints is kept for 15
 minutes, so your password manager isn't asked on every question) or
-`ANTHROPIC_API_KEY` / `OPENAI_API_KEY` work too. All the settings: [AI models in
+`ANTHROPIC_API_KEY` / `OPENAI_API_KEY` work too. A key the provider refuses
+opens a window in the app with the command that sets a new one (`y` copies
+it); the keychain's key comes first, so setting it there is enough. All the settings: [AI models in
 Configuration](configuration.md#ai-models).
 
 ## Ask
