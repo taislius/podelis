@@ -518,10 +518,10 @@ fn a_stray_letter_in_a_group_runs_nothing() {
     let palette = app.popups.palette.as_ref().expect("still in the group");
     assert!(palette.group() == Some('s') && palette.menu_shown() && !palette.searching());
     assert!(app.connection.txn == TxnState::Open && app.tab.editor.text() == text);
-    // Backspace: the letters again; Esc from a group closes it all.
+    // Backspace: nothing came before the prefix menu, it stays; Esc closes
+    // it all.
     app.handle_key(key(KeyCode::Backspace));
-    assert_eq!(app.popups.palette.as_ref().unwrap().group(), None);
-    app.handle_key(key(KeyCode::Char('s')));
+    assert_eq!(app.popups.palette.as_ref().unwrap().group(), Some('s'));
     app.handle_key(key(KeyCode::Esc));
     assert!(app.popups.palette.is_none());
 }

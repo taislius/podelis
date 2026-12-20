@@ -66,6 +66,9 @@ pub enum ConfirmAction {
         question: query_screen::ask::Question,
         project_id: Option<ProjectId>,
     },
+    /// The provider refused a model's key: `y` copies the command that
+    /// sets a new one.
+    CopyKeyCommand(String),
 }
 
 pub struct Confirm {
@@ -140,6 +143,22 @@ impl App {
                 }
             }
         }
+        if let ConfirmAction::CopyKeyCommand(command) = &confirm.action {
+            // It only tells: Ctrl+Q quits all the same.
+            if quit_key {
+                return self.request_quit();
+            }
+            // It came by itself, maybe while typing: only y, or n / Esc.
+            let settled = self.agents.asked.is_none_or(|at| at.elapsed() >= AGENT_SETTLE);
+            match answer(key) {
+                Some(true) if settled => return self.copy_text(command.clone(), t!("ask.key_copied")),
+                Some(false) if settled => return,
+                _ => {
+                    self.popups.confirm = Some(confirm);
+                    return;
+                }
+            }
+        }
         if !yes {
             if matches!(confirm.action, ConfirmAction::KeepExporting) {
                 return self.stop_export();
@@ -170,7 +189,7 @@ impl App {
             ConfirmAction::CloseTab => self.close_tab(),
             ConfirmAction::LeaveProject(target, panes) => self.go_to_project(target, panes),
             // Answered above.
-            ConfirmAction::AgentWrite(_) | ConfirmAction::ShareSchema { .. } => {}
+            ConfirmAction::AgentWrite(_) | ConfirmAction::ShareSchema { .. } | ConfirmAction::CopyKeyCommand(_) => {}
         }
     }
 }

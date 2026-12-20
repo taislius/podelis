@@ -23,6 +23,6 @@ expression: screen
 "│             │ editor   -  comment lines   f  format SQL   i  snippet               │             │"
 "│             │          b  zoom statement   v  select statement   w  next warning   │             │"
 "│             │          s  save statement                                           │             │"
-"│             │ ⌫ back · m all commands · Esc closes                                 │cols  · 4 ms │"
+"│             │ m all commands · Esc closes                                          │cols  · 4 ms │"
 "└─────────────└──────────────────────────────────────────────────────────────────────┘─────────────┘"
 " ● prod  db.internal:3306 · MySQL  Transaction: auto-commit   AI off                  F1  all keys  "

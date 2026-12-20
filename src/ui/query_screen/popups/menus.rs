@@ -745,7 +745,8 @@ fn draw_group_keys(f: &mut Frame, app: &App, area: Rect, group: char) {
         .collect();
     let rows = [(leader_group_name(group).to_string(), keys)];
     let title = format!("{} {}", app.keymap.first_label(Action::Palette), group).to_uppercase();
-    draw_prefix_menu(f, area, &title, &rows, t!("menu.prefix_help"));
+    let help = t!("menu.prefix_help");
+    draw_prefix_menu(f, area, &title, &rows, help);
 }
 
 #[cfg(test)]

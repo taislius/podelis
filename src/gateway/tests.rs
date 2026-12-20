@@ -862,6 +862,8 @@ async fn a_refused_key_is_asked_for_again() {
     let ask = json!({ "messages": [{ "role": "user", "content": "hi" }] });
     let err = client.call("complete", ask.clone()).await.unwrap_err();
     assert!(matches!(&err, CallError::Rpc(e) if e.code == code::MODEL && e.message.contains("refused")), "{err}");
+    let CallError::Rpc(e) = &err else { unreachable!() };
+    assert_eq!(e.data.as_ref().and_then(|d| d["key_refused"]["model"].as_str()), Some("cmdkey"), "{err}");
     client.call("complete", ask).await.unwrap();
     assert_eq!(std::fs::read_to_string(&runs).unwrap().lines().count(), 2, "asked again after the refusal");
     server.await.unwrap();

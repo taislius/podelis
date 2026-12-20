@@ -219,6 +219,7 @@ impl App {
             || self.watch.is_some()
             // The sharing question, waiting behind another confirmation.
             || self.ask.pending_share.is_some()
+            || self.ask.pending_key.is_some()
     }
 
     /// The heartbeat as set (`keepalive` seconds, 0 for none), passed on

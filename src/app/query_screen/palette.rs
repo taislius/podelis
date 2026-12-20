@@ -522,9 +522,8 @@ impl App {
 
     /// A key in the menu of letters: run its action, or start searching.
     fn handle_leader_key(&mut self, key: KeyEvent, ctrl: bool) {
-        // In a prefix menu the window's own keys (moving, its tabs, Enter)
-        // open the window, on the group, and nothing more: Enter mustn't run
-        // an item not seen picked (a commit, say).
+        // A prefix menu has nothing picked and no window behind it: the
+        // window's own keys (moving, its tabs, Enter) do nothing there.
         let window_keys = matches!(
             key.code,
             KeyCode::Up
@@ -535,12 +534,7 @@ impl App {
                 | KeyCode::Tab
                 | KeyCode::BackTab
         );
-        if let Some(palette) = &mut self.popups.palette
-            && palette.compact
-            && window_keys
-            && !ctrl
-        {
-            palette.compact = false;
+        if self.popups.palette.as_ref().is_some_and(|p| p.compact) && window_keys {
             return;
         }
         let compact = self.popups.palette.as_ref().is_some_and(|p| p.compact);
@@ -561,10 +555,11 @@ impl App {
             KeyCode::Up | KeyCode::Down | KeyCode::Enter => palette.search(),
             // Out of a group: the letters again.
             // Back on the item that opened it, picked (as ← does).
+            // A prefix menu came straight from Ctrl+K: nothing to go back to.
+            KeyCode::Backspace if palette.compact => {}
             KeyCode::Backspace if group.is_some() => {
                 palette.mode = PaletteMode::Leader { menu: true, group: None };
-                palette.win.picked = !palette.compact;
-                palette.compact = false;
+                palette.win.picked = true;
             }
             KeyCode::Char(c) if !ctrl => match group {
                 Some(group) => self.handle_group_letter(group, c),

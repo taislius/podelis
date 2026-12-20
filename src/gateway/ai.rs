@@ -91,6 +91,9 @@ pub(super) fn pick(config_dir: &Path, name: Option<&str>) -> Result<ModelConfig,
 pub(super) fn model_failed(call: &Call<'_>, config: &ModelConfig, e: models::ModelError) -> RpcError {
     if e.key_refused {
         call.caches.keys().forget(&config.name);
+        // The model's name, for the client to say how to set a new key.
+        let data = serde_json::json!({ "key_refused": { "model": config.name } });
+        return RpcError::with_data(code::MODEL, e.message, data);
     }
     RpcError::new(code::MODEL, e.message)
 }

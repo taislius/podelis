@@ -45,6 +45,8 @@ pub struct AskState {
     pub(super) count: AskId,
     /// The sharing question, waiting while another confirmation is open.
     pub(super) pending_share: Option<Confirm>,
+    /// The window about a refused key, waiting as the sharing question.
+    pub(in crate::app) pending_key: Option<Confirm>,
 }
 
 /// A question, and where it was asked: the tab (where the SQL goes) and
@@ -324,6 +326,8 @@ impl App {
             });
             send(Background::AskDone(id, Box::new(result)).into());
         });
+        // Asked again: an older refusal waiting to be shown is out of date.
+        self.ask.pending_key = None;
         self.ask.asking = Some(Asking { id, question, chars: 0, started: Instant::now(), task });
         self.say_asking(t!("ask.asking").into());
     }
@@ -354,6 +358,7 @@ impl App {
         // A sharing question waiting to be shown goes too: its tab, or its
         // project, is no longer the one it was about.
         self.ask.pending_share = None;
+        self.ask.pending_key = None;
         if let Some(ConfirmAction::ShareSchema { .. }) = self.popups.confirm.as_ref().map(|c| &c.action) {
             self.popups.confirm = None;
         }
@@ -412,16 +417,40 @@ impl App {
                 let status = t!("ask.failed", e = e.message);
                 self.log(status.clone(), true);
                 self.set_status(status, true);
+                if let Some(model) = e.data.as_ref().and_then(|d| d["key_refused"]["model"].as_str()) {
+                    self.key_refused(model, &e.message);
+                }
             }
         }
         self.share_tick();
     }
 
-    /// The sharing question, once no other confirmation is open (one the
-    /// user is answering, or an agent's write, isn't replaced).
+    /// The provider refused `model`'s key: a window says how to set a new
+    /// one (`y` copies the command), once no other question is open.
+    fn key_refused(&mut self, model: &str, why: &str) {
+        let plain = !model.is_empty() && model.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c));
+        let name = if plain { model.to_string() } else { format!("'{}'", model.replace('\'', "'\\''")) };
+        let command = format!("podelis gateway key {name}");
+        // Shown by `share_tick`, after any question already open.
+        self.ask.pending_key = Some(Confirm {
+            message: t!("ask.key_refused", model = model),
+            details: vec![
+                why.to_string(),
+                t!("ask.key_refused_set", command = command),
+                t!("ask.key_refused_kept").into(),
+            ],
+            danger: false,
+            action: ConfirmAction::CopyKeyCommand(command),
+            offer_transaction: false,
+        });
+    }
+
+    /// The sharing question, or the window about a refused key, once no
+    /// other confirmation is open (one the user is answering, or an agent's
+    /// write, isn't replaced).
     pub(in crate::app) fn share_tick(&mut self) {
         if self.popups.confirm.is_none()
-            && let Some(question) = self.ask.pending_share.take()
+            && let Some(question) = self.ask.pending_share.take().or_else(|| self.ask.pending_key.take())
         {
             // A question that came by itself: a moment before keys count.
             self.agents.asked = Some(Instant::now());

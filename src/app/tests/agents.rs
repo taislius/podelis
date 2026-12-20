@@ -224,6 +224,69 @@ async fn a_question_puts_the_models_sql_in_the_editor_without_running_it() {
     assert_eq!(app.focus, Focus::Editor);
 }
 
+/// A key the provider refuses: a window says how to set a new one, and
+/// `y` copies the command.
+#[cfg(feature = "sqlite")]
+#[tokio::test]
+async fn a_refused_key_says_how_to_set_a_new_one() {
+    let refused = r#"{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}"#;
+    let (url, _server) = crate::gateway::tests::fake_model(vec![(401, refused.to_string())]).await;
+    let dir = tempfile::tempdir().unwrap();
+    let config =
+        format!("[[models]]\nname = \"near\"\napi = \"anthropic\"\nurl = \"{url}\"\nmodel = \"claude-opus-5-5\"\n");
+    let mut app = asking_app(dir.path(), &config).await;
+    let _gateway = crate::gateway::tests::start(dir.path(), None);
+    ask_in_editor(&mut app, "orders per country");
+    // Meanwhile, the user asks to close the tab (it asks first).
+    app.popups.confirm = Some(Confirm {
+        message: "Close?".into(),
+        details: Vec::new(),
+        danger: false,
+        action: ConfirmAction::CloseTab,
+        offer_transaction: false,
+    });
+    until_answered(&mut app).await;
+    assert!(matches!(app.popups.confirm.as_ref().unwrap().action, ConfirmAction::CloseTab), "not replaced");
+    assert!(app.ask.pending_key.is_some());
+    // Answered: then the key's window shows.
+    app.handle_key(key(KeyCode::Char('n')));
+    let confirm = app.popups.confirm.as_ref().expect("a window about the key");
+    assert!(confirm.message.contains("“near”"), "{}", confirm.message);
+    assert!(confirm.details.iter().any(|d| d.contains("podelis gateway key near")), "{:?}", confirm.details);
+    assert!(matches!(&confirm.action, ConfirmAction::CopyKeyCommand(c) if c == "podelis gateway key near"));
+    // A key typed as it appeared doesn't close it.
+    app.handle_key(key(KeyCode::Char('x')));
+    assert!(app.popups.confirm.is_some());
+    settle(&mut app);
+    app.handle_key(key(KeyCode::Char('y')));
+    assert!(app.popups.confirm.is_none());
+    assert_eq!(app.for_terminal.clipboard.as_deref(), Some("podelis gateway key near"));
+    // It only tells: Ctrl+Q quits all the same.
+    app.popups.confirm = Some(Confirm {
+        message: String::new(),
+        details: Vec::new(),
+        danger: false,
+        action: ConfirmAction::CopyKeyCommand(String::new()),
+        offer_transaction: false,
+    });
+    app.handle_key(KeyEvent::new(KeyCode::Char('q'), KeyModifiers::CONTROL));
+    let quitting =
+        app.should_quit || matches!(app.popups.confirm.as_ref().map(|c| &c.action), Some(ConfirmAction::Quit));
+    assert!(quitting, "Ctrl+Q went through");
+    // Waiting, then asked again: that window is out of date.
+    app.popups.confirm = None;
+    app.should_quit = false;
+    app.ask.pending_key = Some(Confirm {
+        message: String::new(),
+        details: Vec::new(),
+        danger: false,
+        action: ConfirmAction::CopyKeyCommand(String::new()),
+        offer_transaction: false,
+    });
+    ask_in_editor(&mut app, "orders per city");
+    assert!(app.ask.asking.is_some() && app.ask.pending_key.is_none());
+}
+
 #[test]
 fn asking_needs_a_saved_connection() {
     let (mut app, _dir) = test_app();

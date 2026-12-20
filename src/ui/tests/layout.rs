@@ -771,7 +771,7 @@ fn quick_clicks_on_the_status_bars_hints() {
 
 /// A Ctrl+K group's letters, before the window shows, come in a prefix
 /// menu as Ctrl+W's: a small box above the status bar, the panes in sight.
-/// ⌫ goes back to the window, `m` opens it whole.
+/// `m` opens the window whole; ⌫, Enter and the arrows do nothing.
 #[test]
 fn a_group_shows_its_letters_in_a_prefix_menu() {
     let (mut app, _dir) = query_app();
@@ -789,13 +789,15 @@ fn a_group_shows_its_letters_in_a_prefix_menu() {
     app.handle_key(KeyEvent::new(KeyCode::Char('-'), KeyModifiers::NONE));
     assert!(app.popups.palette.is_none());
     assert!(app.tab.editor.text().starts_with("--"), "{}", app.tab.editor.text());
-    // ⌫: back to Ctrl+K's letters, in the window.
+    // ⌫: nothing to go back to, the prefix menu stays.
     app.handle_key(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::CONTROL));
     app.handle_key(KeyEvent::new(KeyCode::Char('e'), KeyModifiers::NONE));
     app.show_palette_menu();
     app.handle_key(KeyEvent::new(KeyCode::Backspace, KeyModifiers::NONE));
-    let screen = render(&mut app, 100, 24);
-    assert!(screen.contains("Keys  Query") && !screen.contains("CTRL+K E"), "{screen}");
+    assert_eq!(
+        app.popups.palette.as_ref().and_then(crate::app::query_screen::palette::Palette::prefix_menu),
+        Some('e')
+    );
     // `m`: the whole window.
     app.popups.palette = None;
     app.handle_key(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::CONTROL));
@@ -803,27 +805,22 @@ fn a_group_shows_its_letters_in_a_prefix_menu() {
     app.handle_key(KeyEvent::new(KeyCode::Char('m'), KeyModifiers::NONE));
     let screen = render(&mut app, 100, 24);
     assert!(screen.contains("Keys  Query"), "{screen}");
-    // The window's keys (↓, Tab, Enter…) open it on the group, and only
-    // that: Enter in the transaction's runs nothing unseen.
+    // The window's keys (↓, Tab, Enter…) do nothing there: Enter in the
+    // transaction's runs nothing, nor opens the window.
     app.popups.palette = None;
     app.connection.txn = TxnState::Open;
     app.handle_key(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::CONTROL));
     app.handle_key(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE));
     app.show_palette_menu();
-    app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
-    let palette = app.popups.palette.as_ref().expect("still open, as the window");
-    assert!(palette.prefix_menu().is_none() && palette.group() == Some('x') && palette.menu_shown());
+    for code in [KeyCode::Enter, KeyCode::Down, KeyCode::Tab, KeyCode::Right] {
+        for modifiers in [KeyModifiers::NONE, KeyModifiers::CONTROL] {
+            app.handle_key(KeyEvent::new(code, modifiers));
+            let palette = app.popups.palette.as_ref().expect("still the prefix menu");
+            assert_eq!(palette.prefix_menu(), Some('x'), "{code:?} {modifiers:?}");
+        }
+    }
     assert_eq!(app.connection.txn, TxnState::Open, "nothing committed");
     assert!(app.popups.confirm.is_none());
-    app.popups.palette = None;
-    app.handle_key(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::CONTROL));
-    app.handle_key(KeyEvent::new(KeyCode::Char('e'), KeyModifiers::NONE));
-    app.show_palette_menu();
-    app.handle_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
-    let palette = app.popups.palette.as_ref().unwrap();
-    assert!(palette.prefix_menu().is_none() && palette.group() == Some('e') && !palette.searching());
-    let screen = render(&mut app, 100, 24);
-    assert!(screen.contains("Keys  Query") && screen.contains("Editor"), "{screen}");
     // A click closes the prefix menu and goes on to what's under it.
     app.popups.palette = None;
     app.focus = Focus::Results;

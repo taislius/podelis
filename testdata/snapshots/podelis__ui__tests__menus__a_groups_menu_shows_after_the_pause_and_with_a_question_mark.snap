@@ -29,6 +29,6 @@ expression: screen
 "│                            ││                                                          │"
 "│          ┌ CTRL+K S ────────────────────────────────────────────────────────┐          │"
 "│          │ server   i  info   s  sessions   h  heartbeat   l  server load   │          │"
-"│          │ ⌫ back · m all commands · Esc closes                             │s  · 4 ms │"
+"│          │ m all commands · Esc closes                                      │s  · 4 ms │"
 "└──────────└──────────────────────────────────────────────────────────────────┘──────────┘"
 " ● prod  db.internal:3306 · MySQL  auto-commit   AI off                     F1  all keys  "

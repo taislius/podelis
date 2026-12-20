@@ -153,16 +153,23 @@ pub(super) fn draw_confirm(f: &mut Frame, app: &App, area: Rect) {
     // An agent's write: only `n` or Esc say no, so typing can't.
     let agent = matches!(confirm.action, crate::app::ConfirmAction::AgentWrite(_));
     let share = matches!(confirm.action, crate::app::ConfirmAction::ShareSchema { .. });
+    let key_command = matches!(confirm.action, crate::app::ConfirmAction::CopyKeyCommand(_));
     lines.push(Line::from(vec![
         Span::styled(" y ", bold(t.on_accent).bg(color)),
         Span::styled(
-            if share { format!(" {}   ", t!("confirm.this_once")) } else { format!(" {}   ", t!("confirm.yes")) },
+            if share {
+                format!(" {}   ", t!("confirm.this_once"))
+            } else if key_command {
+                format!(" {}   ", t!("confirm.copy_command"))
+            } else {
+                format!(" {}   ", t!("confirm.yes"))
+            },
             fg(t.text),
         ),
         // An agent's write and the sharing question: only `n` or Esc say
         // no, so typing can't.
         Span::styled(
-            if agent || share {
+            if agent || share || key_command {
                 format!(" {} ", t!("confirm.n_esc"))
             } else {
                 format!(" {} ", t!("confirm.any_other_key"))
@@ -170,7 +177,13 @@ pub(super) fn draw_confirm(f: &mut Frame, app: &App, area: Rect) {
             bold(t.text).bg(t.active),
         ),
         Span::styled(
-            if agent || share { format!(" {}", t!("confirm.no")) } else { format!(" {}", t!("cell.cancel")) },
+            if key_command {
+                format!(" {}", t!("confirm.close"))
+            } else if agent || share {
+                format!(" {}", t!("confirm.no"))
+            } else {
+                format!(" {}", t!("cell.cancel"))
+            },
             muted(),
         ),
     ]));
